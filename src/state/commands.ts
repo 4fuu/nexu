@@ -248,11 +248,24 @@ export function bindingsOf(c: Command): string[] {
   const over = settings().shortcuts[c.id];
   if (over === null) return [];
   if (typeof over === "string") return [over];
-  const base = (isMac() ? c.mac : c.other) ?? [];
-  // Omarchy's window keys (Super), on Windows and Linux.
-  const extra = !isMac() && settings().omarchyShortcuts ? (OMARCHY[c.id] ?? []) : [];
-  return [...base, ...extra];
+  return keymapBindings(c, settings().keymap);
 }
+
+/** A command's keystrokes in a keymap: Default is Rex's; Omarchy uses
+ * Omarchy's keys for what it covers (windows → panes, workspaces → tabs)
+ * and Default's for the rest. */
+export function keymapBindings(c: Command, keymap: Keymap): string[] {
+  const base = (isMac() ? c.mac : c.other) ?? [];
+  if (keymap === "omarchy" && OMARCHY[c.id]) return OMARCHY[c.id];
+  return base;
+}
+
+export type Keymap = "default" | "omarchy";
+
+export const KEYMAPS: { id: Keymap; name: string }[] = [
+  { id: "default", name: "Default" },
+  { id: "omarchy", name: "Omarchy" },
+];
 
 /** Omarchy's tiling keys mapped to panes and tabs: a pane is a window, a tab
  * a workspace (basecamp/omarchy default/hypr/bindings/tiling-v2.conf). */

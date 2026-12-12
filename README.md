@@ -48,10 +48,11 @@ programs. Every shortcut can be changed in Settings → Shortcuts.
 | Copy / Paste | ⌘C / ⌘V | Ctrl+Shift+C / Ctrl+Shift+V |
 | Settings | ⌘, | Ctrl+, |
 
-### Omarchy keys
+### Keymaps: Default and Omarchy
 
-On Windows and Linux, Nex also answers [Omarchy](https://omarchy.org)'s window keys, with panes for windows and tabs
-for workspaces (turn them off in Settings → Shortcuts):
+Nex has two keymaps, chosen in Settings → Shortcuts → Keymap. **Default** is Rex's keys, above. **Omarchy** uses
+[Omarchy](https://omarchy.org)'s Super keys, with panes for its windows and tabs for its workspaces; everything Omarchy
+has no key for keeps its Default key. Windows and Linux start on Omarchy, macOS on Default.
 
 | Action | Keys |
 |---|---|

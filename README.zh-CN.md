@@ -43,10 +43,11 @@ macOS 上沿用 Rex 的快捷键。Windows 与 Linux 上 ⌘ 对应 Ctrl+Shift�
 | 复制 / 粘贴 | ⌘C / ⌘V | Ctrl+Shift+C / Ctrl+Shift+V |
 | 设置 | ⌘, | Ctrl+, |
 
-### Omarchy 快捷键
+### 两套键位：Default 与 Omarchy
 
-在 Windows 与 Linux 上，Nex 同时支持 [Omarchy](https://omarchy.org) 的窗口快捷键：窗口对应面板，工作区对应标签页
-（可在“设置 → 快捷键”中关闭）：
+Nex 有两套键位，在“设置 → 快捷键 → 键位”中选择。**Default** 是上面 Rex 的快捷键。**Omarchy** 使用
+[Omarchy](https://omarchy.org) 的 Super 快捷键：窗口对应面板，工作区对应标签页；Omarchy 没有定义的操作沿用 Default 的快捷键。
+Windows 与 Linux 默认使用 Omarchy，macOS 默认使用 Default。
 
 | 操作 | 按键 |
 |---|---|

@@ -4,12 +4,12 @@
 // defaults, and Revert returns to them. The filter finds commands by name
 // or by key ("ctrl+shift+t").
 
-import { computed, platform, signal, Text, View, type KeyEvent } from "nsh";
+import { computed, signal, Text, View, type KeyEvent } from "nsh";
 import { Menu } from "nsh/desktop";
-import { bindingsOf, commands, type Command, type CommandGroup } from "../state/commands";
+import { bindingsOf, commands, KEYMAPS, type Command, type CommandGroup } from "../state/commands";
 import { fuzzy } from "../state/fuzzy";
 import { setSetting, settings } from "../state/settings";
-import { Card, Footnote, IconButton, Row, SearchField, Section, ShortcutChip, shortcutLabel, Switch } from "../ui";
+import { Card, Footnote, IconButton, PopupSelect, Row, SearchField, Section, ShortcutChip, shortcutLabel } from "../ui";
 
 const GROUP_ORDER: CommandGroup[] = ["Window", "App", "Session", "Tab", "Pane", "Edit", "Find", "View"];
 
@@ -131,6 +131,23 @@ export function ShortcutsPage() {
       <View class="mt-1.5 mb-5">
         <Footnote text="A shortcut recorded here takes priority over the defaults. Search for a key, such as ctrl+shift+t, to see everything bound to it. The first result is the one the key performs." />
       </View>
+      <Section title="Keymap" footnote="Omarchy uses Omarchy's Super keys for panes (its windows) and tabs (its workspaces): Super+Enter splits, Super+arrows move focus, Super+F zooms, Super+1–9 go to a tab. Everything else keeps its Default key.">
+        <Card>
+          <Row
+            first
+            label="Keymap"
+            control={
+              <PopupSelect
+                testID="keymap-select"
+                label="Keymap"
+                value={settings().keymap}
+                options={KEYMAPS.map((k) => ({ value: k.id, label: k.name }))}
+                onChange={(v) => setSetting("keymap", v)}
+              />
+            }
+          />
+        </Card>
+      </Section>
       {groups().map((g) => (
         <Section title={g.group}>
           <Card>
@@ -141,17 +158,6 @@ export function ShortcutsPage() {
         </Section>
       ))}
       {groups().length === 0 ? <Text class="px-2.5 mb-6 text-[13px] text-fg-muted">No shortcuts match.</Text> : null}
-      {platform.os !== "macos" ? (
-        <Section title="Omarchy" footnote="Super+Enter splits, Super+arrows move focus, Super+Shift+arrows move panes, Super+F zooms, Super+1–9 go to a tab.">
-          <Card>
-            <Row
-              first
-              label="Omarchy window keys"
-              control={<Switch label="Omarchy window keys" checked={settings().omarchyShortcuts} onChange={(v) => setSetting("omarchyShortcuts", v)} />}
-            />
-          </Card>
-        </Section>
-      ) : null}
     </View>
   );
 }

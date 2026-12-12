@@ -2,7 +2,7 @@
 // Rex's defaults, kept in Storage as one JSON document. Reading a setting
 // in JSX follows it; `setSetting` writes and persists.
 
-import { signal, Storage } from "nsh";
+import { platform, signal, Storage } from "nsh";
 
 export type ColorScheme = "auto" | "light" | "dark";
 export type InterfaceStyle = "classic" | "glass";
@@ -119,8 +119,9 @@ export interface Settings {
   onboarded: boolean;
   // Sidebar
   sidebarVisible: boolean;
-  // Omarchy's Super-key window shortcuts (Windows and Linux).
-  omarchyShortcuts: boolean;
+  /** The keymap: "default" (Rex's keys) or "omarchy" (Omarchy's Super keys
+   * for panes and tabs, Default's for the rest). */
+  keymap: "default" | "omarchy";
 }
 
 export const defaultSettings: Settings = {
@@ -196,7 +197,8 @@ export const defaultSettings: Settings = {
   shortcuts: {},
   onboarded: false,
   sidebarVisible: false,
-  omarchyShortcuts: true,
+  // Windows and Linux start on Omarchy's keys; macOS on Rex's.
+  keymap: platform.os === "macos" ? "default" : "omarchy",
 };
 
 const KEY = "nex.settings.v1";
@@ -222,7 +224,13 @@ export async function loadSettings(): Promise<void> {
   loaded = true;
   try {
     const text = await Storage.getItem(KEY);
-    if (text) settings.set(merge(defaultSettings, JSON.parse(text)));
+    if (text) {
+      const stored = JSON.parse(text);
+      // Earlier versions had an on/off Omarchy switch.
+      if (stored.keymap == null && stored.omarchyShortcuts === false) stored.keymap = "default";
+      delete stored.omarchyShortcuts;
+      settings.set(merge(defaultSettings, stored));
+    }
   } catch {
     // A damaged file keeps the defaults.
   }
