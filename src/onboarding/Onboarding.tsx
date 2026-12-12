@@ -253,7 +253,7 @@ function Finish(props: { back: () => void; done: () => void }) {
         <StepButton label="Start Using Nex" size="lg" onPress={props.done} />
       </View>
       <View class="mt-5">
-        <Button variant="link" label="← Return to Shortcuts" onPress={props.back} />
+        <Button variant="link" icon="arrowLeft" label="Return to Shortcuts" onPress={props.back} />
       </View>
     </View>
   );

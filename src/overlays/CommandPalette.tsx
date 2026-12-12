@@ -339,7 +339,7 @@ export function CommandPalette() {
                 <Text class="text-[11px] text-panel-glyph">Change Keybinding</Text>
                 <Keycap label={shortcutLabel("mod+enter") ?? "⌘↩"} />
                 <Text class="text-[11px] text-panel-glyph">Action</Text>
-                <Keycap label="↩" />
+                <Keycap label="Return" icon="returnKey" />
               </View>
             ) : null}
           </View>

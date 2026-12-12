@@ -117,6 +117,8 @@ export interface Settings {
   onboarded: boolean;
   // Sidebar
   sidebarVisible: boolean;
+  // Omarchy's Super-key window shortcuts (Windows and Linux).
+  omarchyShortcuts: boolean;
 }
 
 export const defaultSettings: Settings = {
@@ -191,6 +193,7 @@ export const defaultSettings: Settings = {
   shortcuts: {},
   onboarded: false,
   sidebarVisible: false,
+  omarchyShortcuts: true,
 };
 
 const KEY = "nex.settings.v1";

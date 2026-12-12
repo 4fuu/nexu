@@ -4,15 +4,17 @@
 import { Text, View } from "nsh";
 import type { Activity } from "../nex/types";
 import { Icon } from "./icon";
+import type { IconName } from "./icons";
 import { color, type ColorToken } from "./tokens";
 
 /** One key, as the palette's footer and read-only bindings show it. */
-export function Keycap(props: { label: string; muted?: boolean }) {
+export function Keycap(props: { label: string; muted?: boolean; icon?: IconName }) {
   return (
     <View
+      accessibilityLabel={props.label}
       class={`h-4 min-w-4 px-1 items-center justify-center rounded-[4px] ${props.muted ? "bg-key-chip" : "border border-keycap-border bg-keycap"}`}
     >
-      <Text class="text-[10px] text-panel-glyph">{props.label}</Text>
+      {props.icon ? <Icon name={props.icon} size={10} tone="panel-glyph" /> : <Text class="text-[10px] text-panel-glyph">{props.label}</Text>}
     </View>
   );
 }

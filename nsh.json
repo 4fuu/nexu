@@ -8,6 +8,8 @@
   "dependencies": {
     "nex-native": {
       "path": "ext/nex-native"
-    }
+    },
+    "nsh-icon": "^0.2.4",
+    "nsh-icon-lucide": "^0.2.4"
   }
 }

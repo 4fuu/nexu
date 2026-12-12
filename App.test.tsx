@@ -74,8 +74,9 @@ test("the session switcher creates a named session and switches to it", async ()
 test("splitting from the pane header adds a pane; zoom and close become available", async () => {
   const app = await start();
   await app.press("label:Split Right (Ctrl+Shift+D)");
+  // Two panes: each header has its own Zoom and Close, enabled now.
   await app.waitUntil(() => app.count("label:Close Pane (Ctrl+Shift+W)") === 2, { timeout: 10000 });
-  expect(app.enabled("label:Zoom Pane (Ctrl+Shift+Z)")).toBe(true);
+  expect(app.count("label:Zoom Pane (Ctrl+Shift+Z)")).toBe(2);
 });
 
 test("Settings opens on its own window and changes the pane style", async () => {

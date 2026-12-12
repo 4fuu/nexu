@@ -77,12 +77,12 @@ export function StepButton(props: { label: string; onPress: () => void; size?: "
       style={colorTransition()}
     >
       <Text class={`${lg() ? "text-[17px]" : "text-[15px]"} font-semibold text-primary-foreground`}>{props.label}</Text>
-      {props.arrow ? <Text class={`${lg() ? "text-[17px]" : "text-[15px]"} font-semibold text-primary-foreground`}>→</Text> : null}
+      {props.arrow ? <Icon name="arrowRight" size={lg() ? 17 : 15} strokeWidth={2.25} tone="primary-foreground" /> : null}
     </BaseButton>
   );
 }
 
-/** The round Back button beside Continue: a 30 pt tinted circle, accent ←. */
+/** The round Back button beside Continue: a 30 pt tinted circle, an accent arrow. */
 export function BackButton(props: { onPress: () => void; label?: string }) {
   return (
     <BaseButton
@@ -92,7 +92,7 @@ export function BackButton(props: { onPress: () => void; label?: string }) {
       class="w-[30px] h-[30px] rounded-full items-center justify-center bg-toolbar-pressed hover:bg-tab-hover active:bg-segment-track focus-visible:outline-2 focus-visible:outline-ring"
       style={colorTransition()}
     >
-      <Text class="text-[15px] font-semibold text-link">←</Text>
+      <Icon name="arrowLeft" size={15} strokeWidth={2.25} tone="link" />
     </BaseButton>
   );
 }

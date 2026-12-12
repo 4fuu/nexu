@@ -117,6 +117,23 @@ export const commands: Command[] = [
   { id: "pane.zoom", title: "Zoom Pane", group: "Pane", mac: ["cmd+shift+enter"], other: ["ctrl+shift+z"], palette: true, enabled: multiPane, run: () => A.zoom(pane()!) },
   { id: "pane.close", title: "Close Pane", group: "Pane", mac: ["cmd+w"], other: ["ctrl+shift+w"], palette: true, enabled: hasPane, run: () => requestClosePane(pane()!) },
   { id: "pane.closeOthers", title: "Close Other Panes", group: "Pane", palette: true, enabled: multiPane, run: () => closeOtherPanes() },
+  { id: "pane.shrinkWidth", title: "Shrink Pane Width", group: "Pane", palette: true, enabled: multiPane, run: () => A.resizePane(pane()!, "Right", -0.05) },
+  { id: "pane.growWidth", title: "Grow Pane Width", group: "Pane", palette: true, enabled: multiPane, run: () => A.resizePane(pane()!, "Right", 0.05) },
+  { id: "pane.shrinkHeight", title: "Shrink Pane Height", group: "Pane", palette: true, enabled: multiPane, run: () => A.resizePane(pane()!, "Down", -0.05) },
+  { id: "pane.growHeight", title: "Grow Pane Height", group: "Pane", palette: true, enabled: multiPane, run: () => A.resizePane(pane()!, "Down", 0.05) },
+  ...Array.from({ length: 9 }, (_, i): Command => ({
+    id: `pane.toTab${i + 1}`,
+    title: `Move Pane to Tab ${i + 1}`,
+    group: "Pane",
+    palette: false,
+    enabled: hasPane,
+    run: () => {
+      const tabs = currentSession()?.tabs ?? [];
+      const target = tabs[i];
+      if (target && target.id === currentTab()?.id) return;
+      A.movePaneToTab(pane()!, target ? target.id : null);
+    },
+  })),
   { id: "pane.balance", title: "Balance Splits", group: "Pane", palette: true, enabled: multiPane, run: () => A.balance(currentTab()!.id) },
   { id: "pane.toNewTab", title: "Move Pane to New Tab", group: "Pane", palette: true, enabled: multiPane, run: () => A.movePaneToTab(pane()!, null) },
   { id: "pane.toTab", title: "Move Pane to Tab...", group: "Pane", palette: true, page: true, enabled: () => hasPane() && (currentSession()?.tabs.length ?? 0) > 1, run: () => openPalette({ kind: "moveToTab", pane: pane()! }) },
@@ -231,8 +248,37 @@ export function bindingsOf(c: Command): string[] {
   const over = settings().shortcuts[c.id];
   if (over === null) return [];
   if (typeof over === "string") return [over];
-  return (isMac() ? c.mac : c.other) ?? [];
+  const base = (isMac() ? c.mac : c.other) ?? [];
+  // Omarchy's window keys (Super), on Windows and Linux.
+  const extra = !isMac() && settings().omarchyShortcuts ? (OMARCHY[c.id] ?? []) : [];
+  return [...base, ...extra];
 }
+
+/** Omarchy's tiling keys mapped to panes and tabs: a pane is a window, a tab
+ * a workspace (basecamp/omarchy default/hypr/bindings/tiling-v2.conf). */
+export const OMARCHY: Record<string, string[]> = {
+  "pane.splitBestFit": ["super+enter"],
+  "pane.close": ["super+w"],
+  "pane.focusLeft": ["super+left"],
+  "pane.focusRight": ["super+right"],
+  "pane.focusUp": ["super+up"],
+  "pane.focusDown": ["super+down"],
+  "pane.moveLeft": ["super+shift+left"],
+  "pane.moveRight": ["super+shift+right"],
+  "pane.moveUp": ["super+shift+up"],
+  "pane.moveDown": ["super+shift+down"],
+  "pane.zoom": ["super+f"],
+  "pane.shrinkWidth": ["super+-"],
+  "pane.growWidth": ["super+="],
+  "pane.shrinkHeight": ["super+shift+-"],
+  "pane.growHeight": ["super+shift+="],
+  "tab.next": ["super+tab"],
+  "tab.previous": ["super+shift+tab"],
+  "app.commandPalette": ["super+space"],
+  "app.changeShortcut": ["super+k"],
+  ...Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`tab.goTo${i + 1}`, [`super+${i + 1}`]])),
+  ...Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`pane.toTab${i + 1}`, [`super+shift+${i + 1}`]])),
+};
 
 export const commandsById = new Map(commands.map((c) => [c.id, c]));
 

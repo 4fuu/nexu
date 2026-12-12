@@ -455,18 +455,22 @@ impl PaneTerm {
             let frame = self.renderer.borrow_mut().frame(emu.terminal(), &theme, &highlights, full);
             (frame, (emu.display_offset(), emu.history(), emu.rows() as usize))
         };
-        {
+        // Collect the changes, then notify with the list released: a row's
+        // view reads `row()` while it redraws.
+        let updates: Vec<(Signal<Rc<RowPaint>>, RowPaint)> = {
             let mut rows = self.rows.borrow_mut();
             while rows.len() < frame.rows as usize {
-                rows.push(signal(Rc::new(RowPaint::default())));
+                rows.push(self.owner.run(|| signal(Rc::new(RowPaint::default()))));
             }
-            for (y, paint) in frame.changed {
-                if let Some(sig) = rows.get(y as usize)
-                    && *sig.get_untracked() != paint
-                {
-                    sig.set(Rc::new(paint));
-                }
-            }
+            frame
+                .changed
+                .into_iter()
+                .filter_map(|(y, paint)| rows.get(y as usize).map(|sig| (*sig, paint)))
+                .filter(|(sig, paint)| *sig.get_untracked() != *paint)
+                .collect()
+        };
+        for (sig, paint) in updates {
+            sig.set(Rc::new(paint));
         }
         if self.row_count.get_untracked() != frame.rows {
             self.row_count.set(frame.rows);

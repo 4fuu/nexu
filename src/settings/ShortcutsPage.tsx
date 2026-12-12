@@ -4,11 +4,11 @@
 // defaults, and Revert returns to them. The filter finds commands by name
 // or by key ("ctrl+shift+t").
 
-import { computed, signal, Text, View, type KeyEvent } from "nsh";
+import { computed, platform, signal, Text, View, type KeyEvent } from "nsh";
 import { bindingsOf, commands, type Command, type CommandGroup } from "../state/commands";
 import { fuzzy } from "../state/fuzzy";
 import { setSetting, settings } from "../state/settings";
-import { Button, Card, Footnote, IconButton, PanelSearch, Row, Section, ShortcutChip, shortcutLabel } from "../ui";
+import { Button, Card, Footnote, IconButton, PanelSearch, Row, Section, ShortcutChip, shortcutLabel, Switch } from "../ui";
 
 const GROUP_ORDER: CommandGroup[] = ["Window", "App", "Session", "Tab", "Pane", "Edit", "Find", "View"];
 
@@ -131,6 +131,16 @@ export function ShortcutsPage() {
       <View class="mb-3">
         <PanelSearch placeholder="Filter Shortcuts..." value={filter()} onChange={(v) => filter.set(v)} capsule alt />
       </View>
+      {platform.os !== "macos" ? (
+        <Card class="mb-4">
+          <Row
+            first
+            label="Omarchy window keys"
+            description="Super+Enter splits, Super+arrows move focus, Super+Shift+arrows move panes, Super+F zooms, Super+1–9 go to a tab."
+            control={<Switch label="Omarchy window keys" checked={settings().omarchyShortcuts} onChange={(v) => setSetting("omarchyShortcuts", v)} />}
+          />
+        </Card>
+      ) : null}
       <View class="mb-4">
         <Footnote text="A shortcut recorded here takes priority over the defaults. Search for a key, such as ctrl+shift+t, to see everything bound to it. The first result is the one the key performs." />
       </View>

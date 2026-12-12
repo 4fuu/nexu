@@ -1,20 +1,33 @@
-import { Image, token, type Tokens } from "nsh";
-import { iconUri, type IconName } from "./icons";
+// An icon of the app's family (Lucide, through nsh-icon), tinted with a
+// theme token: the colour is the text colour, so `tone` is a `text-*`
+// token.
+
+import { View, type Tokens } from "nsh";
+import { Icon as NshIcon } from "nsh-icon";
+import { icons, type IconName } from "./icons";
 
 export type IconTone = keyof Tokens;
 
-/** An icon of the app's family, tinted with a theme token. */
-export function Icon(props: { name: IconName; size?: number; tone?: IconTone; color?: string; opacity?: number }) {
+export function Icon(props: {
+  name: IconName;
+  size?: number;
+  tone?: IconTone;
+  /** A colour that is data (a theme's own), not a token. */
+  color?: string;
+  opacity?: number;
+  /** What screen readers say; without it the icon is decorative. */
+  label?: string;
+  strokeWidth?: number;
+}) {
   return (
-    <Image
-      src={iconUri(props.name)}
-      accessibilityElementsHidden
-      style={{
-        width: props.size ?? 16,
-        height: props.size ?? 16,
-        tintColor: props.color ?? (token(props.tone ?? "foreground") as string),
-        opacity: props.opacity ?? 1,
-      }}
-    />
+    <View style={{ opacity: props.opacity ?? 1 }} accessibilityElementsHidden={!props.label}>
+      <NshIcon
+        icon={icons[props.name]}
+        size={props.size ?? 16}
+        strokeWidth={props.strokeWidth ?? 1.75}
+        label={props.label}
+        class={props.color ? `text-[${props.color}]` : `text-${props.tone ?? "foreground"}`}
+      />
+    </View>
   );
 }
