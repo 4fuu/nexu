@@ -782,14 +782,35 @@ fn find_url(text: &str, at: usize) -> Option<String> {
     best
 }
 
-fn css_family(family: &str) -> String {
-    family
-        .split(',')
-        .map(|f| f.trim())
-        .filter(|f| !f.is_empty())
-        .map(|f| if f.contains(' ') && !f.starts_with('"') { format!("\"{f}\"") } else { f.to_owned() })
-        .collect::<Vec<_>>()
-        .join(", ")
+/// The first family of `list` that is installed and monospaced, quoted for
+/// a CSS font string. Platforms draw a canvas with one family, so a list is
+/// resolved here: a missing family falls back to a proportional font, whose
+/// `i` and `M` differ in width.
+fn css_family(list: &str) -> String {
+    thread_local! {
+        static CHOSEN: RefCell<std::collections::HashMap<String, String>> = RefCell::new(Default::default());
+    }
+    if let Some(hit) = CHOSEN.with_borrow(|m| m.get(list).cloned()) {
+        return hit;
+    }
+    let quote = |f: &str| if f.contains(' ') { format!("\"{f}\"") } else { f.to_owned() };
+    let candidates: Vec<&str> = list.split(',').map(|f| f.trim().trim_matches('"')).filter(|f| !f.is_empty()).collect();
+    let mut chosen = None;
+    for f in &candidates {
+        if matches!(*f, "monospace" | "ui-monospace" | "system-ui" | "sans-serif" | "serif") {
+            continue;
+        }
+        let font = format!("12px {}", quote(f));
+        let narrow = text_metrics(&font, "iiiiiiiiii").width.0;
+        let wide = text_metrics(&font, "MMMMMMMMMM").width.0;
+        if narrow > 0.0 && (narrow - wide).abs() < 0.5 {
+            chosen = Some(quote(f));
+            break;
+        }
+    }
+    let chosen = chosen.unwrap_or_else(|| quote(if cfg!(windows) { "Consolas" } else if cfg!(target_os = "macos") { "Menlo" } else { "monospace" }));
+    CHOSEN.with_borrow_mut(|m| m.insert(list.to_owned(), chosen.clone()));
+    chosen
 }
 
 fn default_family() -> &'static str {
@@ -834,7 +855,11 @@ pub fn NexTerminal(props: NexTerminalProps, cx: Scope<NexTerminalEvent>) -> impl
         }
     });
     let pad = computed(move || (props.padding_x.get().max(0.0) as f32, props.padding_y.get().max(0.0) as f32));
-    let theme = computed(move || Rc::new(Theme::from_json(&props.theme.get())));
+    let theme = computed(move || {
+        let mut t = Theme::from_json(&props.theme.get());
+        t.dim = props.dim.get().clamp(0.0, 0.9) as f32;
+        Rc::new(t)
+    });
     let report_focus = computed(move || props.report_focus.get());
 
     let v = View_ {
@@ -1194,16 +1219,6 @@ pub fn NexTerminal(props: NexTerminalProps, cx: Scope<NexTerminalEvent>) -> impl
         )
     };
 
-    // Dimming: a veil of the background colour.
-    let veil = view()
-        .absolute()
-        .top_0()
-        .left_0()
-        .right_0()
-        .bottom_0()
-        .pointer_events(PointerEvents::None)
-        .bg(move || draw::hsla(theme.get().bg(), props.dim.get().clamp(0.0, 1.0) as f32));
-
     // The hidden input: text, pastes and input methods.
     let sink = {
         let (change, compose, paste_v, focus_v, blur) = (v.clone(), v.clone(), v.clone(), v.clone(), v.clone());
@@ -1264,7 +1279,6 @@ pub fn NexTerminal(props: NexTerminalProps, cx: Scope<NexTerminalEvent>) -> impl
         .child(cursor_view)
         .child(sink)
         .child(scrollbar)
-        .child(veil)
 }
 
 fn row_view(paint: Signal<Rc<RowPaint>>, m: Memo<Metrics>, row: usize) -> impl IntoElement {

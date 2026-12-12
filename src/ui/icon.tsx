@@ -26,8 +26,16 @@ export function Icon(props: {
         size={props.size ?? 16}
         strokeWidth={props.strokeWidth ?? 1.75}
         label={props.label}
-        class={props.color ? `text-[${props.color}]` : `text-${props.tone ?? "foreground"}`}
+        class={iconClass(props.tone, props.color)}
       />
     </View>
   );
+}
+
+const DEFAULT_TONE: IconTone = "foreground";
+
+/** The text colour class that tints an icon. */
+function iconClass(tone: IconTone | undefined, color: string | undefined): string {
+  if (color) return `text-[${color}]`;
+  return `text-${tone ?? DEFAULT_TONE}`;
 }

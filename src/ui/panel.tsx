@@ -117,7 +117,7 @@ export function PanelRow(props: {
       <Highlighted
         text={props.label}
         matches={props.matches}
-        class={`flex-1 text-[13px] ${props.bold ? "font-semibold" : ""} ${sel() ? "text-selection-row-foreground" : "text-foreground"}`}
+        class={`flex-1 text-[13px] ${props.bold ? "font-semibold" : "font-medium"} ${sel() ? "text-selection-row-foreground" : "text-foreground"}`}
         selected={sel()}
       />
       {props.detail ? (

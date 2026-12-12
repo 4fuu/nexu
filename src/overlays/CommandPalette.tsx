@@ -276,6 +276,7 @@ export function CommandPalette() {
       pageup: () => move(-10),
       pagedown: () => move(10),
       escape: back,
+      enter: run,
       tab: () => rows()[selected()]?.onSelect?.(),
       "mod+enter": () => {
         const c = rows()[selected()]?.command;

@@ -87,9 +87,15 @@ function Workspace() {
           <Onboarding />
         </View>
       </View>
-      {overlay()?.kind === "palette" ? <CommandPalette /> : null}
-      {overlay()?.kind === "switcher" ? <SessionSwitcher /> : null}
-      {overlay()?.kind === "activity" ? <ActivityPopover /> : null}
+      <If when={overlay()?.kind === "palette"}>
+        <CommandPalette />
+      </If>
+      <If when={overlay()?.kind === "switcher"}>
+        <SessionSwitcher />
+      </If>
+      <If when={overlay()?.kind === "activity"}>
+        <ActivityPopover />
+      </If>
       <Toasts onShowPane={showPane} />
       <ConfirmClose />
     </View>

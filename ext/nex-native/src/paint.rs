@@ -54,6 +54,8 @@ pub struct Theme {
     pub current_match_bg: Rgb,
     pub match_fg: Rgb,
     pub minimum_contrast: f32,
+    /// How much text fades toward the background, 0–1.
+    pub dim: f32,
 }
 
 impl Default for Theme {
@@ -67,6 +69,7 @@ impl Default for Theme {
             current_match_bg: Rgb { r: 0xf4, g: 0xd7, b: 0x22 },
             match_fg: Rgb { r: 0x14, g: 0x16, b: 0x1a },
             minimum_contrast: 1.0,
+            dim: 0.0,
             palette,
         }
     }
@@ -457,6 +460,11 @@ fn paint_cell(paint: &mut RowPaint, cell: &CellIteration<'_>, x: u16, ctx: &RowC
     if !(theme.minimum_contrast <= 1.0) {
         let bg_eff = bg_opt.unwrap_or(ctx.default_bg);
         fg = ensure_contrast(fg, bg_eff, theme.minimum_contrast);
+    }
+    // A faded terminal (an inactive pane, a find in progress) dims its text
+    // toward the background; find matches stay bright.
+    if theme.dim > 0.0 && hl.is_none() {
+        fg = blend(fg, bg_opt.unwrap_or(ctx.default_bg), theme.dim);
     }
 
     if let Some(bg) = bg_opt {

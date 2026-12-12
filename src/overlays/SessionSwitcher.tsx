@@ -13,7 +13,8 @@ import { PanelFrame, PanelRow, PanelSearch, PanelSeparator, shortcutLabel } from
 
 export function SessionSwitcher() {
   const query = signal("");
-  const selected = signal(0);
+  // Start on the current session, as Rex does.
+  const selected = signal(Math.max(0, sessions().findIndex((s) => s.id === currentSessionId())));
   const mac = platform.os === "macos";
 
   type Item = { key: string; label: string; matches?: number[]; check?: boolean; shortcut?: string | null; icon?: "stackPlus"; run: () => void; sep?: "before" | "inset" };
@@ -55,6 +56,7 @@ export function SessionSwitcher() {
     up: () => move(-1),
     down: () => move(1),
     escape: closeOverlay,
+    enter: () => items()[selected()]?.run(),
   };
   for (let i = 1; i <= 9; i++) {
     bindings[mac ? `cmd+${i}` : `alt+${i}`] = () => {

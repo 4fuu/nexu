@@ -86,7 +86,7 @@ function PaneCard(props: { id: number; tab: TabInfo; x: number; y: number; w: nu
       class={`absolute overflow-hidden bg-pane ${compact() ? "" : "rounded-(--radius-pane) border"} ${
         focused() && multi() && settings().highlightActiveEdges ? "border-ring" : "border-pane-border"
       }`}
-      style={{ left: props.x, top: props.y, width: props.w, height: props.h, display: props.visible ? "flex" : "none" }}
+      style={{ left: props.x, top: props.y, width: props.w, height: props.h, display: props.visible ? "flex" : "none", flexDirection: "column" }}
       onMouseEnter={() => {
         hovered.set(true);
         if (settings().focusFollowsMouse && !focused()) A.focusPane(props.id);
@@ -155,7 +155,9 @@ function PaneCard(props: { id: number; tab: TabInfo; x: number; y: number; w: nu
         onOpenLink={(e) => openLink(e.url)}
         onSearchResults={(e) => find.update((f) => (f && f.pane === props.id ? { ...f, count: e.count, current: e.current } : f))}
       />
-      {find()?.pane === props.id ? <FindBar pane={props.id} /> : null}
+      <If when={find()?.pane === props.id}>
+        <FindBar pane={props.id} />
+      </If>
     </View>
   );
 }
