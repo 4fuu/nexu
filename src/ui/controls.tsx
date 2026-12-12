@@ -1,0 +1,205 @@
+// Rex's form controls, each on its nsh/base counterpart: Switch (36 × 20
+// capsule, accent track), PopupSelect (value on the right with a ⌃⌄ badge,
+// opening a menu with the current value checked), Segmented (pill track,
+// raised selected segment), Stepper (number field with steppers), Slider
+// (accent fill, white pill knob) and TextField (focus ring).
+
+import { Text, View, type JSX } from "nsh";
+import { Input, NumberInput, Select, Slider as BaseSlider, Switch as BaseSwitch, Toggle, ToggleGroup } from "nsh/base";
+import { Icon } from "./icon";
+import type { IconName } from "./icons";
+import { colorTransition, shadow } from "./tokens";
+
+export function Switch(props: { checked: boolean; onChange: (v: boolean) => void; label: string; disabled?: boolean; testID?: string }) {
+  return (
+    <BaseSwitch
+      testID={props.testID}
+      accessibilityLabel={props.label}
+      checked={props.checked}
+      disabled={props.disabled}
+      onChange={(e) => props.onChange(e.checked)}
+      class={props.disabled ? "opacity-45" : ""}
+      trackClass={`w-9 h-5 rounded-full justify-center px-0.5 ${props.checked ? "bg-toggle-on" : "bg-toggle-off"}`}
+      trackStyle={colorTransition()}
+      thumbClass="w-4 h-4 rounded-full bg-selection-row-foreground"
+      thumbStyle={{
+        boxShadow: shadow.knob,
+        transform: props.checked ? "translateX(16px)" : "translateX(0px)",
+        transitionProperty: "transform",
+        transitionDuration: 160,
+        transitionTimingFunction: "spring(700, 38)",
+      }}
+    />
+  );
+}
+
+export interface Option<T extends string> {
+  value: T;
+  label: string;
+  icon?: IconName;
+}
+
+/** Rex's borderless pop-up button: the value, then a round ⌃⌄ badge. */
+export function PopupSelect<T extends string>(props: {
+  value: T;
+  options: Option<T>[];
+  onChange: (v: T) => void;
+  label: string;
+  disabled?: boolean;
+  testID?: string;
+}) {
+  const current = () => props.options.find((o) => o.value === props.value);
+  return (
+    <Select
+      testID={props.testID}
+      accessibilityLabel={props.label}
+      disabled={props.disabled}
+      value={props.value}
+      items={props.options.map((o) => ({ value: o.value, title: o.label }))}
+      onChange={(e) => e.value && props.onChange(e.value as T)}
+      placement="bottom"
+      align="end"
+      popupClass="min-w-[180px] rounded-[10px] border border-menu-border bg-menu p-1"
+      popupStyle={{ boxShadow: shadow.panel }}
+      itemClass="h-6 px-2 rounded-[5px] text-[13px] text-foreground hover:bg-menu-highlight focus:bg-menu-highlight hover:text-selection-row-foreground focus:text-selection-row-foreground"
+      trigger={
+        <View class={`flex-row items-center gap-2 h-6 ${props.disabled ? "opacity-45" : ""}`}>
+          <Text class="text-[13px] text-foreground">{current()?.label ?? props.value}</Text>
+          <View class="w-5 h-5 rounded-full bg-popup-badge items-center justify-center">
+            <Icon name="chevronUpDown" size={10} tone="foreground" />
+          </View>
+        </View>
+      }
+    />
+  );
+}
+
+/** A pill-shaped segmented control (Toolbar layout, Pane style, Animation). */
+export function Segmented<T extends string>(props: { value: T; options: Option<T>[]; onChange: (v: T) => void; label: string; testID?: string }) {
+  return (
+    <ToggleGroup accessibilityLabel={props.label} testID={props.testID} class="flex-row h-7 rounded-full bg-segment-track p-0.5 gap-0.5">
+      {props.options.map((o) => (
+        <Toggle
+          accessibilityLabel={o.label}
+          pressed={o.value === props.value}
+          onChange={() => props.onChange(o.value)}
+          class={`flex-row items-center gap-1.5 h-6 px-3 rounded-full ${o.value === props.value ? "bg-segment-selected" : "hover:bg-tab-hover"}`}
+          style={colorTransition()}
+        >
+          {o.icon ? <Icon name={o.icon} size={12} tone="foreground" /> : null}
+          <Text class={`text-[13px] text-foreground ${o.value === props.value ? "font-medium" : ""}`}>{o.label}</Text>
+        </Toggle>
+      ))}
+    </ToggleGroup>
+  );
+}
+
+/** A number field with steppers and an optional unit. */
+export function Stepper(props: {
+  value: number;
+  onChange: (v: number) => void;
+  min?: number;
+  max?: number;
+  step?: number;
+  unit?: string;
+  label: string;
+  width?: number;
+  testID?: string;
+}) {
+  return (
+    <View class="flex-row items-center gap-1.5">
+      <NumberInput
+        testID={props.testID}
+        accessibilityLabel={props.label}
+        value={props.value}
+        min={props.min}
+        max={props.max}
+        step={props.step ?? 1}
+        controlsRight
+        onChange={(e: any) => e.value != null && props.onChange(e.value)}
+        class="flex-row items-center h-6 rounded-[5px] border border-field-border bg-field overflow-hidden"
+        style={{ width: props.width ?? 72 }}
+        inputClass="flex-1 px-2 text-[13px] text-foreground text-right"
+        controlsClass="w-[14px] h-full border-l border-field-border"
+        incrementButtonClass="flex-1 items-center justify-center hover:bg-tab-hover"
+        decrementButtonClass="flex-1 items-center justify-center hover:bg-tab-hover"
+        incrementButton={<Icon name="chevronUp" size={8} tone="fg-secondary" />}
+        decrementButton={<Icon name="chevronDown" size={8} tone="fg-secondary" />}
+      />
+      {props.unit ? <Text class="text-[12px] text-fg-muted">{props.unit}</Text> : null}
+    </View>
+  );
+}
+
+export function Slider(props: { value: number; onChange: (v: number) => void; min: number; max: number; step?: number; label: string; width?: number }) {
+  return (
+    <BaseSlider
+      accessibilityLabel={props.label}
+      value={props.value}
+      min={props.min}
+      max={props.max}
+      step={props.step}
+      onChange={(e) => typeof e.value === "number" && props.onChange(e.value)}
+      class="h-5 justify-center"
+      style={{ width: props.width ?? 200 }}
+      trackClass="h-1 rounded-full bg-fg-placeholder"
+      rangeClass="h-1 rounded-full bg-toggle-on"
+      thumbClass="w-2.5 h-[18px] rounded-full bg-selection-row-foreground"
+      thumbStyle={{ boxShadow: shadow.knob }}
+    />
+  );
+}
+
+export function TextField(props: {
+  value: string;
+  onChange: (v: string) => void;
+  onSubmit?: () => void;
+  placeholder?: string;
+  label: string;
+  width?: number;
+  mono?: boolean;
+  large?: boolean;
+  testID?: string;
+  autoFocus?: boolean;
+}) {
+  return (
+    <Input
+      testID={props.testID}
+      accessibilityLabel={props.label}
+      value={props.value}
+      placeholder={props.placeholder}
+      autoFocus={props.autoFocus}
+      autoCorrect={false}
+      onChange={(e) => props.onChange(e.value)}
+      onSubmit={() => props.onSubmit?.()}
+      class={`${props.large ? "h-8 text-[17px] font-semibold" : "h-6 text-[13px]"} px-2 rounded-[6px] border border-field-border bg-field text-foreground placeholder:text-fg-placeholder focus:border-ring ${
+        props.mono ? "font-mono" : ""
+      }`}
+      style={{ width: props.width, ...colorTransition() }}
+    />
+  );
+}
+
+/** A selectable tile with Rex's accent ring (appearance, themes, icons). */
+export function Tile(props: { selected: boolean; label: string; onPress: () => void; children?: JSX.Element; width?: number; height?: number; detail?: string }) {
+  return (
+    <View class="items-center gap-1.5">
+      <View
+        role="radio"
+        accessibilityLabel={props.label}
+        accessibilityState={{ checked: props.selected }}
+        onPress={props.onPress}
+        class={`rounded-[13px] p-[2px] border-2 ${props.selected ? "border-ring" : "border-transparent"}`}
+        style={colorTransition()}
+      >
+        <View class="rounded-(--radius-card) overflow-hidden" style={{ width: props.width ?? 92, height: props.height ?? 72 }}>
+          {props.children}
+        </View>
+      </View>
+      <Text class={`text-[11px] ${props.selected ? "font-bold text-foreground" : "text-fg-muted"}`}>
+        {props.label}
+        {props.detail ? <Text class="font-normal text-fg-muted">{` — ${props.detail}`}</Text> : null}
+      </Text>
+    </View>
+  );
+}

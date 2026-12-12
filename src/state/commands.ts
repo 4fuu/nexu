@@ -1,0 +1,277 @@
+// Every action Rex offers, by Rex's names and groups (Settings ▸ Shortcuts
+// and the Command Palette list them from here). Defaults follow Rex on
+// macOS (⌘); elsewhere ⌘ becomes Ctrl+Shift, as terminals do, so Ctrl
+// with a letter (Ctrl+K, Ctrl+D, Ctrl+R) always reaches the program.
+
+import { computed, platform } from "nsh";
+import { Clipboard, keymap } from "nsh";
+import * as A from "../rex/actions";
+import { currentSession, currentSessionId, currentTab, focusedPaneId, paneInfo, sessions } from "../rex/client";
+import { layoutPanes } from "../rex/types";
+import { closeOverlay, diagnosticsOpen, find, openPalette, overlay, settingsOpen, settingsPage, terminalRef } from "./ui";
+import { setSetting, settings } from "./settings";
+import { showToast } from "./toasts";
+import { requestClosePane, requestCloseSession, requestCloseTab } from "./closing";
+
+export type CommandGroup = "Window" | "App" | "Session" | "Tab" | "Pane" | "Find" | "View" | "Edit";
+
+export interface Command {
+  id: string;
+  title: string;
+  group: CommandGroup;
+  /** Default keystrokes on macOS and elsewhere (several allowed). */
+  mac?: string[];
+  other?: string[];
+  /** Shown in the Command Palette. */
+  palette?: boolean;
+  /** Opens a palette page of its own (a chevron in the list). */
+  page?: boolean;
+  /** Extra words the palette matches. */
+  keywords?: string;
+  enabled?: () => boolean;
+  run: () => void;
+}
+
+const isMac = () => platform.os === "macos";
+const pane = () => focusedPaneId();
+const hasPane = () => pane() != null;
+const multiPane = () => {
+  const t = currentTab();
+  return !!t && layoutPanes(t.layout).length > 1;
+};
+
+async function copySelection() {
+  const t = terminalRef(pane());
+  if (!t) return;
+  const text = await t.selection();
+  if (text) await Clipboard.writeText(text);
+}
+
+async function pasteClipboard() {
+  const t = terminalRef(pane());
+  if (!t) return;
+  const text = await Clipboard.readText();
+  if (text) t.paste(text);
+}
+
+function fontSize(delta: number | null) {
+  const s = settings().fontSize;
+  setSetting("fontSize", delta == null ? 12 : Math.max(6, Math.min(48, s + delta)));
+}
+
+export const commands: Command[] = [
+  // Window
+  { id: "window.toggleFullScreen", title: "Toggle Full Screen", group: "Window", mac: ["ctrl+cmd+f"], other: ["f11"], palette: true, run: () => toggleFullScreen() },
+  { id: "window.close", title: "Close", group: "Window", mac: ["cmd+w"], other: ["ctrl+shift+w"], palette: false, enabled: hasPane, run: () => requestClosePane(pane()!) },
+  // App
+  { id: "app.commandPalette", title: "Command Palette...", group: "App", mac: ["cmd+shift+p"], other: ["ctrl+shift+p"], run: () => openPalette() },
+  { id: "app.settings", title: "Settings...", group: "App", mac: ["cmd+,"], other: ["ctrl+,"], palette: true, run: () => openSettings("interface") },
+  { id: "app.diagnostics", title: "Rex Diagnostics", group: "App", mac: ["cmd+shift+,"], other: ["ctrl+shift+,"], palette: true, run: () => diagnosticsOpen.set(true) },
+  { id: "app.onboarding", title: "Open Onboarding Session...", group: "App", palette: true, run: () => setSetting("onboarded", false) },
+  { id: "app.copyVersion", title: "Copy Version Info", group: "App", palette: true, run: () => copyVersionInfo() },
+  { id: "app.copyDebug", title: "Copy Debug Info", group: "App", palette: true, run: () => copyDebugInfo() },
+  { id: "app.dismissNotice", title: "Dismiss Notice", group: "App", mac: ["cmd+shift+."], palette: false, run: () => dismissNotices() },
+  { id: "app.changeShortcut", title: "Change Shortcut...", group: "App", palette: true, run: () => openSettings("shortcuts") },
+  // Session
+  { id: "session.new", title: "New Session", group: "Session", mac: ["cmd+shift+n"], other: ["ctrl+shift+n"], palette: true, run: () => A.newSession() },
+  { id: "session.change", title: "Change Session...", group: "Session", mac: ["cmd+k"], other: ["ctrl+shift+k"], palette: true, page: true, keywords: "switch", run: () => overlay.set({ kind: "switcher" }) },
+  { id: "session.next", title: "Next Session", group: "Session", other: ["ctrl+alt+pagedown"], palette: true, enabled: () => sessions().length > 1, run: () => currentSessionId.set(A.adjacentSession(1)) },
+  { id: "session.previous", title: "Previous Session", group: "Session", other: ["ctrl+alt+pageup"], palette: true, enabled: () => sessions().length > 1, run: () => currentSessionId.set(A.adjacentSession(-1)) },
+  { id: "session.rename", title: "Rename Session", group: "Session", palette: true, page: true, enabled: () => !!currentSession(), run: () => openPalette({ kind: "renameSession", session: currentSession()!.id }) },
+  { id: "session.close", title: "Close Session", group: "Session", palette: true, enabled: () => !!currentSession(), run: () => requestCloseSession(currentSession()!.id) },
+  { id: "session.refresh", title: "Refresh Sessions", group: "Session", mac: ["cmd+r"], other: ["ctrl+shift+r"], palette: true, run: () => A.serverInfo() },
+  // Tab
+  { id: "tab.new", title: "New Tab", group: "Tab", mac: ["cmd+t"], other: ["ctrl+shift+t"], palette: true, run: () => A.newTab() },
+  { id: "tab.close", title: "Close Tab", group: "Tab", mac: ["cmd+alt+w"], other: ["ctrl+alt+shift+w"], palette: true, enabled: () => !!currentTab(), run: () => requestCloseTab(currentTab()!.id) },
+  { id: "tab.closeOthers", title: "Close Other Tabs", group: "Tab", palette: true, enabled: () => (currentSession()?.tabs.length ?? 0) > 1, run: () => closeOtherTabs() },
+  { id: "tab.rename", title: "Rename Tab", group: "Tab", palette: true, page: true, enabled: () => !!currentTab(), run: () => openPalette({ kind: "renameTab", tab: currentTab()!.id }) },
+  { id: "tab.next", title: "Show Next Tab", group: "Tab", mac: ["cmd+shift+]", "ctrl+tab"], other: ["ctrl+tab", "ctrl+shift+]"], palette: true, run: () => A.adjacentTab(1) },
+  { id: "tab.previous", title: "Show Previous Tab", group: "Tab", mac: ["cmd+shift+[", "ctrl+shift+tab"], other: ["ctrl+shift+tab", "ctrl+shift+["], palette: true, run: () => A.adjacentTab(-1) },
+  { id: "tab.moveBackward", title: "Move Tab Backward", group: "Tab", mac: ["ctrl+shift+pageup"], other: ["ctrl+shift+pageup"], palette: true, run: () => A.moveCurrentTab(-1) },
+  { id: "tab.moveForward", title: "Move Tab Forward", group: "Tab", mac: ["ctrl+shift+pagedown"], other: ["ctrl+shift+pagedown"], palette: true, run: () => A.moveCurrentTab(1) },
+  { id: "tab.mute", title: "Mute Tab", group: "Tab", palette: true, enabled: () => !!currentTab(), run: () => A.muteTab(currentTab()!.id, !currentTab()!.muted) },
+  ...Array.from({ length: 9 }, (_, i): Command => ({
+    id: `tab.goTo${i + 1}`,
+    title: i === 8 ? "Go to Last Tab" : `Go to Tab ${i + 1}`,
+    group: "Tab",
+    mac: [`cmd+${i + 1}`],
+    other: [`ctrl+alt+${i + 1}`],
+    palette: false,
+    run: () => A.goToTab(i === 8 ? -1 : i),
+  })),
+  // Pane
+  { id: "pane.splitLeft", title: "Split Pane Left", group: "Pane", mac: ["cmd+shift+left"], palette: true, enabled: hasPane, keywords: "split left", run: () => A.split(pane()!, "Left") },
+  { id: "pane.splitRight", title: "Split Pane Right", group: "Pane", mac: ["cmd+shift+right", "cmd+d"], other: ["ctrl+shift+d"], palette: true, enabled: hasPane, keywords: "split right", run: () => A.split(pane()!, "Right") },
+  { id: "pane.splitUp", title: "Split Pane Up", group: "Pane", mac: ["cmd+shift+up"], palette: true, enabled: hasPane, keywords: "split up", run: () => A.split(pane()!, "Up") },
+  { id: "pane.splitDown", title: "Split Pane Down", group: "Pane", mac: ["cmd+shift+down", "cmd+shift+d"], other: ["ctrl+shift+e"], palette: true, enabled: hasPane, keywords: "split down", run: () => A.split(pane()!, "Down") },
+  { id: "pane.splitBestFit", title: "Split Pane Best Fit", group: "Pane", mac: ["cmd+enter"], other: ["ctrl+shift+enter"], palette: true, enabled: hasPane, run: () => A.split(pane()!, "Auto") },
+  { id: "pane.focusLeft", title: "Focus Pane Left", group: "Pane", mac: ["cmd+alt+left"], other: ["ctrl+alt+left"], palette: true, enabled: multiPane, run: () => A.focusDirection(pane()!, "Left") },
+  { id: "pane.focusRight", title: "Focus Pane Right", group: "Pane", mac: ["cmd+alt+right"], other: ["ctrl+alt+right"], palette: true, enabled: multiPane, run: () => A.focusDirection(pane()!, "Right") },
+  { id: "pane.focusUp", title: "Focus Pane Up", group: "Pane", mac: ["cmd+alt+up"], other: ["ctrl+alt+up"], palette: true, enabled: multiPane, run: () => A.focusDirection(pane()!, "Up") },
+  { id: "pane.focusDown", title: "Focus Pane Down", group: "Pane", mac: ["cmd+alt+down"], other: ["ctrl+alt+down"], palette: true, enabled: multiPane, run: () => A.focusDirection(pane()!, "Down") },
+  { id: "pane.focusNext", title: "Focus Next Pane", group: "Pane", mac: ["cmd+]"], other: ["ctrl+alt+]"], palette: true, enabled: multiPane, run: () => A.cyclePane(1) },
+  { id: "pane.focusPrevious", title: "Focus Previous Pane", group: "Pane", mac: ["cmd+["], other: ["ctrl+alt+["], palette: true, enabled: multiPane, run: () => A.cyclePane(-1) },
+  { id: "pane.moveLeft", title: "Move Pane Left", group: "Pane", mac: ["cmd+alt+shift+left"], other: ["ctrl+alt+shift+left"], palette: true, enabled: multiPane, run: () => A.swapDirection(pane()!, "Left") },
+  { id: "pane.moveRight", title: "Move Pane Right", group: "Pane", mac: ["cmd+alt+shift+right"], other: ["ctrl+alt+shift+right"], palette: true, enabled: multiPane, run: () => A.swapDirection(pane()!, "Right") },
+  { id: "pane.moveUp", title: "Move Pane Up", group: "Pane", mac: ["cmd+alt+shift+up"], other: ["ctrl+alt+shift+up"], palette: true, enabled: multiPane, run: () => A.swapDirection(pane()!, "Up") },
+  { id: "pane.moveDown", title: "Move Pane Down", group: "Pane", mac: ["cmd+alt+shift+down"], other: ["ctrl+alt+shift+down"], palette: true, enabled: multiPane, run: () => A.swapDirection(pane()!, "Down") },
+  { id: "pane.zoom", title: "Zoom Pane", group: "Pane", mac: ["cmd+shift+enter"], other: ["ctrl+shift+z"], palette: true, enabled: multiPane, run: () => A.zoom(pane()!) },
+  { id: "pane.close", title: "Close Pane", group: "Pane", mac: ["cmd+w"], other: ["ctrl+shift+w"], palette: true, enabled: hasPane, run: () => requestClosePane(pane()!) },
+  { id: "pane.closeOthers", title: "Close Other Panes", group: "Pane", palette: true, enabled: multiPane, run: () => closeOtherPanes() },
+  { id: "pane.balance", title: "Balance Splits", group: "Pane", palette: true, enabled: multiPane, run: () => A.balance(currentTab()!.id) },
+  { id: "pane.toNewTab", title: "Move Pane to New Tab", group: "Pane", palette: true, enabled: multiPane, run: () => A.movePaneToTab(pane()!, null) },
+  { id: "pane.toTab", title: "Move Pane to Tab...", group: "Pane", palette: true, page: true, enabled: () => hasPane() && (currentSession()?.tabs.length ?? 0) > 1, run: () => openPalette({ kind: "moveToTab", pane: pane()! }) },
+  { id: "pane.goToDirectory", title: "Go to Directory...", group: "Pane", mac: ["cmd+shift+g"], other: ["ctrl+shift+g"], palette: true, page: true, enabled: hasPane, run: () => openPalette({ kind: "goToDirectory", pane: pane()!, insert: false }) },
+  { id: "pane.insertPath", title: "Insert Path...", group: "Pane", mac: ["ctrl+cmd+i"], other: ["ctrl+shift+i"], palette: true, page: true, enabled: hasPane, run: () => openPalette({ kind: "goToDirectory", pane: pane()!, insert: true }) },
+  { id: "pane.viewActivity", title: "View Activity...", group: "Pane", palette: true, run: () => overlay.set({ kind: "activity" }) },
+  { id: "pane.copyId", title: "Copy Pane ID", group: "Pane", palette: true, enabled: hasPane, run: () => Clipboard.writeText(String(pane())) },
+  { id: "pane.rename", title: "Rename Pane", group: "Pane", palette: true, page: true, enabled: hasPane, run: () => openPalette({ kind: "renamePane", pane: pane()! }) },
+  { id: "pane.copy", title: "Copy from Pane", group: "Edit", mac: ["cmd+c"], other: ["ctrl+shift+c"], palette: true, enabled: hasPane, run: () => copySelection() },
+  { id: "pane.paste", title: "Paste into Pane", group: "Edit", mac: ["cmd+v"], other: ["ctrl+shift+v", "shift+insert"], palette: true, enabled: hasPane, run: () => pasteClipboard() },
+  { id: "pane.selectAll", title: "Select All in Pane", group: "Edit", mac: ["cmd+a"], other: ["ctrl+shift+a"], palette: true, enabled: hasPane, run: () => terminalRef(pane())?.selectAll() },
+  { id: "pane.previousPrompt", title: "Jump to Previous Prompt", group: "Pane", mac: ["cmd+up"], other: ["ctrl+shift+up"], palette: true, enabled: hasPane, run: () => terminalRef(pane())?.scrollToPrompt(true) },
+  { id: "pane.nextPrompt", title: "Jump to Next Prompt", group: "Pane", mac: ["cmd+down"], other: ["ctrl+shift+down"], palette: true, enabled: hasPane, run: () => terminalRef(pane())?.scrollToPrompt(false) },
+  { id: "pane.pageUp", title: "Scroll Page Up", group: "Pane", palette: true, enabled: hasPane, run: () => terminalRef(pane())?.scrollPage(true) },
+  { id: "pane.pageDown", title: "Scroll Page Down", group: "Pane", palette: true, enabled: hasPane, run: () => terminalRef(pane())?.scrollPage(false) },
+  { id: "pane.scrollTop", title: "Scroll to Top", group: "Pane", mac: ["cmd+home"], other: ["ctrl+shift+home"], palette: true, enabled: hasPane, run: () => terminalRef(pane())?.scrollToTop() },
+  { id: "pane.scrollBottom", title: "Scroll to Bottom", group: "Pane", mac: ["cmd+end"], other: ["ctrl+shift+end"], palette: true, enabled: hasPane, run: () => terminalRef(pane())?.scrollToBottom() },
+  { id: "pane.clear", title: "Clear Terminal", group: "Pane", palette: true, enabled: hasPane, run: () => A.clearScrollback(pane()!, true) },
+  { id: "pane.reset", title: "Reset Terminal", group: "Pane", palette: true, enabled: hasPane, run: () => terminalRef(pane())?.sendText("\x1bc") },
+  // Find
+  { id: "find.find", title: "Find...", group: "Find", mac: ["cmd+f"], other: ["ctrl+shift+f"], palette: true, enabled: hasPane, run: () => openFind() },
+  { id: "find.next", title: "Find Next", group: "Find", mac: ["cmd+g"], other: ["f3"], palette: true, enabled: () => !!find(), run: () => findStep(false) },
+  { id: "find.previous", title: "Find Previous", group: "Find", mac: ["cmd+shift+g"], other: ["shift+f3"], palette: true, enabled: () => !!find(), run: () => findStep(true) },
+  // View
+  { id: "view.fontBigger", title: "Increase Font Size", group: "View", mac: ["cmd+=", "cmd+shift+="], other: ["ctrl+=", "ctrl+shift+="], palette: true, run: () => fontSize(1) },
+  { id: "view.fontSmaller", title: "Decrease Font Size", group: "View", mac: ["cmd+-"], other: ["ctrl+-"], palette: true, run: () => fontSize(-1) },
+  { id: "view.fontReset", title: "Reset Font Size", group: "View", mac: ["cmd+0"], other: ["ctrl+0"], palette: true, run: () => fontSize(null) },
+  { id: "view.toggleSidebar", title: "Toggle Sidebar", group: "View", mac: ["cmd+/"], other: ["ctrl+shift+/"], palette: true, run: () => setSetting("sidebarVisible", !settings().sidebarVisible) },
+  { id: "view.toggleActivity", title: "Toggle Activity", group: "View", mac: ["cmd+."], other: ["ctrl+shift+."], palette: true, run: () => overlay.set(overlay()?.kind === "activity" ? null : { kind: "activity" }) },
+  { id: "view.toggleToolbarLayout", title: "Toggle Toolbar Layout", group: "View", mac: ["cmd+shift+s"], palette: true, run: () => setSetting("toolbarLayout", settings().toolbarLayout === "above" ? "leftSide" : "above") },
+  { id: "view.changeTheme", title: "Change Theme...", group: "View", palette: true, page: true, run: () => openPalette({ kind: "theme" }) },
+  { id: "view.switchAppearance", title: "Switch Appearance Mode", group: "View", palette: true, run: () => setSetting("colorScheme", settings().colorScheme === "dark" ? "light" : settings().colorScheme === "light" ? "auto" : "dark") },
+];
+
+export function openSettings(page: string) {
+  closeOverlay();
+  settingsPage.set(page);
+  settingsOpen.set(true);
+}
+
+export function openFind() {
+  const p = pane();
+  if (p == null) return;
+  const f = find();
+  find.set({ pane: p, query: f?.pane === p ? f.query : "", regex: f?.regex ?? false, count: 0, current: -1 });
+}
+
+function findStep(backwards: boolean) {
+  const f = find();
+  if (!f) return;
+  terminalRef(f.pane)?.findNext(backwards);
+}
+
+async function closeOtherTabs() {
+  const s = currentSession();
+  const t = currentTab();
+  if (!s || !t) return;
+  for (const other of s.tabs) if (other.id !== t.id) await A.closeTab(other.id);
+}
+
+async function closeOtherPanes() {
+  const t = currentTab();
+  if (!t) return;
+  for (const p of layoutPanes(t.layout)) if (p !== t.focused) await A.closePane(p);
+}
+
+let fullScreenToggle: (() => void) | null = null;
+export function setFullScreenToggle(f: () => void) {
+  fullScreenToggle = f;
+}
+function toggleFullScreen() {
+  fullScreenToggle?.();
+}
+
+let noticeDismiss: (() => void) | null = null;
+export function setNoticeDismiss(f: () => void) {
+  noticeDismiss = f;
+}
+function dismissNotices() {
+  noticeDismiss?.();
+}
+
+import { Rex } from "rex-nsh-native";
+import { status } from "../rex/client";
+
+export function versionInfo(): string {
+  const st = status();
+  return [`Rex NSH ${Rex.version()}`, st.server ? `Rex Server ${st.server.version} (protocol ${st.server.protocol})` : "Rex Server not connected", `${platform.os}`].join("\n");
+}
+
+async function copyVersionInfo() {
+  await Clipboard.writeText(versionInfo());
+  showToast({ kind: "success", title: "Version info copied" }, 2500);
+}
+
+async function copyDebugInfo() {
+  const st = status();
+  const info = [
+    versionInfo(),
+    `connection: ${st.state}${st.origin ? ` (${st.origin})` : ""}`,
+    `sessions: ${sessions().length}`,
+    `tabs: ${sessions().reduce((n, s) => n + s.tabs.length, 0)}`,
+    `font: ${settings().fontFamily || "default"} ${settings().fontSize}pt`,
+    `theme: ${settings().darkTheme} / ${settings().lightTheme}`,
+  ].join("\n");
+  // Names, addresses, ids and paths are left out.
+  await Clipboard.writeText(info);
+  showToast({ kind: "success", title: "Debug info copied" }, 2500);
+}
+
+/** A command's keystrokes on this platform, with the user's override. */
+export function bindingsOf(c: Command): string[] {
+  const over = settings().shortcuts[c.id];
+  if (over === null) return [];
+  if (typeof over === "string") return [over];
+  return (isMac() ? c.mac : c.other) ?? [];
+}
+
+export const commandsById = new Map(commands.map((c) => [c.id, c]));
+
+export function runCommand(id: string) {
+  const c = commandsById.get(id);
+  if (!c) return;
+  if (c.enabled && !c.enabled()) return;
+  c.run();
+}
+
+/** The palette's commands, enabled ones, in Rex's palette order first. */
+export const paletteOrder = [
+  "session.change",
+  "session.rename",
+  "tab.rename",
+  "session.new",
+  "tab.new",
+  "pane.goToDirectory",
+  "tab.close",
+  "session.previous",
+  "session.next",
+  "session.refresh",
+  "session.close",
+];
+
+export const paletteCommands = computed(() => {
+  const first = paletteOrder.map((id) => commandsById.get(id)!).filter(Boolean);
+  const rest = commands.filter((c) => c.palette !== false && !paletteOrder.includes(c.id) && c.id !== "app.commandPalette");
+  return [...first, ...rest].filter((c) => !c.enabled || c.enabled());
+});
+
+export function label(keystroke: string): string {
+  try {
+    return keymap.label(keystroke);
+  } catch {
+    return keystroke;
+  }
+}
+
+export { paneInfo };

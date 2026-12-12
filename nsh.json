@@ -1,0 +1,13 @@
+{
+  "name": "Rex",
+  "id": "com.example.rexnsh",
+  "version": "0.1.0",
+  "build": 1,
+  "appearance": "system",
+  "theme": "theme.json",
+  "dependencies": {
+    "rex-nsh-native": {
+      "path": "ext/rex-nsh-native"
+    }
+  }
+}

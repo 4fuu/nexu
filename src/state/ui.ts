@@ -1,0 +1,76 @@
+// What this window shows besides the server's model: which overlay is
+// open, find state, the terminal refs by pane, and focus bookkeeping.
+
+import { signal } from "nsh";
+import type { RexTerminalRef } from "rex-nsh-native";
+
+export type Overlay =
+  | { kind: "palette"; page?: PalettePage }
+  | { kind: "switcher" }
+  | { kind: "activity" }
+  | null;
+
+export type PalettePage =
+  | { kind: "commands" }
+  | { kind: "renameTab"; tab: number }
+  | { kind: "renameSession"; session: number }
+  | { kind: "renamePane"; pane: number }
+  | { kind: "goToDirectory"; pane: number; insert: boolean }
+  | { kind: "theme" }
+  | { kind: "moveToTab"; pane: number }
+  | { kind: "addRemoteHost" };
+
+export const overlay = signal<Overlay>(null);
+
+export function openPalette(page?: PalettePage) {
+  overlay.set({ kind: "palette", page });
+}
+
+export function closeOverlay() {
+  overlay.set(null);
+}
+
+/** Find: open in a pane, with its query and results. */
+export interface FindState {
+  pane: number;
+  query: string;
+  regex: boolean;
+  count: number;
+  current: number;
+}
+
+export const find = signal<FindState | null>(null);
+
+/** The settings window. */
+export const settingsOpen = signal(false);
+export const settingsPage = signal<string>("interface");
+
+/** The diagnostics window. */
+export const diagnosticsOpen = signal(false);
+
+/** Panes awaiting close confirmation. */
+export const confirmClose = signal<{ title: string; body: string; confirm: string; run: () => void } | null>(null);
+
+/** Terminal refs by pane id, so commands reach the focused terminal. */
+const terminals = new Map<number, RexTerminalRef>();
+
+export function registerTerminal(pane: number, ref: RexTerminalRef) {
+  terminals.set(pane, ref);
+}
+
+export function unregisterTerminal(pane: number, ref: RexTerminalRef) {
+  if (terminals.get(pane) === ref) terminals.delete(pane);
+}
+
+export function terminalRef(pane: number | null | undefined): RexTerminalRef | undefined {
+  return pane == null ? undefined : terminals.get(pane);
+}
+
+/** Whether the window has the keyboard (inactive windows fade panes). */
+export const windowFocused = signal(true);
+
+/** Panes with text selected. */
+export const selectedPanes = signal<Record<number, boolean>>({});
+
+/** Seen tabs: a tab's activity marks clear when it is shown. */
+export const lastSeenActivity = signal<Record<number, number>>({});

@@ -1,0 +1,284 @@
+// The current tab's panes: each a card (Comfortable: rounded, with a
+// header and an 8 pt gutter; Compact: edge to edge, 1 pt separators)
+// placed from the server's layout. Dividers between them resize the split
+// on the server. The focused pane's terminal has the keyboard.
+
+import { Clipboard, computed, effect, openUrl, signal, Text, untracked, View } from "nsh";
+import { Menu } from "nsh/desktop";
+import { RexTerminal, type RexTerminalRef } from "rex-nsh-native";
+import * as A from "../rex/actions";
+import { currentSession, currentTab, focusedPaneId, paneInfo } from "../rex/client";
+import { layoutPanes, type TabInfo } from "../rex/types";
+import { terminalTheme, appearance } from "../state/appearance";
+import { bindingsOf, commandsById, openFind } from "../state/commands";
+import { requestClosePane } from "../state/closing";
+import { blinkPeriod, settings } from "../state/settings";
+import { showToast } from "../state/toasts";
+import { find, openPalette, overlay, registerTerminal, selectedPanes, settingsOpen, terminalRef, unregisterTerminal, windowFocused } from "../state/ui";
+import { ActivityWord, Icon, IconButton, shortcutLabel } from "../ui";
+import { FindBar } from "../overlays/FindBar";
+import { computeRects, dragShares, withShares, type DividerRect } from "./layout";
+import { paneTitle } from "./titles";
+
+const HEADER = 32;
+
+function shortcutOf(id: string): string | undefined {
+  const c = commandsById.get(id);
+  return c ? bindingsOf(c)[0] : undefined;
+}
+
+function terminalMenu(pane: number, hasSelection: boolean, at?: { x: number; y: number }) {
+  const multi = (currentTab() ? layoutPanes(currentTab()!.layout).length : 1) > 1;
+  return Menu.popup(
+    [
+      { label: "Copy", shortcut: shortcutOf("pane.copy"), disabled: !hasSelection, onSelect: () => commandsById.get("pane.copy")!.run() },
+      { label: "Paste", shortcut: shortcutOf("pane.paste"), onSelect: () => commandsById.get("pane.paste")!.run() },
+      { label: "Select All", onSelect: () => terminalRef(pane)?.selectAll() },
+      { type: "separator" },
+      { label: "Split Right", shortcut: shortcutOf("pane.splitRight"), onSelect: () => A.split(pane, "Right") },
+      { label: "Split Left", shortcut: shortcutOf("pane.splitLeft"), onSelect: () => A.split(pane, "Left") },
+      { label: "Split Down", shortcut: shortcutOf("pane.splitDown"), onSelect: () => A.split(pane, "Down") },
+      { label: "Split Up", shortcut: shortcutOf("pane.splitUp"), onSelect: () => A.split(pane, "Up") },
+      { label: "Zoom Pane", shortcut: shortcutOf("pane.zoom"), disabled: !multi, onSelect: () => A.zoom(pane) },
+      { type: "separator" },
+      { label: "Find…", shortcut: shortcutOf("find.find"), onSelect: () => openFind() },
+      { label: "Go to Directory…", shortcut: shortcutOf("pane.goToDirectory"), onSelect: () => openPalette({ kind: "goToDirectory", pane, insert: false }) },
+      { label: "Insert Path…", shortcut: shortcutOf("pane.insertPath"), onSelect: () => openPalette({ kind: "goToDirectory", pane, insert: true }) },
+      { label: "Rename Pane…", onSelect: () => openPalette({ kind: "renamePane", pane }) },
+      { type: "separator" },
+      { label: "Close Pane", shortcut: shortcutOf("pane.close"), onSelect: () => requestClosePane(pane) },
+      { label: "Clear Terminal", onSelect: () => A.clearScrollback(pane, true) },
+      { label: "Reset Terminal", onSelect: () => terminalRef(pane)?.sendText("\x1bc") },
+    ],
+    at,
+  );
+}
+
+function PaneCard(props: { id: number; tab: TabInfo; x: number; y: number; w: number; h: number; visible: boolean }) {
+  let ref: RexTerminalRef | undefined;
+  const info = () => paneInfo(props.id);
+  const focused = () => props.tab.focused === props.id;
+  const multi = () => layoutPanes(props.tab.layout).length > 1;
+  const zoomed = () => props.tab.zoomed === props.id;
+  const compact = () => settings().paneStyle === "compact";
+  const hovered = signal(false);
+  const headerShown = () => {
+    const b = settings().paneHeaderBehavior;
+    if (b === "hidden") return false;
+    if (b === "showOnHover") return hovered();
+    return true;
+  };
+  const dim = () => {
+    const fade = settings().fadeInactive;
+    const content = fade === "content" || fade === "surfaceAndContent";
+    let d = 0;
+    if (content && multi() && !focused() && !zoomed()) d = 0.28;
+    if (settings().fadeForInactiveWindows && !windowFocused()) d = Math.max(d, 0.18);
+    if (find()?.pane === props.id) d = Math.max(d, 0.35);
+    return d;
+  };
+  const activity = () => info()?.activity ?? "Idle";
+  const lineHeight = () => 1.17 * (1 + settings().lineHeight / 100);
+
+  return (
+    <View
+      testID={`pane-${props.id}`}
+      class={`absolute overflow-hidden bg-pane ${compact() ? "" : "rounded-(--radius-pane) border"} ${
+        focused() && multi() && settings().highlightActiveEdges ? "border-ring" : "border-pane-border"
+      }`}
+      style={{ left: props.x, top: props.y, width: props.w, height: props.h, display: props.visible ? "flex" : "none" }}
+      onMouseEnter={() => {
+        hovered.set(true);
+        if (settings().focusFollowsMouse && !focused()) A.focusPane(props.id);
+      }}
+      onMouseLeave={() => hovered.set(false)}
+    >
+      {headerShown() ? (
+        <View
+          class="flex-row items-center pl-3 pr-1.5 gap-1.5"
+          style={{ height: HEADER, opacity: !focused() && multi() && settings().fadeInactive.startsWith("surface") ? 0.6 : 1 }}
+          onPress={() => A.focusPane(props.id)}
+          onContextMenu={() => terminalMenu(props.id, !!selectedPanes()[props.id])}
+        >
+          <Icon name="terminal" size={12} tone="foreground" />
+          <Text  class="line-clamp-1 flex-1 text-[13px] font-medium text-foreground">
+            {paneTitle(info())}
+          </Text>
+          {activity() !== "Idle" ? <ActivityWord activity={activity()} message={info()?.activity_message} /> : null}
+          {info()?.progress != null ? <Text class="text-[11px] text-fg-muted">{`${info()!.progress}%`}</Text> : null}
+          <IconButton variant="pane" icon="splitRight" label={labelWith("Split Right", "pane.splitRight")} onPress={() => A.split(props.id, "Right")} />
+          <IconButton variant="pane" icon="splitDown" label={labelWith("Split Down", "pane.splitDown")} onPress={() => A.split(props.id, "Down")} />
+          <IconButton
+            variant="pane"
+            icon={zoomed() ? "unzoom" : "zoom"}
+            label={labelWith(zoomed() ? "Unzoom Pane" : "Zoom Pane", "pane.zoom")}
+            disabled={!multi()}
+            onPress={() => A.zoom(props.id)}
+          />
+          <IconButton variant="pane" icon="close" label={labelWith("Close Pane", "pane.close")} disabled={!multi()} onPress={() => requestClosePane(props.id)} />
+        </View>
+      ) : null}
+      <RexTerminal
+        ref={(r) => {
+          ref = r;
+          registerTerminal(props.id, r);
+        }}
+        class="flex-1"
+        pane={props.id}
+        theme={terminalTheme()}
+        fontFamily={[settings().fontFamily, ...settings().fallbackFonts].filter(Boolean).join(", ") || null}
+        fontSize={settings().fontSize}
+        lineHeight={lineHeight()}
+        letterSpacing={settings().characterSpacing}
+        paddingX={settings().paddingX}
+        paddingY={settings().paddingY}
+        cursorShape={settings().cursorStyle}
+        cursorBlink={blinkPeriod(settings().cursorBlink) > 0}
+        active={focused()}
+        dim={dim()}
+        search={find()?.pane === props.id ? find()!.query : null}
+        searchRegex={find()?.regex ?? false}
+        copyOnSelect={settings().copyOnSelect}
+        accessibilityLabel={`Terminal: ${paneTitle(info())}`}
+        onPress={() => {
+          if (!focused()) A.focusPane(props.id);
+          if (overlay()) overlay.set(null);
+        }}
+        onFocusChange={(e) => {
+          if (e.focused && !focused()) A.focusPane(props.id);
+        }}
+        onContextMenu={async () => terminalMenu(props.id, !!(await ref?.hasSelection()))}
+        onSelectionChange={(e) => selectedPanes.update((m) => ({ ...m, [props.id]: e.selected }))}
+        onCopy={(e) => {
+          if (settings().copyOnSelect) Clipboard.writeText(e.text);
+        }}
+        onOpenLink={(e) => openLink(e.url)}
+        onSearchResults={(e) => find.update((f) => (f && f.pane === props.id ? { ...f, count: e.count, current: e.current } : f))}
+      />
+      {find()?.pane === props.id ? <FindBar pane={props.id} /> : null}
+    </View>
+  );
+}
+
+function labelWith(title: string, id: string): string {
+  const s = shortcutLabel(shortcutOf(id));
+  return s ? `${title} (${s})` : title;
+}
+
+function openLink(url: string) {
+  const mode = settings().linkHandling;
+  if (mode === "neverOpen") return;
+  if (mode === "alwaysOpen" || /^https?:/i.test(url)) {
+    openUrl(url);
+    return;
+  }
+  showToast({ kind: "info", title: "Open link?", body: url, action: { label: "Open", run: () => openUrl(url) } }, 8000);
+}
+
+function Divider(props: { d: DividerRect; onDragStart: (d: DividerRect, at: number) => void }) {
+  const horizontal = () => props.d.axis === "Horizontal";
+  return (
+    <View
+      class="absolute"
+      style={{ left: props.d.x, top: props.d.y, width: props.d.w, height: props.d.h, cursor: horizontal() ? "col-resize" : "row-resize" }}
+      onPressDown={(e: any) => props.onDragStart(props.d, horizontal() ? e.pagePosition?.x ?? e.position.x : e.pagePosition?.y ?? e.position.y)}
+      onPress={(e: any) => {
+        // A double press balances the split, as Rex does.
+        if (e?.clicks === 2) A.balance(currentTab()!.id);
+      }}
+    />
+  );
+}
+
+export function PaneArea() {
+  const size = signal({ w: 0, h: 0 });
+  const drag = signal<{ d: DividerRect; start: number; shares: number[] } | null>(null);
+  const tab = currentTab;
+  const gap = () => (settings().paneStyle === "compact" ? 1 : 8);
+  const layout = computed(() => {
+    const t = tab();
+    if (!t) return null;
+    const dr = drag();
+    return dr ? withShares(t.layout, dr.d.path, dr.shares) : t.layout;
+  });
+  const rects = computed(() => {
+    const l = layout();
+    const { w, h } = size();
+    if (!l || w === 0) return { panes: [], dividers: [] };
+    return computeRects(l, 0, 0, w, h, gap());
+  });
+  const paneIds = computed(() => {
+    const t = tab();
+    return t ? layoutPanes(t.layout) : [];
+  });
+
+  // The focused pane's terminal takes the keyboard whenever focus moves
+  // and nothing else (an overlay, Settings) has it.
+  effect(() => {
+    const p = focusedPaneId();
+    const busy = overlay() != null || find() != null;
+    if (p == null || busy) return;
+    untracked(() => {
+      setTimeout(() => terminalRef(p)?.focus(), 0);
+      const info = paneInfo(p);
+      if (info && (info.bell || info.activity === "Done")) A.markSeen(p);
+    });
+  });
+
+  return (
+    <View
+      testID="pane-area"
+      class="flex-1"
+      onLayout={(e) => size.set({ w: e.bounds.size.width, h: e.bounds.size.height })}
+      onMouseMove={(e: any) => {
+        const dr = drag();
+        if (!dr) return;
+        const pos = dr.d.axis === "Horizontal" ? e.pagePosition?.x ?? e.position.x : e.pagePosition?.y ?? e.position.y;
+        const shares = dragShares(dr.d.shares, dr.d.index, pos - dr.start, dr.d.length, 60);
+        drag.set({ ...dr, shares });
+      }}
+      onMouseUp={() => {
+        const dr = drag();
+        const t = tab();
+        if (dr && t) A.setShares(t.id, dr.d.path, dr.shares);
+        drag.set(null);
+      }}
+    >
+      <Each of={paneIds()} key={(id) => id}>
+        {(id) => {
+          const r = () => rects().panes.find((p) => p.id === id());
+          const z = () => tab()?.zoomed;
+          const visible = () => !z() || z() === id();
+          return (
+            <PaneCard
+              id={id()}
+              tab={tab()!}
+              x={z() ? 0 : (r()?.x ?? 0)}
+              y={z() ? 0 : (r()?.y ?? 0)}
+              w={z() ? size().w : (r()?.w ?? 0)}
+              h={z() ? size().h : (r()?.h ?? 0)}
+              visible={visible() && !!r()}
+            />
+          );
+        }}
+      </Each>
+      {tab()?.zoomed == null ? (
+        <Each of={rects().dividers} key={(d) => `${d.path.join(".")}:${d.index}`}>
+          {(d) => <Divider d={d()} onDragStart={(dd, at) => drag.set({ d: dd, start: at, shares: dd.shares })} />}
+        </Each>
+      ) : null}
+      {currentSession() == null ? <EmptyState /> : null}
+    </View>
+  );
+}
+
+function EmptyState() {
+  return (
+    <View class="absolute inset-0 items-center justify-center gap-2">
+      <Text class="text-[15px] font-bold text-foreground">No session</Text>
+      <Text class="text-[13px] text-fg-muted">Connecting to the Rex server…</Text>
+    </View>
+  );
+}
+
+export { unregisterTerminal, settingsOpen, appearance };

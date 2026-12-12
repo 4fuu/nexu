@@ -1,0 +1,84 @@
+// Onboarding: a first run shows it over the panes; every step is walked by
+// its buttons, the Appearance step's tiles change real settings, and
+// "Start Using Rex" (or "Skip for now") records `onboarded`.
+
+import { expect, open, test, type App } from "nsh/test";
+
+const KEY = "rex.settings.v1";
+
+/** The Rex server's exports, idle: no server is started. */
+const rexStub = {
+  "rex-nsh-native": {
+    "Rex.model": () => () => null,
+    "Rex.status": () => () => null,
+    "Rex.onEvent": () => () => {},
+    "Rex.connect": async () => {},
+    "Rex.version": "test",
+  },
+};
+
+const desktop = { platform: "windows" as const, width: 1200, height: 800, modules: rexStub };
+
+function saved(app: App): Record<string, unknown> {
+  const text = app.storage()[KEY];
+  return text ? JSON.parse(text) : {};
+}
+
+async function walk(app: App) {
+  await app.waitFor("text:Get Started with Rex >> nth=1");
+  await app.press("role:button[Continue]");
+
+  await app.waitFor("text:Customize the look and feel of Rex");
+  await app.press("role:radio[Light]");
+  await app.press("role:radio[Compact]");
+  await app.press("role:radio[Alpine Milk]");
+  await app.waitUntil(() => saved(app).paneStyle === "compact" && saved(app).lightTheme === "alpine-milk");
+  expect(saved(app).colorScheme).toBe("light");
+  // Back returns to Welcome, and Continue comes back.
+  await app.press("role:button[Back]");
+  await app.waitFor("text:Skip for now");
+  await app.press("role:button[Continue]");
+  await app.waitFor("text:Customize the look and feel of Rex");
+  await app.press("role:button[Continue]");
+
+  await app.waitFor("text:Drive Rex from the keyboard");
+  // Windows bindings, as Settings ▸ Shortcuts has them.
+  expect(app.shows("label:Ctrl+Shift+K")).toBe(true);
+  await app.press("role:button[Continue]");
+
+  await app.waitFor("text:You're all set");
+  expect(app.shows("label:Ctrl+Shift+P")).toBe(true);
+  await app.press("role:button[← Return to Shortcuts]");
+  await app.waitFor("text:Drive Rex from the keyboard");
+  await app.press("role:button[Continue]");
+  await app.waitFor("text:You're all set");
+  expect(saved(app).onboarded).not.toBe(true);
+  await app.press("role:button[Start Using Rex]");
+
+  await app.waitUntil(() => saved(app).onboarded === true);
+  await app.waitFor("id:onboarding", { state: "gone" });
+}
+
+test("the onboarding alone: every step, then Start Using Rex", async () => {
+  const app = await open("./onboarding.harness.tsx", desktop);
+  await walk(app);
+});
+
+test("the onboarding alone: Skip for now ends it at once", async () => {
+  const app = await open("./onboarding.harness.tsx", desktop);
+  await app.waitFor("text:Skip for now");
+  await app.press("role:button[Skip for now]");
+  await app.waitUntil(() => saved(app).onboarded === true);
+  await app.waitFor("id:onboarding", { state: "gone" });
+});
+
+test("the onboarding alone: not shown to someone already onboarded", async () => {
+  const app = await open("./onboarding.harness.tsx", { ...desktop, storage: { [KEY]: JSON.stringify({ onboarded: true }) } });
+  await app.wait(300);
+  expect(app.shows("id:onboarding")).toBe(false);
+});
+
+test("the app: a first run walks the onboarding to onboarded", async () => {
+  const app = await open("../App.tsx", desktop);
+  await walk(app);
+});

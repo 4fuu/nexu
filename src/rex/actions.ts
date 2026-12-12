@@ -1,0 +1,190 @@
+// Requests to the Rex server, typed. Each runs once; a refusal is reported
+// to the person (a toast), never retried.
+
+import { Rex } from "rex-nsh-native";
+import { currentSession, currentSessionId, currentTab, focusedPaneId, model, paneInfo, sessions, tabOfPane } from "./client";
+import { layoutPanes, type DirListing, type Direction, type ServerInfo, type SplitDirection } from "./types";
+import { showToast } from "../state/toasts";
+
+async function send<T = unknown>(request: Record<string, unknown> | string, quiet = false): Promise<T | null> {
+  try {
+    return (await Rex.request(request)) as T;
+  } catch (e) {
+    if (!quiet) showToast({ kind: "error", title: "Rex couldn't do that", body: String((e as Error)?.message ?? e) });
+    return null;
+  }
+}
+
+export async function newSession(name?: string, cwd?: string | null): Promise<number | null> {
+  const reply = await send<{ Session: [number, number, number] }>({
+    CreateSession: { name: name ?? null, cwd: cwd ?? null, command: null },
+  });
+  if (reply && "Session" in reply) {
+    currentSessionId.set(reply.Session[0]);
+    return reply.Session[0];
+  }
+  return null;
+}
+
+export async function renameSession(session: number, name: string) {
+  await send({ RenameSession: { session, name } });
+}
+
+export async function closeSession(session: number) {
+  const all = sessions();
+  const i = all.findIndex((s) => s.id === session);
+  await send({ CloseSession: { session } });
+  if (currentSessionId() === session) {
+    const next = all[i + 1] ?? all[i - 1];
+    currentSessionId.set(next ? next.id : null);
+  }
+}
+
+export async function newTab(opts: { session?: number; cwd?: string | null; after?: number | null } = {}) {
+  const session = opts.session ?? currentSession()?.id;
+  if (session == null) {
+    await newSession();
+    return;
+  }
+  // New tabs start where the focused pane is.
+  const cwd = opts.cwd !== undefined ? opts.cwd : (paneInfo(focusedPaneId())?.cwd ?? null);
+  await send({ NewTab: { session, cwd, after: opts.after ?? currentTab()?.id ?? null, command: null } });
+}
+
+export async function closeTab(tab: number) {
+  await send({ CloseTab: { tab } });
+}
+
+export async function renameTab(tab: number, name: string | null) {
+  await send({ RenameTab: { tab, name } });
+}
+
+export async function moveTab(tab: number, index: number) {
+  await send({ MoveTab: { tab, index } });
+}
+
+export async function selectTab(tab: number) {
+  await send({ SelectTab: { tab } }, true);
+}
+
+export async function muteTab(tab: number, muted: boolean) {
+  await send({ MuteTab: { tab, muted } });
+}
+
+export async function split(pane: number, direction: SplitDirection) {
+  await send({ Split: { pane, direction, share: null, cwd: null } });
+}
+
+export async function closePane(pane: number) {
+  await send({ ClosePane: { pane } });
+}
+
+export async function focusPane(pane: number) {
+  await send({ FocusPane: { pane } }, true);
+}
+
+export async function focusDirection(pane: number, direction: Direction) {
+  await send({ FocusDirection: { pane, direction } }, true);
+}
+
+export async function setShares(tab: number, path: number[], shares: number[]) {
+  await send({ SetShares: { tab, path, shares } }, true);
+}
+
+export async function resizePane(pane: number, direction: Direction, amount: number) {
+  await send({ ResizePane: { pane, direction, amount } }, true);
+}
+
+export async function balance(tab: number) {
+  await send({ Balance: { tab } });
+}
+
+export async function zoom(pane: number, on?: boolean) {
+  await send({ Zoom: { pane, zoom: on ?? null } });
+}
+
+export async function swapDirection(pane: number, direction: Direction) {
+  await send({ SwapDirection: { pane, direction } });
+}
+
+export async function movePaneToTab(pane: number, tab: number | null) {
+  await send({ MovePaneToTab: { pane, tab } });
+}
+
+export async function renamePane(pane: number, name: string | null) {
+  await send({ RenamePane: { pane, name } });
+}
+
+export async function markSeen(pane: number) {
+  await send({ MarkSeen: { pane } }, true);
+}
+
+export async function clearScrollback(pane: number, screen: boolean) {
+  await send({ ClearScrollback: { pane, screen } });
+}
+
+export async function listDir(pane: number, path: string | null): Promise<DirListing | null> {
+  const reply = await send<{ Dir: DirListing }>({ ListDir: { pane, path } }, true);
+  return reply && "Dir" in reply ? reply.Dir : null;
+}
+
+export async function serverInfo(): Promise<ServerInfo | null> {
+  const reply = await send<{ ServerInfo: ServerInfo }>("ServerInfo", true);
+  return reply && "ServerInfo" in reply ? reply.ServerInfo : null;
+}
+
+export async function stopServer() {
+  await send("StopServer");
+}
+
+/** Sessions in order, relative to the current one. */
+export function adjacentSession(delta: number): number | null {
+  const all = sessions();
+  if (all.length === 0) return null;
+  const i = Math.max(0, all.findIndex((s) => s.id === currentSessionId()));
+  return all[(i + delta + all.length) % all.length].id;
+}
+
+/** Tabs in order, relative to the active one. */
+export async function adjacentTab(delta: number) {
+  const s = currentSession();
+  const t = currentTab();
+  if (!s || !t) return;
+  const i = s.tabs.findIndex((x) => x.id === t.id);
+  const next = s.tabs[(i + delta + s.tabs.length) % s.tabs.length];
+  if (next) await selectTab(next.id);
+}
+
+export async function goToTab(index: number) {
+  const s = currentSession();
+  if (!s || s.tabs.length === 0) return;
+  // -1 is the last tab, as ⌘9.
+  const tab = index < 0 ? s.tabs[s.tabs.length - 1] : s.tabs[index];
+  if (tab) await selectTab(tab.id);
+}
+
+export async function moveCurrentTab(delta: number) {
+  const s = currentSession();
+  const t = currentTab();
+  if (!s || !t) return;
+  const i = s.tabs.findIndex((x) => x.id === t.id);
+  const j = Math.max(0, Math.min(s.tabs.length - 1, i + delta));
+  if (j !== i) await moveTab(t.id, j);
+}
+
+/** Focus the previous or next pane of the current tab, in reading order. */
+export async function cyclePane(delta: number) {
+  const t = currentTab();
+  if (!t) return;
+  const panes = layoutPanes(t.layout);
+  const i = panes.indexOf(t.focused);
+  const next = panes[(i + delta + panes.length) % panes.length];
+  if (next != null) await focusPane(next);
+}
+
+export function paneCount(paneId: number): number {
+  const where = tabOfPane(paneId);
+  return where ? layoutPanes(where.tab.layout).length : 0;
+}
+
+export { model };

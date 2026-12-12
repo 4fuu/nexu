@@ -1,0 +1,158 @@
+// The toolbar, unified with the title bar (46 pt): the session pill (the
+// session's name; opens the Session Switcher), the session's tabs as
+// pills, then Show Activity (eye), the Command Palette (⌘) and New Tab
+// (+). The window's own controls stay where the platform puts them
+// (traffic lights before, Windows' caption buttons after), and the bar
+// moves the window.
+
+import { computed, platform, signal, Text, View } from "nsh";
+import { TitleBar } from "nsh/base";
+import { Menu } from "nsh/desktop";
+import * as A from "../rex/actions";
+import { currentSession, currentTab, paneInfo } from "../rex/client";
+import type { TabInfo } from "../rex/types";
+import { layoutPanes } from "../rex/types";
+import { bindingsOf, commandsById } from "../state/commands";
+import { requestCloseTab } from "../state/closing";
+import { settings } from "../state/settings";
+import { openPalette, overlay } from "../state/ui";
+import { colorTransition, Icon, IconButton, ProgressBar, ShellTile, StatusDot, shortcutLabel } from "../ui";
+import { tabActivity, tabBell, tabProgress, tabTitle } from "./titles";
+
+function hint(commandId: string): string {
+  const c = commandsById.get(commandId);
+  const k = c ? bindingsOf(c)[0] : undefined;
+  const s = shortcutLabel(k);
+  return c ? (s ? `${c.title.replace("...", "")} (${s})` : c.title) : "";
+}
+
+function SessionPill() {
+  const open = computed(() => overlay()?.kind === "switcher");
+  return (
+    <View
+      testID="session-pill"
+      role="button"
+      accessibilityLabel={`Session ${currentSession()?.name ?? ""}`}
+      tooltip={hint("session.change")}
+      class={`h-[30px] flex-row items-center gap-2.5 px-2.5 rounded-full hover:bg-session-pill ${open() ? "bg-session-pill" : ""}`}
+      style={colorTransition()}
+      onPress={() => overlay.set(open() ? null : { kind: "switcher" })}
+    >
+      <Icon name="stack" size={15} tone={open() ? "foreground" : "toolbar-icon"} />
+      <Text class={`line-clamp-1 text-[13px] font-semibold max-w-[180px] ${open() ? "text-foreground" : "text-fg-secondary"}`}>
+        {currentSession()?.name ?? "Rex"}
+      </Text>
+    </View>
+  );
+}
+
+/** The shell icon with the tab's activity as a mark on its corner. */
+function TabIcon(props: { tab: TabInfo }) {
+  const act = () => tabActivity(props.tab);
+  const bell = () => tabBell(props.tab);
+  const showMark = () => settings().activityInTabs && (act() !== "Idle" || bell());
+  return (
+    <View>
+      <ShellTile />
+      {showMark() ? (
+        <View class="absolute -top-[3px] -right-[3px]">
+          <StatusDot activity={act() !== "Idle" ? act() : "Blocked"} size={9} ring />
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+function TabPill(props: { tab: TabInfo; index: number }) {
+  const hovered = signal(false);
+  const active = () => currentTab()?.id === props.tab.id;
+  const fill = () => settings().tabsFill;
+  const progress = () => tabProgress(props.tab);
+  const title = () => tabTitle(props.tab);
+
+  const menu = () =>
+    Menu.popup([
+      { label: "Rename Tab…", onSelect: () => openPalette({ kind: "renameTab", tab: props.tab.id }) },
+      { label: props.tab.muted ? "Unmute Tab" : "Mute Tab", onSelect: () => A.muteTab(props.tab.id, !props.tab.muted) },
+      { type: "separator" },
+      { label: "Move Tab Left", shortcut: bindingsOf(commandsById.get("tab.moveBackward")!)[0], disabled: props.index === 0, onSelect: () => A.moveTab(props.tab.id, props.index - 1) },
+      {
+        label: "Move Tab Right",
+        shortcut: bindingsOf(commandsById.get("tab.moveForward")!)[0],
+        disabled: props.index >= (currentSession()?.tabs.length ?? 1) - 1,
+        onSelect: () => A.moveTab(props.tab.id, props.index + 1),
+      },
+      { type: "separator" },
+      { label: "Close Other Tabs", disabled: (currentSession()?.tabs.length ?? 1) < 2, onSelect: () => closeOthers(props.tab.id) },
+      { label: "Close Tab", shortcut: bindingsOf(commandsById.get("tab.close")!)[0], onSelect: () => requestCloseTab(props.tab.id) },
+    ]);
+
+  return (
+    <View
+      testID={`tab-${props.index}`}
+      role="tab"
+      accessibilityLabel={title()}
+      accessibilityState={{ selected: active() }}
+      class={`h-[30px] flex-row items-center rounded-full pl-[6px] pr-[4px] gap-2.5 border ${
+        active() ? "bg-tab border-tab-border" : "border-transparent hover:bg-tab-hover"
+      } ${fill() ? "flex-1 min-w-[120px] max-w-[320px]" : "w-[240px]"}`}
+      style={{ flexShrink: 1, minWidth: 96, ...colorTransition() }}
+      onMouseEnter={() => hovered.set(true)}
+      onMouseLeave={() => hovered.set(false)}
+      onPress={(e: any) => {
+        if (e?.clicks === 2) openPalette({ kind: "renameTab", tab: props.tab.id });
+        else A.selectTab(props.tab.id);
+      }}
+      onContextMenu={() => menu()}
+    >
+      <TabIcon tab={props.tab} />
+      {settings().showTabNumbers ? <Text class="text-[11px] text-fg-muted">{props.index + 1}</Text> : null}
+      <Text class={`line-clamp-1 flex-1 text-[13px] ${active() ? "text-tab-foreground" : "text-tab-foreground-inactive"}`}>
+        {title()}
+      </Text>
+      {props.tab.muted ? <Icon name="bellOff" size={12} tone="fg-muted" /> : null}
+      <View style={{ opacity: active() || hovered() ? 1 : 0, ...colorTransition() }}>
+        <IconButton testID={`tab-close-${props.index}`} icon="close" label="Close Tab" onPress={() => requestCloseTab(props.tab.id)} />
+      </View>
+      {progress() != null ? <ProgressBar value={progress()!} class="absolute left-4 right-4 bottom-[3px]" /> : null}
+    </View>
+  );
+}
+
+async function closeOthers(keep: number) {
+  const s = currentSession();
+  if (!s) return;
+  for (const t of s.tabs) if (t.id !== keep) await A.closeTab(t.id);
+}
+
+export function Toolbar() {
+  const tabs = computed(() => currentSession()?.tabs ?? []);
+  const mac = platform.os === "macos";
+  const hidden = () => settings().toolbarBehavior === "hidden";
+  return (
+    <TitleBar class={`h-[46px] ${hidden() ? "hidden" : ""}`}>
+      <View class="flex-1 h-full flex-row items-center gap-2.5" style={{ paddingLeft: mac ? 86 : 10, paddingRight: 8 }}>
+        <SessionPill />
+        <View class="flex-1 flex-row items-center gap-1.5 overflow-hidden">
+          <Each of={tabs()} key={(t) => t.id}>
+            {(tab, i) => <TabPill tab={tab()} index={i()} />}
+          </Each>
+        </View>
+        <View class="flex-row items-center gap-0.5">
+          <IconButton
+            variant="toolbar"
+            testID="toolbar-activity"
+            icon="eye"
+            label={hint("view.toggleActivity") || "Show Activity"}
+            pressed={overlay()?.kind === "activity"}
+            onPress={() => overlay.set(overlay()?.kind === "activity" ? null : { kind: "activity" })}
+          />
+          <IconButton variant="toolbar" testID="toolbar-palette" icon="command" label={hint("app.commandPalette")} pressed={overlay()?.kind === "palette"} onPress={() => openPalette()} />
+          <IconButton variant="toolbar" testID="toolbar-new-tab" icon="plus" label={hint("tab.new")} onPress={() => A.newTab()} />
+        </View>
+      </View>
+    </TitleBar>
+  );
+}
+
+export { paneInfo, layoutPanes };

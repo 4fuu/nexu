@@ -1,0 +1,275 @@
+// The app's settings: every preference Rex's Settings window shows, with
+// Rex's defaults, kept in Storage as one JSON document. Reading a setting
+// in JSX follows it; `setSetting` writes and persists.
+
+import { signal, Storage } from "nsh";
+
+export type ColorScheme = "auto" | "light" | "dark";
+export type InterfaceStyle = "classic" | "glass";
+export type ToolbarLayout = "above" | "leftSide" | "rightSide";
+export type Visibility = "alwaysShow" | "showOnHover" | "hidden";
+export type PaneStyle = "comfortable" | "compact";
+export type AnimationStyle = "snappy" | "natural" | "off";
+export type TabIconColor = "always" | "forActivePanes" | "forActiveTabs" | "never";
+export type ShellIconTheme = "default" | "useTheme" | "useThemeAccent";
+export type ProgramFill = "off" | "automatic" | "always";
+export type FadeInactive = "off" | "surface" | "content" | "surfaceAndContent";
+export type CursorStyle = "block" | "bar" | "underline";
+export type CursorBlink = "off" | "slow" | "normal" | "fast";
+export type SelectionColor = "theme" | "cellForeground" | "cellBackground";
+export type LinkHandling = "askFirst" | "alwaysOpen" | "neverOpen";
+export type ToastPosition = "topLeft" | "topCenter" | "topRight" | "bottomLeft" | "bottomCenter" | "bottomRight";
+export type StatusKind = "working" | "blocked" | "error" | "done";
+export type Sound = "attention" | "warning" | "error" | "success" | "ready" | "loading" | "tap";
+export type CloseConfirm = "always" | "ifRunning" | "never";
+export type FontStyle = "regular" | "italic" | "bold" | "boldItalic";
+export type RenderBoldItalic = "both" | "boldOnly" | "italicOnly" | "neither";
+
+export interface StatusSettings {
+  enabled: boolean;
+  showInTabs: boolean;
+  systemNotification: boolean;
+  playSound: boolean;
+  sound: Sound;
+}
+
+export interface RemoteHost {
+  id: string;
+  url: string;
+  name: string;
+  icon: "globe" | "server" | "cloud" | "laptop" | "desktop";
+}
+
+export interface Settings {
+  // Interface ▸ Appearance
+  colorScheme: ColorScheme;
+  interfaceStyle: InterfaceStyle;
+  tintWithTheme: boolean;
+  // Interface ▸ Toolbar
+  toolbarLayout: ToolbarLayout;
+  toolbarBehavior: Visibility;
+  // Interface ▸ Panes
+  paneStyle: PaneStyle;
+  paneHeaderBehavior: Visibility;
+  gestures: boolean;
+  animationStyle: AnimationStyle;
+  showWindowOnLaunch: boolean;
+  // Interface ▸ Tabs
+  tabsFill: boolean;
+  tabIconCount: number;
+  tabIconColor: TabIconColor;
+  shellIconTheme: ShellIconTheme;
+  showTabNumbers: boolean;
+  // Interface ▸ Panes (customize)
+  paddingX: number;
+  paddingY: number;
+  programFill: ProgramFill;
+  includeHeaderInFill: boolean;
+  highlightActiveEdges: boolean;
+  fadeInactive: FadeInactive;
+  fadeForInactiveWindows: boolean;
+  autobalance: boolean;
+  focusFollowsMouse: boolean;
+  closeConfirm: CloseConfirm;
+  // Themes
+  lightTheme: string;
+  darkTheme: string;
+  // Terminal ▸ Font
+  fontFamily: string;
+  fontStyle: FontStyle;
+  fontSize: number;
+  lineHeight: number; // percent added to the font's natural line (0 = Rex's 14/12)
+  characterSpacing: number;
+  ligatures: boolean;
+  renderBoldItalic: RenderBoldItalic;
+  fallbackFonts: string[];
+  // Terminal ▸ Colors
+  improveContrast: boolean;
+  forceThemePalette: boolean;
+  // Terminal ▸ Cursor
+  cursorStyle: CursorStyle;
+  cursorBlink: CursorBlink;
+  forceCursorStyle: boolean;
+  // Terminal ▸ Keyboard
+  showKeySequenceHints: boolean;
+  // Terminal ▸ Scrolling / selection / links
+  smoothScrolling: boolean;
+  copyOnSelect: boolean;
+  animateCopy: boolean;
+  selectionForeground: SelectionColor;
+  selectionBackground: SelectionColor;
+  linkHandling: LinkHandling;
+  showRecentPaths: boolean;
+  preferGeneratedTitles: boolean;
+  startupCommand: string;
+  // Integrations
+  agentIntegration: boolean;
+  agentNamesSessions: boolean;
+  // Notifications
+  toastPosition: ToastPosition;
+  activityInTabs: boolean;
+  systemNotifications: boolean;
+  playSounds: boolean;
+  soundVolume: number;
+  includeIdle: boolean;
+  showEachProcess: boolean;
+  status: Record<StatusKind, StatusSettings>;
+  terminalNotifications: boolean;
+  // Remote hosts
+  remoteHosts: RemoteHost[];
+  allowScriptPrompts: boolean;
+  remoteControl: boolean;
+  clientLabel: string;
+  // Developer
+  developerMode: boolean;
+  terminalAnchoring: "top" | "bottom";
+  // Shortcuts: overrides by command id (null unbinds).
+  shortcuts: Record<string, string | null>;
+  // Onboarding
+  onboarded: boolean;
+  // Sidebar
+  sidebarVisible: boolean;
+}
+
+export const defaultSettings: Settings = {
+  colorScheme: "auto",
+  interfaceStyle: "classic",
+  tintWithTheme: true,
+  toolbarLayout: "above",
+  toolbarBehavior: "alwaysShow",
+  paneStyle: "comfortable",
+  paneHeaderBehavior: "alwaysShow",
+  gestures: true,
+  animationStyle: "snappy",
+  showWindowOnLaunch: true,
+  tabsFill: false,
+  tabIconCount: 3,
+  tabIconColor: "always",
+  shellIconTheme: "default",
+  showTabNumbers: false,
+  paddingX: 10,
+  paddingY: 6,
+  programFill: "automatic",
+  includeHeaderInFill: true,
+  highlightActiveEdges: false,
+  fadeInactive: "surfaceAndContent",
+  fadeForInactiveWindows: true,
+  autobalance: true,
+  focusFollowsMouse: false,
+  closeConfirm: "always",
+  lightTheme: "merino-light",
+  darkTheme: "merino-dark",
+  fontFamily: "",
+  fontStyle: "regular",
+  fontSize: 12,
+  lineHeight: 0,
+  characterSpacing: 0,
+  ligatures: true,
+  renderBoldItalic: "both",
+  fallbackFonts: [],
+  improveContrast: true,
+  forceThemePalette: false,
+  cursorStyle: "block",
+  cursorBlink: "normal",
+  forceCursorStyle: false,
+  showKeySequenceHints: true,
+  smoothScrolling: false,
+  copyOnSelect: false,
+  animateCopy: true,
+  selectionForeground: "theme",
+  selectionBackground: "theme",
+  linkHandling: "askFirst",
+  showRecentPaths: true,
+  preferGeneratedTitles: true,
+  startupCommand: "",
+  agentIntegration: true,
+  agentNamesSessions: true,
+  toastPosition: "bottomRight",
+  activityInTabs: true,
+  systemNotifications: true,
+  playSounds: true,
+  soundVolume: 0.75,
+  includeIdle: true,
+  showEachProcess: true,
+  status: {
+    working: { enabled: true, showInTabs: true, systemNotification: false, playSound: false, sound: "loading" },
+    blocked: { enabled: true, showInTabs: true, systemNotification: true, playSound: true, sound: "attention" },
+    error: { enabled: true, showInTabs: true, systemNotification: true, playSound: true, sound: "error" },
+    done: { enabled: true, showInTabs: true, systemNotification: true, playSound: true, sound: "success" },
+  },
+  terminalNotifications: true,
+  remoteHosts: [],
+  allowScriptPrompts: true,
+  remoteControl: false,
+  clientLabel: "",
+  developerMode: false,
+  terminalAnchoring: "top",
+  shortcuts: {},
+  onboarded: false,
+  sidebarVisible: false,
+};
+
+const KEY = "rex.settings.v1";
+
+/** The settings; read inside JSX or a computed to follow them. */
+export const settings = signal<Settings>(defaultSettings);
+
+let loaded = false;
+let saveTimer: ReturnType<typeof setTimeout> | null = null;
+
+function merge(base: any, over: any): any {
+  if (over === null || typeof over !== "object" || Array.isArray(over)) return over ?? base;
+  const out: any = Array.isArray(base) ? [...base] : { ...base };
+  for (const k of Object.keys(over)) {
+    out[k] = base && typeof base[k] === "object" && !Array.isArray(base[k]) && base[k] !== null ? merge(base[k], over[k]) : over[k];
+  }
+  return out;
+}
+
+/** Loads saved settings over the defaults (once). */
+export async function loadSettings(): Promise<void> {
+  if (loaded) return;
+  loaded = true;
+  try {
+    const text = await Storage.getItem(KEY);
+    if (text) settings.set(merge(defaultSettings, JSON.parse(text)));
+  } catch {
+    // A damaged file keeps the defaults.
+  }
+}
+
+function persist() {
+  if (saveTimer) clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    saveTimer = null;
+    Storage.setItem(KEY, JSON.stringify(settings())).catch(() => {});
+  }, 150);
+}
+
+/** Sets one setting. */
+export function setSetting<K extends keyof Settings>(key: K, value: Settings[K]) {
+  settings.update((s) => ({ ...s, [key]: value }));
+  persist();
+}
+
+/** Sets one status kind's notification settings. */
+export function setStatusSetting<K extends keyof StatusSettings>(kind: StatusKind, key: K, value: StatusSettings[K]) {
+  settings.update((s) => ({ ...s, status: { ...s.status, [kind]: { ...s.status[kind], [key]: value } } }));
+  persist();
+}
+
+/** Everything back to Rex's defaults, keeping the onboarding state. */
+export function resetSettings(keys?: (keyof Settings)[]) {
+  settings.update((s) => {
+    if (!keys) return { ...defaultSettings, onboarded: s.onboarded };
+    const next: any = { ...s };
+    for (const k of keys) next[k] = (defaultSettings as any)[k];
+    return next;
+  });
+  persist();
+}
+
+/** Cursor blink period in ms, 0 for none. */
+export function blinkPeriod(b: CursorBlink): number {
+  return b === "off" ? 0 : b === "slow" ? 900 : b === "fast" ? 350 : 600;
+}

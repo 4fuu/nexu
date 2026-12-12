@@ -1,0 +1,196 @@
+// Rex's popover chrome, shared by the Session Switcher, the Command
+// Palette, the Activity popover and the Find bar: an opaque #1c1d20 panel
+// with a three-step border (inner highlight, step, outer hairline), 12 pt
+// corners, 6 pt padding, a 30 pt search field and 28 pt rows whose
+// selection is a #0055bf capsule.
+
+import { createMotion, keymap, motions, Text, View, type JSX } from "nsh";
+import { Input } from "nsh/base";
+import type { InputRef } from "nsh";
+import { Icon, type IconTone } from "./icon";
+import { duration, motion, shadow } from "./tokens";
+export { Keycap } from "./marks";
+import type { IconName } from "./icons";
+
+export function PanelFrame(props: {
+  width?: number;
+  class?: string;
+  style?: any;
+  children?: JSX.Element;
+  testID?: string;
+  /** How it appears: a quick zoom by default (Animation style decides how quick). */
+  enter?: "zoomIn" | "fadeInDown" | "fadeInUp" | "none";
+}) {
+  const m = createMotion();
+  const enter = props.enter ?? "zoomIn";
+  const ms = duration(motion.popover);
+  if (enter !== "none" && ms > 0) m.play({ ...motions[enter], duration: ms });
+  return (
+    <View
+      testID={props.testID}
+      class={`rounded-(--radius-panel) border border-panel-border-outer ${props.class ?? ""}`}
+      style={{
+        width: props.width,
+        boxShadow: shadow.panel,
+        ...m.style,
+        ...props.style,
+      }}
+    >
+      <View class="rounded-[11px] border border-panel-border bg-panel p-1.5 overflow-hidden">{props.children}</View>
+    </View>
+  );
+}
+
+export function PanelSearch(props: {
+  placeholder: string;
+  value: string;
+  onChange: (v: string) => void;
+  onSubmit?: () => void;
+  icon?: IconName;
+  ref?: (r: InputRef) => void;
+  capsule?: boolean;
+  alt?: boolean;
+  testID?: string;
+  trailing?: JSX.Element;
+}) {
+  return (
+    <View
+      class={`h-[30px] flex-row items-center gap-2 px-2.5 ${props.alt ? "bg-panel-field-alt" : "bg-panel-field"} ${props.capsule ? "rounded-full" : "rounded-[8px]"}`}
+    >
+      <Icon name={props.icon ?? "search"} size={14} tone="panel-glyph" />
+      <Input
+        ref={props.ref}
+        testID={props.testID}
+        class="flex-1 text-[13px] text-foreground"
+        style={{ backgroundColor: "transparent", borderWidth: 0, padding: 0 }}
+        placeholder={props.placeholder}
+        value={props.value}
+        autoFocus
+        autoCorrect={false}
+        autoCapitalize="none"
+        submitBehavior="submit"
+        onChange={(e) => props.onChange(e.value)}
+        onSubmit={() => props.onSubmit?.()}
+      />
+      {props.trailing}
+    </View>
+  );
+}
+
+/** One row of a panel list. */
+export function PanelRow(props: {
+  selected?: boolean;
+  label: string;
+  /** Character indices of `label` the filter matched, lit up. */
+  matches?: number[];
+  detail?: string;
+  icon?: IconName;
+  iconTone?: IconTone;
+  check?: boolean;
+  checkColumn?: boolean;
+  shortcut?: string | null;
+  chevron?: boolean;
+  trailingReturn?: boolean;
+  onPress?: () => void;
+  onHover?: () => void;
+  testID?: string;
+  height?: number;
+  bold?: boolean;
+}) {
+  const sel = () => !!props.selected;
+  return (
+    <View
+      testID={props.testID}
+      role="menuitem"
+      accessibilityLabel={props.label}
+      class={`flex-row items-center rounded-[8px] px-2.5 gap-2 ${sel() ? "bg-selection-row" : ""}`}
+      style={{ height: props.height ?? 28 }}
+      onPress={props.onPress}
+      onMouseEnter={props.onHover}
+    >
+      {props.checkColumn || props.check ? (
+        <View class="w-[14px] items-center">
+          {props.check ? <Icon name="check" size={12} tone={sel() ? "selection-row-foreground" : "foreground"} /> : null}
+        </View>
+      ) : null}
+      {props.icon ? <Icon name={props.icon} size={14} tone={sel() ? "selection-row-foreground" : (props.iconTone ?? "fg-secondary")} /> : null}
+      <Highlighted
+        text={props.label}
+        matches={props.matches}
+        class={`flex-1 text-[13px] ${props.bold ? "font-semibold" : ""} ${sel() ? "text-selection-row-foreground" : "text-foreground"}`}
+        selected={sel()}
+      />
+      {props.detail ? (
+        <Text class={`line-clamp-1 text-[11px] max-w-[45%] ${sel() ? "text-shortcut-selected" : "text-shortcut"}`}>
+          {props.detail}
+        </Text>
+      ) : null}
+      {props.shortcut ? (
+        <Text class={`text-[12px] ${sel() ? "text-shortcut-selected" : "text-shortcut"}`}>{props.shortcut}</Text>
+      ) : null}
+      {props.chevron ? <Icon name="chevronRight" size={11} tone={sel() ? "shortcut-selected" : "panel-placeholder"} /> : null}
+      {props.trailingReturn ? <Icon name="returnKey" size={13} tone={sel() ? "selection-row-foreground" : "shortcut"} /> : null}
+    </View>
+  );
+}
+
+/** Text with the characters at `matches` emphasized (fuzzy filters). */
+export function Highlighted(props: { text: string; matches?: number[]; class?: string; selected?: boolean }) {
+  const parts = () => {
+    const m = new Set(props.matches ?? []);
+    if (m.size === 0) return [{ s: props.text, on: false }];
+    const out: { s: string; on: boolean }[] = [];
+    const chars = Array.from(props.text);
+    for (let i = 0; i < chars.length; i++) {
+      const on = m.has(i);
+      const last = out[out.length - 1];
+      if (last && last.on === on) last.s += chars[i];
+      else out.push({ s: chars[i], on });
+    }
+    return out;
+  };
+  return (
+    <Text class={`line-clamp-1 ${props.class ?? ""}`}>
+      {parts().map((p) =>
+        p.on ? (
+          <Text class={`font-bold ${props.selected ? "text-selection-row-foreground" : "text-link"}`}>{p.s}</Text>
+        ) : (
+          <Text>{p.s}</Text>
+        ),
+      )}
+    </Text>
+  );
+}
+
+export function PanelSeparator(props: { inset?: boolean }) {
+  return <View class={`h-px my-1 bg-panel-separator ${props.inset ? "mx-3" : ""}`} />;
+}
+
+export function PanelHeader(props: { title: string }) {
+  return (
+    <View class="h-6 justify-center px-2.5">
+      <Text class="text-[11px] font-semibold text-panel-glyph">{props.title}</Text>
+    </View>
+  );
+}
+
+/** A keystroke as this platform shows it ("⇧⌘P", "Ctrl+Shift+P"). */
+export function shortcutLabel(keystroke: string | null | undefined): string | null {
+  if (!keystroke) return null;
+  try {
+    return keystroke
+      .split(" ")
+      .map((k) => keymap.label(k))
+      .join(" ");
+  } catch {
+    return keystroke;
+  }
+}
+
+export function EmptyRow(props: { text: string }) {
+  return (
+    <View class="h-[28px] justify-center px-2.5">
+      <Text class="text-[13px] text-panel-placeholder">{props.text}</Text>
+    </View>
+  );
+}

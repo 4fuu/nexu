@@ -1,0 +1,421 @@
+// The Command Palette (⇧⌘P / ⌘ button): 331 pt wide, centred, its top
+// 75 pt below the window's. Commands are found by name or abbreviation
+// ("splr" → Split Pane Right) with the matched letters lit; rows show
+// their shortcut and a chevron when they open a page of their own. Pages:
+// Rename Tab, Rename Session, Rename Pane, Go to Directory / Insert Path,
+// Change Theme (previewing as the selection moves), Move Pane to Tab.
+// Up/Down move, Enter runs, ⌘Enter changes the keybinding, Escape goes
+// back a page, then closes.
+
+import { cleanup, computed, effect, keymap, signal, Text, untracked, View } from "nsh";
+import { Rex } from "rex-nsh-native";
+import * as A from "../rex/actions";
+import { currentSession, model, paneInfo, sessions } from "../rex/client";
+import type { DirEntry } from "../rex/types";
+import { activeTheme, appearance, customThemes, previewTheme } from "../state/appearance";
+import { bindingsOf, openSettings, paletteCommands, type Command } from "../state/commands";
+import { fuzzyFilter } from "../state/fuzzy";
+import { setSetting } from "../state/settings";
+import { builtInThemes } from "../state/themes";
+import { closeOverlay, overlay, terminalRef, type PalettePage } from "../state/ui";
+import { Icon } from "../ui";
+import { EmptyRow, Keycap, PanelFrame, PanelHeader, PanelRow, PanelSearch, shortcutLabel } from "../ui";
+import { shortPath, tabTitle } from "../workspace/titles";
+
+interface Row {
+  key: string;
+  label: string;
+  matches?: number[];
+  detail?: string;
+  icon?: Parameters<typeof PanelRow>[0]["icon"];
+  shortcut?: string | null;
+  chevron?: boolean;
+  check?: boolean;
+  trailingReturn?: boolean;
+  header?: string;
+  run: () => void;
+  command?: Command;
+  onSelect?: () => void;
+}
+
+const PAGE_TITLE: Record<string, string> = {
+  commands: "Search commands, sessions, and tabs…",
+  theme: "Select Theme…",
+  moveToTab: "Move to tab…",
+};
+
+export function CommandPalette() {
+  const page = computed<PalettePage>(() => {
+    const o = overlay();
+    return (o?.kind === "palette" && o.page) || { kind: "commands" };
+  });
+  const query = signal("");
+  const selected = signal(0);
+  const dir = signal<{ path: string; entries: DirEntry[] } | null>(null);
+
+  // A fresh query for each page; rename pages start with the current name.
+  effect(() => {
+    const p = page();
+    untracked(() => {
+      selected.set(0);
+      if (p.kind === "renameTab") query.set("");
+      else if (p.kind === "goToDirectory") {
+        query.set(p.insert ? "" : withSlash(shortPath(paneInfo(p.pane)?.cwd ?? "")));
+        loadDir(p.pane, paneInfo(p.pane)?.cwd ?? null);
+      } else query.set("");
+    });
+  });
+
+  async function loadDir(pane: number, path: string | null) {
+    const listing = await A.listDir(pane, path);
+    if (listing) dir.set({ path: listing.path, entries: listing.entries });
+  }
+
+  // Directory pages list the directory the query names, filtered by its
+  // last part.
+  effect(() => {
+    const p = page();
+    if (p.kind !== "goToDirectory") return;
+    const q = query();
+    const slash = Math.max(q.lastIndexOf("/"), q.lastIndexOf("\\"));
+    const parent = slash >= 0 ? q.slice(0, slash + 1) : "";
+    untracked(() => {
+      const base = parent ? expand(parent) : (paneInfo(p.pane)?.cwd ?? null);
+      const cur = dir()?.path.replace(/\\/g, "/");
+      if (base && norm(base) !== norm(cur ?? "")) loadDir(p.pane, base);
+    });
+  });
+
+  const rows = computed<Row[]>(() => {
+    const p = page();
+    const q = query();
+    switch (p.kind) {
+      case "commands":
+        return commandRows(q);
+      case "renameTab": {
+        const tab = currentSession()?.tabs.find((t) => t.id === p.tab);
+        const name = q.trim();
+        const out: Row[] = [];
+        if (name) out.push({ key: "rename", label: `Rename to “${name}”`, trailingReturn: true, run: () => A.renameTab(p.tab, name).then(closeOverlay) });
+        out.push({ key: "restore", label: "Restore Default Title", trailingReturn: !name, run: () => A.renameTab(p.tab, null).then(closeOverlay) });
+        void tab;
+        return out;
+      }
+      case "renameSession": {
+        const name = q.trim();
+        return name
+          ? [{ key: "rename", label: `Rename to “${name}”`, trailingReturn: true, run: () => A.renameSession(p.session, name).then(closeOverlay) }]
+          : [];
+      }
+      case "renamePane": {
+        const name = q.trim();
+        const out: Row[] = [];
+        if (name) out.push({ key: "rename", label: `Rename to “${name}”`, trailingReturn: true, run: () => A.renamePane(p.pane, name).then(closeOverlay) });
+        out.push({ key: "restore", label: "Restore Default Title", trailingReturn: !name, run: () => A.renamePane(p.pane, null).then(closeOverlay) });
+        return out;
+      }
+      case "goToDirectory":
+        return dirRows(p.pane, p.insert, q);
+      case "theme":
+        return themeRows(q);
+      case "moveToTab": {
+        const s = currentSession();
+        const tabs = (s?.tabs ?? []).filter((t) => !t.layout || true);
+        const filtered = fuzzyFilter(q, tabs, (t) => tabTitle(t));
+        return [
+          { key: "new", label: "New Tab", icon: "plus" as const, run: () => A.movePaneToTab(p.pane, null).then(closeOverlay) },
+          ...filtered.map(({ item, match }) => ({
+            key: `t${item.id}`,
+            label: tabTitle(item),
+            matches: match.indices,
+            icon: "terminal" as const,
+            run: () => A.movePaneToTab(p.pane, item.id).then(closeOverlay),
+          })),
+        ];
+      }
+      default:
+        return [];
+    }
+  });
+
+  function commandRows(q: string): Row[] {
+    const cmds = paletteCommands();
+    const list = fuzzyFilter(q, cmds, (c) => c.title.replace("...", "…") + (c.keywords ? ` ${c.keywords}` : ""));
+    const out: Row[] = list.map(({ item, match }) => ({
+      key: item.id,
+      label: item.title.replace("...", "…"),
+      matches: match.indices.filter((i) => i < item.title.length),
+      shortcut: shortcutLabel(bindingsOf(item)[0]),
+      chevron: item.page,
+      command: item,
+      run: () => {
+        if (!item.page) closeOverlay();
+        item.run();
+      },
+    }));
+    // Sessions and tabs are found here too.
+    if (q.trim()) {
+      for (const { item, match } of fuzzyFilter(q, sessions(), (s) => s.name)) {
+        out.push({
+          key: `s${item.id}`,
+          label: item.name,
+          matches: match.indices,
+          icon: "stack",
+          detail: "Session",
+          run: () => {
+            closeOverlay();
+            import("../rex/client").then((m) => m.currentSessionId.set(item.id));
+          },
+        });
+      }
+      const tabs = model().sessions.flatMap((s) => s.tabs.map((t) => ({ s, t })));
+      for (const { item, match } of fuzzyFilter(q, tabs, (x) => tabTitle(x.t))) {
+        out.push({
+          key: `t${item.t.id}`,
+          label: tabTitle(item.t),
+          matches: match.indices,
+          icon: "terminal",
+          detail: item.s.name,
+          run: () => {
+            closeOverlay();
+            import("../rex/client").then((m) => m.currentSessionId.set(item.s.id));
+            A.selectTab(item.t.id);
+          },
+        });
+      }
+    }
+    return out;
+  }
+
+  function dirRows(pane: number, insert: boolean, q: string): Row[] {
+    const d = dir();
+    if (!d) return [];
+    const slash = Math.max(q.lastIndexOf("/"), q.lastIndexOf("\\"));
+    const filter = q.slice(slash + 1);
+    const base = d.path.replace(/\\/g, "/").replace(/\/$/, "");
+    const here: Row = {
+      key: "here",
+      header: "Go to",
+      label: baseNameOf(base) || base,
+      icon: "folder",
+      detail: shortPath(base),
+      run: () => choosePath(pane, insert, base),
+    };
+    const entries = (d.entries ?? []).filter((e) => e.is_dir || insert);
+    const filtered = fuzzyFilter(filter, entries, (e) => e.name)
+      .filter(({ item }) => filter.startsWith(".") || !item.name.startsWith("."))
+      .slice(0, 400);
+    const list = filtered.map(({ item, match }) => ({
+      key: item.name,
+      label: item.name,
+      matches: match.indices,
+      icon: (item.is_dir ? "folder" : "file") as "folder" | "file",
+      chevron: item.is_dir,
+      run: () => choosePath(pane, insert, `${base}/${item.name}`),
+      // Tab or → descends.
+      onSelect: item.is_dir ? () => query.set(withSlash(shortPath(`${base}/${item.name}`))) : undefined,
+    }));
+    return filter ? list : [here, ...list];
+  }
+
+  function themeRows(q: string): Row[] {
+    const want = appearance();
+    const all = [...customThemes(), ...builtInThemes];
+    const current = activeTheme();
+    const ordered = [current, ...all.filter((t) => t.id !== current.id).sort((a, b) => a.name.localeCompare(b.name))];
+    return fuzzyFilter(q, ordered, (t) => t.name).map(({ item, match }) => ({
+      key: item.id,
+      label: item.name,
+      matches: match.indices,
+      icon: item.appearance === "dark" ? ("moon" as const) : ("sun" as const),
+      check: item.id === current.id && previewTheme() == null,
+      detail: item.appearance !== want ? (item.appearance === "dark" ? "Dark" : "Light") : undefined,
+      run: () => {
+        previewTheme.set(null);
+        setSetting(item.appearance === "dark" ? "darkTheme" : "lightTheme", item.id);
+        if (item.appearance !== want) setSetting("colorScheme", item.appearance);
+        closeOverlay();
+      },
+      onSelect: () => previewTheme.set(item.id),
+    }));
+  }
+
+  // Preview the selected theme as the selection moves.
+  effect(() => {
+    const p = page();
+    const r = rows()[selected()];
+    if (p.kind === "theme" && r) untracked(() => previewTheme.set(r.key));
+  });
+  cleanup(() => previewTheme.set(null));
+
+  function choosePath(pane: number, insert: boolean, path: string) {
+    closeOverlay();
+    const native = path.match(/^\/[A-Za-z]:\//) ? path.slice(1) : path;
+    const quoted = quotePath(native);
+    // Typed without Enter: the person sees it and decides.
+    if (insert) Rex.sendText(pane, quoted);
+    else Rex.sendText(pane, `cd ${quoted}`);
+    setTimeout(() => terminalRef(pane)?.focus(), 0);
+  }
+
+  const move = (d: number) => {
+    const n = rows().length;
+    if (n === 0) return;
+    selected.set((selected() + d + n) % n);
+  };
+  const run = () => rows()[selected()]?.run();
+  const back = () => {
+    const p = page();
+    if (p.kind !== "commands") overlay.set({ kind: "palette" });
+    else closeOverlay();
+  };
+  const off = keymap.bind(
+    {
+      up: () => move(-1),
+      down: () => move(1),
+      pageup: () => move(-10),
+      pagedown: () => move(10),
+      escape: back,
+      tab: () => rows()[selected()]?.onSelect?.(),
+      "mod+enter": () => {
+        const c = rows()[selected()]?.command;
+        if (c) openSettings("shortcuts");
+      },
+    },
+    { when: "always", repeat: true },
+  );
+  cleanup(off);
+  effect(() => {
+    // Keep the selection on the list when it shrinks.
+    const n = rows().length;
+    if (selected() >= n) untracked(() => selected.set(Math.max(0, n - 1)));
+  });
+
+  const placeholder = () => {
+    const p = page();
+    if (p.kind === "renameTab") {
+      const t = currentSession()?.tabs.find((x) => x.id === p.tab);
+      return t ? tabTitle(t) : "Tab name";
+    }
+    if (p.kind === "renameSession") return sessions().find((s) => s.id === p.session)?.name ?? "Session name";
+    if (p.kind === "renamePane") return paneInfo(p.pane)?.name ?? paneInfo(p.pane)?.title ?? "Pane name";
+    if (p.kind === "goToDirectory") return "~/";
+    return PAGE_TITLE[p.kind] ?? "";
+  };
+
+  const listHeight = () => Math.min(rows().length, 15) * 28;
+
+  return (
+    <View class="absolute inset-0" onPress={closeOverlay} testID="palette-backdrop">
+      <View class="absolute left-0 right-0 items-center" style={{ top: 75 }}>
+        <PanelFrame width={331} testID="command-palette">
+          <View onPress={() => {}}>
+            <PanelSearch
+              testID="palette-input"
+              placeholder={placeholder()}
+              value={query()}
+              onChange={(v) => {
+                query.set(v);
+                selected.set(0);
+              }}
+              onSubmit={run}
+              trailing={
+                page().kind === "goToDirectory" && query() ? (
+                  <View role="button" accessibilityLabel="Clear" onPress={() => query.set("")}>
+                    <Icon name="errorCircle" size={14} tone="panel-glyph" />
+                  </View>
+                ) : null
+              }
+            />
+            <View class="mt-2.5" style={{ height: rows().length === 0 ? 28 : listHeight(), overflow: "hidden" }}>
+              {rows().length === 0 ? (
+                <EmptyRow text={page().kind === "renameSession" ? "Type a new name" : "No matches"} />
+              ) : (
+                <ScrollList rows={rows()} selected={selected()} onSelect={(i) => selected.set(i)} onRun={(i) => rows()[i]?.run()} />
+              )}
+            </View>
+            {page().kind === "commands" ? (
+              <View class="-mx-1.5 -mb-1.5 mt-1.5 h-[34px] border-t border-panel-separator flex-row items-center justify-end gap-3 px-3">
+                <Text class="text-[11px] text-panel-glyph">Change Keybinding</Text>
+                <Keycap label={shortcutLabel("mod+enter") ?? "⌘↩"} />
+                <Text class="text-[11px] text-panel-glyph">Action</Text>
+                <Keycap label="↩" />
+              </View>
+            ) : null}
+          </View>
+        </PanelFrame>
+      </View>
+    </View>
+  );
+}
+
+import { Scroll } from "nsh";
+
+function ScrollList(props: { rows: Row[]; selected: number; onSelect: (i: number) => void; onRun: (i: number) => void }) {
+  let scroll: any;
+  effect(() => {
+    const i = props.selected;
+    // Keep the selected row in view.
+    scroll?.scrollTo?.({ y: Math.max(0, i * 28 - 6 * 28), animated: false });
+  });
+  return (
+    <Scroll ref={(r: any) => (scroll = r)} class="flex-1">
+      <Each of={props.rows} key={(r) => r.key}>
+        {(r, i) => (
+          <View>
+            {r().header ? <PanelHeader title={r().header!} /> : null}
+            <PanelRow
+              testID={`palette-row-${r().key}`}
+              label={r().label}
+              matches={r().matches}
+              icon={r().icon}
+              detail={r().detail}
+              shortcut={r().shortcut}
+              chevron={r().chevron}
+              check={r().check}
+              checkColumn={r().check !== undefined}
+              trailingReturn={r().trailingReturn}
+              selected={i() === props.selected}
+              onHover={() => props.onSelect(i())}
+              onPress={() => props.onRun(i())}
+            />
+          </View>
+        )}
+      </Each>
+    </Scroll>
+  );
+}
+
+function withSlash(p: string): string {
+  return p && !p.endsWith("/") ? p + "/" : p;
+}
+
+function baseNameOf(p: string): string {
+  const parts = p.split("/").filter(Boolean);
+  return parts[parts.length - 1] ?? p;
+}
+
+function norm(p: string): string {
+  return p.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+}
+
+import { homedir } from "os";
+function expand(p: string): string {
+  if (p.startsWith("~")) {
+    let home = "";
+    try {
+      home = homedir().replace(/\\/g, "/");
+    } catch {}
+    return home + p.slice(1);
+  }
+  return p;
+}
+
+import { platform } from "nsh";
+/** A path quoted for the shell: double quotes on Windows (PowerShell and
+ * cmd both take them), single quotes elsewhere. */
+function quotePath(p: string): string {
+  if (!/[\s'"$`()&;|<>*?#]/.test(p)) return p;
+  if (platform.os === "windows") return `"${p.replace(/"/g, '""')}"`;
+  return `'${p.replace(/'/g, "'\\''")}'`;
+}
