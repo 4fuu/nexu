@@ -47,3 +47,27 @@ pub fn remove_endpoint_if(pid: u32) {
         let _ = std::fs::remove_file(endpoint_file());
     }
 }
+
+/// The shell the user chose in the app, kept so the next server starts it
+/// too (`None`: the platform's default).
+pub fn shell_file() -> PathBuf {
+    home().join("shell.json")
+}
+
+pub fn read_shell() -> Option<Vec<String>> {
+    let text = std::fs::read_to_string(shell_file()).ok()?;
+    serde_json::from_str::<Vec<String>>(&text).ok().filter(|c| !c.is_empty())
+}
+
+pub fn write_shell(command: Option<&[String]>) -> std::io::Result<()> {
+    match command {
+        Some(c) if !c.is_empty() => {
+            std::fs::create_dir_all(home())?;
+            std::fs::write(shell_file(), serde_json::to_vec(c).map_err(std::io::Error::other)?)
+        }
+        _ => match std::fs::remove_file(shell_file()) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+            _ => Ok(()),
+        },
+    }
+}

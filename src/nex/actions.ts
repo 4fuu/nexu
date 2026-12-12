@@ -188,3 +188,8 @@ export function paneCount(paneId: number): number {
 }
 
 export { model };
+
+/** The shell new panes start; `null` for the platform's default. */
+export async function setShell(command: string[] | null): Promise<void> {
+  await send({ SetShell: { command } }, true);
+}

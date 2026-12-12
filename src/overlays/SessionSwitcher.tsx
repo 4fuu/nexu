@@ -106,7 +106,6 @@ export function SessionSwitcher() {
                       bold={!it().icon}
                       shortcut={it().shortcut}
                       selected={i() === selected()}
-                      onHover={() => selected.set(i())}
                       onPress={() => it().run()}
                     />
                   </View>

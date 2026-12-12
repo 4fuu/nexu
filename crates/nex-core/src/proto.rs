@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use std::io::{self, Read, Write};
 
 /// Bumped on any incompatible change to the messages below.
-pub const PROTOCOL_VERSION: u32 = 3;
+pub const PROTOCOL_VERSION: u32 = 4;
 
 /// The largest frame either side accepts (a snapshot of a full scrollback
 /// fits well under this).
@@ -256,6 +256,9 @@ pub struct DirListing {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Request {
     ServerInfo,
+    /// The shell new panes start, kept for the next server too (`None`: the
+    /// platform's default).
+    SetShell { command: Option<Vec<String>> },
     /// Starts a session with one tab and one pane.
     CreateSession {
         name: Option<String>,

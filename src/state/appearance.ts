@@ -2,6 +2,7 @@
 // following the system on Auto), the terminal theme for it, and the chrome
 // tinted by that theme ("Tint with theme").
 
+import baseTheme from "../../theme.json";
 import { colorScheme, computed, effect, setColorScheme, setTheme, signal } from "nsh";
 import { settings } from "./settings";
 import { builtInThemes, chromeTokens, findTheme, terminalThemeJson, type TerminalTheme } from "./themes";
@@ -43,7 +44,16 @@ export function applyAppearance() {
       setTheme(null);
       return;
     }
+    // setTheme replaces the app's theme whole, so the tint goes over a copy
+    // of theme.json: every other token (panels, selection, fields) stays.
     const tokens = chromeTokens(t);
-    setTheme({ cssVars: t.appearance === "dark" ? { dark: tokens } : { light: tokens } });
+    const base = baseTheme.cssVars;
+    setTheme({
+      cssVars: {
+        theme: base.theme,
+        light: t.appearance === "light" ? { ...base.light, ...tokens } : base.light,
+        dark: t.appearance === "dark" ? { ...base.dark, ...tokens } : base.dark,
+      },
+    });
   });
 }

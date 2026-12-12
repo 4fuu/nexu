@@ -2,6 +2,7 @@
 // split layouts and terminals (`nexd`, or a server inside the app when none
 // runs). Closing the window detaches; programs keep running in `nexd`.
 
+import { startShellSync } from "./src/state/shell";
 import { cleanup, effect, keymap, mount, untracked, View } from "nsh";
 import { Window, type WindowRef } from "nsh/desktop";
 import { currentSession, currentSessionId, reconcileSession, sessions, startRex, status, tabOfPane } from "./src/nex/client";
@@ -110,6 +111,7 @@ function App() {
   bindShortcuts();
   startNotifications(showPane);
   startRex();
+  startShellSync();
   setFullScreenToggle(() => {
     const w = win as any;
     w?.toggleFullScreen?.() ?? w?.setFullScreen?.(!w?.state?.().fullScreen);

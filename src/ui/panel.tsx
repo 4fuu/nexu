@@ -105,7 +105,7 @@ export function PanelRow(props: {
       testID={props.testID}
       role="menuitem"
       accessibilityLabel={props.label}
-      class={`flex-row items-center rounded-[8px] px-2.5 gap-2 ${sel() ? "bg-selection-row" : ""}`}
+      class={`flex-row items-center rounded-[8px] px-2.5 gap-2 ${sel() ? "bg-selection-row" : "hover:bg-panel-hover"}`}
       style={{ height: props.height ?? 28 }}
       onPress={props.onPress}
       onMouseEnter={props.onHover}

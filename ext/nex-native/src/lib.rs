@@ -91,6 +91,11 @@ impl Nex {
         nex_core::client::find_server_binary().map(|p| p.to_string_lossy().into_owned())
     }
 
+    /// The shells installed here, as JSON: `[{ id, name, command }]`.
+    pub fn shells() -> String {
+        serde_json::to_string(&nex_core::server::available_shells()).unwrap_or_else(|_| "[]".into())
+    }
+
     /// The machine's name.
     pub fn host_name() -> String {
         std::env::var("COMPUTERNAME")

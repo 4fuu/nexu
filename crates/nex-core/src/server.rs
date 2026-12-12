@@ -84,6 +84,41 @@ pub fn default_shell() -> Vec<String> {
     }
 }
 
+/// A shell found on this machine, for the app's Shell setting.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct ShellChoice {
+    pub id: String,
+    pub name: String,
+    pub command: Vec<String>,
+}
+
+/// The shells installed here, in the order the app lists them.
+pub fn available_shells() -> Vec<ShellChoice> {
+    let mut out = Vec::new();
+    let mut add = |id: &str, name: &str, exe: &str, args: &[&str]| {
+        if let Some(path) = which(exe) {
+            let mut command = vec![path.to_string_lossy().into_owned()];
+            command.extend(args.iter().map(|a| (*a).to_owned()));
+            out.push(ShellChoice { id: id.into(), name: name.into(), command });
+        }
+    };
+    #[cfg(windows)]
+    {
+        add("pwsh", "PowerShell", "pwsh.exe", &["-NoLogo"]);
+        add("powershell", "Windows PowerShell", "powershell.exe", &["-NoLogo"]);
+        add("nu", "Nushell", "nu.exe", &[]);
+        add("cmd", "Command Prompt", "cmd.exe", &[]);
+    }
+    #[cfg(not(windows))]
+    {
+        add("zsh", "zsh", "zsh", &["-l"]);
+        add("bash", "bash", "bash", &["-l"]);
+        add("fish", "fish", "fish", &["-l"]);
+        add("nu", "Nushell", "nu", &["-l"]);
+    }
+    out
+}
+
 pub fn which(name: &str) -> Option<PathBuf> {
     let path = std::env::var_os("PATH")?;
     std::env::split_paths(&path).map(|d| d.join(name)).find(|p| p.is_file())
@@ -165,6 +200,8 @@ pub struct State {
     clients: HashMap<ClientId, Client>,
     info: ServerInfo,
     config: ServerConfig,
+    /// The shell chosen in the app (`SetShell`), over the configured one.
+    chosen_shell: Option<Vec<String>>,
     token: String,
     stopping: bool,
     weak: Option<std::sync::Weak<Mutex<State>>>,
@@ -252,6 +289,7 @@ impl State {
         let id = self.id();
         let command = command
             .filter(|c| !c.is_empty())
+            .or_else(|| self.chosen_shell.clone())
             .or_else(|| self.config.shell.clone())
             .unwrap_or_else(default_shell);
         let cwd = cwd
@@ -485,6 +523,17 @@ impl State {
                 let mut info = self.info.clone();
                 info.clients = self.clients.len() as u32;
                 Reply::ServerInfo(info)
+            }
+            Request::SetShell { command } => {
+                let command = command.filter(|c| !c.is_empty());
+                if self.config.publish_endpoint {
+                    if let Err(e) = crate::paths::write_shell(command.as_deref()) {
+                        log::warn!("could not keep the shell: {e}");
+                    }
+                }
+                self.info.default_shell = command.clone().or_else(|| self.config.shell.clone()).unwrap_or_else(default_shell).join(" ");
+                self.chosen_shell = command;
+                Reply::Ok
             }
             Request::CreateSession { name, cwd, command } => {
                 let (s, t, p) = self.create_session(name, cwd, command)?;
@@ -1106,9 +1155,13 @@ pub fn start(config: ServerConfig) -> io::Result<ServerHandle> {
         os: format!("{} {}", std::env::consts::OS, std::env::consts::ARCH),
         started_at: now_secs(),
         address: address.clone(),
-        default_shell: config.shell.clone().unwrap_or_else(default_shell).join(" "),
+        default_shell: String::new(),
         clients: 0,
     };
+    // A local server starts the shell last chosen in the app.
+    let chosen_shell = if config.publish_endpoint { crate::paths::read_shell() } else { None };
+    let mut info = info;
+    info.default_shell = chosen_shell.clone().or_else(|| config.shell.clone()).unwrap_or_else(default_shell).join(" ");
     let initial = config.initial_session;
     let publish = config.publish_endpoint;
     let state = Arc::new(Mutex::new(State {
@@ -1120,6 +1173,7 @@ pub fn start(config: ServerConfig) -> io::Result<ServerHandle> {
         clients: HashMap::new(),
         info,
         config,
+        chosen_shell,
         token: token.clone(),
         stopping: false,
         weak: None,

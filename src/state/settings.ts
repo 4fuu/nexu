@@ -52,6 +52,8 @@ export interface Settings {
   tabIconCount: number;
   tabIconColor: TabIconColor;
   shellIconTheme: ShellIconTheme;
+  /** The shell new panes start: "auto" or a shell's id ("nu", "pwsh", …). */
+  shell: string;
   showTabNumbers: boolean;
   // Interface ▸ Panes (customize)
   paddingX: number;
@@ -136,6 +138,7 @@ export const defaultSettings: Settings = {
   tabIconCount: 3,
   tabIconColor: "always",
   shellIconTheme: "default",
+  shell: "auto",
   showTabNumbers: false,
   paddingX: 10,
   paddingY: 6,

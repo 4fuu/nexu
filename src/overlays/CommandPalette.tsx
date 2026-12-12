@@ -385,7 +385,6 @@ function ScrollList(props: { rows: Row[]; selected: number; onSelect: (i: number
               checkColumn={r().check !== undefined}
               trailingReturn={r().trailingReturn}
               selected={i() === props.selected}
-              onHover={() => props.onSelect(i())}
               onPress={() => props.onRun(i())}
             />
           </View>
