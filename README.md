@@ -1,8 +1,18 @@
-# Rex NSH
+# Nex
 
-A clone of [Rex](https://www.superlogical.com/rex), the terminal multiplexer, built on NSH: a server owns sessions, tabs,
-split layouts and terminals; the app attaches to it, draws Rex's interface, and closing it leaves programs running.
+**Nex is an open-source clone of [Rex](https://www.superlogical.com/rex)**, the terminal multiplexer from
+Superlogical, built on [NSH](https://nsh.dev). It reproduces Rex's capabilities and design: a server owns sessions, tabs,
+split layouts and terminals; the app attaches to it and draws Rex's interface; closing the app leaves programs running.
 Terminal emulation is Ghostty's (libghostty-vt), on both sides.
+
+Nex is an independent project. It is not affiliated with, endorsed by or supported by Superlogical or the Rex authors,
+and it does not speak Rex's own protocol: it has a server of its own.
+
+**Nex 是 [Rex](https://www.superlogical.com/rex) 的开源克隆版本。** Rex 是 Superlogical 出品的终端复用器，Nex 基于
+[NSH](https://nsh.dev) 实现，完整还原 Rex 的能力与设计：服务端持有会话、标签页、分屏布局和终端，应用连接上去并绘制
+Rex 的界面，关闭应用后程序继续运行。终端模拟在服务端和客户端都使用 Ghostty 的 libghostty-vt。
+
+Nex 是独立项目，与 Superlogical 及 Rex 作者无任何关联，未获其认可或支持；它不使用 Rex 自身的协议，而是自带服务端。
 
 ```text
 App.tsx                 the app root: window, shortcuts, overlays
