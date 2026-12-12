@@ -94,7 +94,7 @@ function TabPill(props: { tab: TabInfo; index: number }) {
       accessibilityLabel={title()}
       accessibilityState={{ selected: active() }}
       class={`h-[30px] flex-row items-center rounded-full pl-[6px] pr-[4px] gap-2.5 border ${
-        active() ? "bg-tab border-tab-border" : "border-transparent hover:bg-tab-hover"
+        active() ? "bg-tab border-transparent" : "border-transparent hover:bg-tab-hover"
       } ${fill() ? "flex-1 min-w-[120px] max-w-[320px]" : "w-[240px]"}`}
       style={{ flexShrink: 1, minWidth: 96, ...colorTransition() }}
       onMouseEnter={() => hovered.set(true)}

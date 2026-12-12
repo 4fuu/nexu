@@ -68,3 +68,49 @@ test("surfaces", async () => {
   await app.wait(800);
   await settings.screenshot(`${OUT}/11-settings-shortcuts.png`);
 });
+
+// Settings only (`--filter settings`), into shots-settings.
+test("settings pages", async () => {
+  const S = `${OUT}-settings`;
+  const app = await open("../App.tsx", desktop);
+  await app.waitFor("id:tab-0", { timeout: 30000 });
+  await app.wait(1500);
+  await app.press("id:toolbar-palette");
+  await app.type("id:palette-input", "settings");
+  await app.press("id:palette-row-app.settings");
+  await app.wait(1500);
+  const w = app.window("settings");
+  const shot = async (name: string) => {
+    await app.wait(700);
+    await w.screenshot(`${S}/${name}.png`);
+  };
+  await shot("01-interface");
+  await app.scroll("id:settings-scroll", 400);
+  await shot("02-interface-lower");
+  await app.press("id:settings-nav-terminal");
+  await shot("03-terminal");
+  await app.press("id:terminal-font-choose");
+  await shot("04-font-picker");
+  await app.press("id:terminal-font-choose");
+  await app.scroll("id:settings-scroll", 450);
+  await shot("05-terminal-lower");
+  await app.scroll("id:settings-scroll", -450);
+  await app.press("id:advanced-font");
+  await shot("06-advanced-font");
+  await app.press("id:settings-back");
+  await shot("07-terminal-back");
+  await app.press("id:settings-nav-themes");
+  await shot("08-themes");
+  await app.press("id:settings-nav-shortcuts");
+  await shot("09-shortcuts");
+  await app.scroll("id:settings-scroll", 20000);
+  await shot("10-shortcuts-end");
+  await app.press("id:settings-nav-interface");
+  await app.press("id:customize-tabs");
+  await shot("11-tabs");
+  await app.press("id:settings-nav-interface");
+  await app.press("id:customize-panes");
+  await shot("12-panes");
+  await app.press("id:settings-nav-notifications");
+  await shot("13-notifications");
+});

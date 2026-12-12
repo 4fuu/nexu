@@ -263,7 +263,15 @@ export function CommandPalette() {
     if (n === 0) return;
     selected.set((selected() + d + n) % n);
   };
-  const run = () => rows()[selected()]?.run();
+  // Enter reaches both the field's submit and the overlay's key binding;
+  // run the row once per key press.
+  let running = false;
+  const run = () => {
+    if (running) return;
+    running = true;
+    queueMicrotask(() => (running = false));
+    rows()[selected()]?.run();
+  };
   const back = () => {
     const p = page();
     if (p.kind !== "commands") overlay.set({ kind: "palette" });

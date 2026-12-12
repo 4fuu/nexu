@@ -77,11 +77,13 @@ export type IconButtonVariant =
   /** A filled 36 × 24 capsule (copy buttons in Settings). */
   | "capsule";
 
-const ICON_VARIANT: Record<IconButtonVariant, { box: string; size: number; tone: IconTone; pressedTone: IconTone }> = {
-  toolbar: { box: "w-8 h-8 rounded-full hover:bg-tab-hover active:bg-toolbar-pressed", size: 16, tone: "toolbar-icon", pressedTone: "foreground" },
-  pane: { box: "w-6 h-6 rounded-[6px] hover:bg-tab-hover active:bg-toolbar-pressed", size: 13, tone: "pane-icon", pressedTone: "pane-icon-hover" },
-  plain: { box: "w-6 h-6 rounded-full hover:bg-panel-field active:bg-panel-border", size: 12, tone: "fg-secondary", pressedTone: "foreground" },
-  capsule: { box: "w-9 h-6 rounded-full bg-button hover:bg-segment-selected", size: 13, tone: "foreground", pressedTone: "foreground" },
+// `box` is the frame, kept when disabled so rows of buttons keep their
+// pitch; `live` is the feedback a disabled button drops.
+const ICON_VARIANT: Record<IconButtonVariant, { box: string; live: string; size: number; tone: IconTone; pressedTone: IconTone }> = {
+  toolbar: { box: "w-8 h-8 rounded-full", live: "hover:bg-tab-hover active:bg-toolbar-pressed", size: 16, tone: "toolbar-icon", pressedTone: "foreground" },
+  pane: { box: "w-6 h-6 rounded-[6px]", live: "hover:bg-tab-hover active:bg-toolbar-pressed", size: 14, tone: "pane-icon", pressedTone: "pane-icon-hover" },
+  plain: { box: "w-6 h-6 rounded-full", live: "hover:bg-panel-field active:bg-panel-border", size: 14, tone: "fg-muted", pressedTone: "foreground" },
+  capsule: { box: "w-9 h-6 rounded-full bg-button", live: "hover:bg-segment-selected", size: 13, tone: "foreground", pressedTone: "foreground" },
 };
 
 export function IconButton(props: {
@@ -104,7 +106,7 @@ export function IconButton(props: {
       disabled={props.disabled}
       selected={props.pressed}
       onPress={props.onPress}
-      class={`items-center justify-center ${props.disabled ? "" : v().box} ${props.pressed ? "bg-toolbar-pressed" : ""}`}
+      class={`items-center justify-center ${v().box} ${props.disabled ? "" : v().live} ${props.pressed ? "bg-toolbar-pressed" : ""}`}
       style={colorTransition()}
     >
       <Icon

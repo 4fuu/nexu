@@ -1,26 +1,107 @@
-// Settings ▸ Terminal: the font (family, size, line height, spacing) with
-// a live preview drawn by the real terminal renderer's font, colours,
-// cursor, selection, links and the startup shell.
+// Settings ▸ Terminal, laid out as Rex's: Typography (the font, chosen
+// from a list, then one strip of captioned controls and a live preview in
+// the terminal theme), Advanced font settings (character spacing and
+// fallback fonts), colours, the cursor, selection, links and the shell.
+// Only settings the terminal honors are shown.
 
-import { Text, View } from "nsh";
+import { platform, Text, View } from "nsh";
 import { terminalTheme } from "../state/appearance";
 import { setSetting, settings, type CursorBlink, type CursorStyle, type LinkHandling } from "../state/settings";
-import { Card, Footnote, PopupSelect, Row, Section, Stepper, Switch, TextField } from "../ui";
+import { Card, ControlStrip, DisclosureRow, FontPicker, IconButton, PopupSelect, Row, Section, Stepper, StripCell, Switch } from "../ui";
+import { goTo } from "./SettingsWindow";
 
-function Preview(props: { lines: { text: string; bold?: boolean; italic?: boolean; dim?: boolean }[] }) {
+/** The family the terminal falls back to when none is set (theme.json's
+ * `font-mono`, first installed). */
+const DEFAULT_FAMILY = platform.os === "macos" ? "Menlo" : platform.os === "windows" ? "Cascadia Mono" : "monospace";
+
+/** Monospaced families offered by Choose…; any other installed family can
+ * be typed into its search field. */
+const FAMILIES = (
+  platform.os === "macos"
+    ? ["Andale Mono", "Courier New", "Menlo", "Monaco", "SF Mono", "JetBrains Mono", "Fira Code", "Hack", "IBM Plex Mono", "Iosevka", "Source Code Pro"]
+    : platform.os === "windows"
+      ? ["Cascadia Code", "Cascadia Mono", "Consolas", "Courier New", "Lucida Console", "JetBrains Mono", "Fira Code", "Hack", "IBM Plex Mono", "Iosevka", "Source Code Pro"]
+      : ["DejaVu Sans Mono", "Liberation Mono", "Noto Sans Mono", "Ubuntu Mono", "JetBrains Mono", "Fira Code", "Hack", "IBM Plex Mono", "Iosevka", "Source Code Pro"]
+).sort((a, b) => a.localeCompare(b));
+
+const family = () => [settings().fontFamily, ...settings().fallbackFonts].filter(Boolean).join(", ") || undefined;
+
+/** A well in the terminal's own font and theme, inset in its card. */
+function Well(props: { children?: any }) {
   const t = terminalTheme;
-  const family = () => settings().fontFamily || undefined;
   return (
-    <View class="rounded-[8px] border border-preview-border px-2.5 py-2 my-2 gap-0.5" style={{ backgroundColor: t().background }}>
-      {props.lines.map((l) => (
-        <Text
-          class={`font-mono ${l.bold ? "font-bold" : ""} ${l.italic ? "italic" : ""}`}
-          style={{ fontFamily: family(), fontSize: settings().fontSize, color: l.dim ? t().ansi[8] : t().foreground }}
-        >
-          {l.text}
-        </Text>
-      ))}
+    <View class="rounded-[8px] border border-preview-border px-2.5 py-2 my-1.5" style={{ backgroundColor: t().background }}>
+      {props.children}
     </View>
+  );
+}
+
+function Mono(props: { children?: any; class?: string; color?: string; style?: any }) {
+  return (
+    <Text
+      class={`font-mono ${props.class ?? ""}`}
+      style={{
+        fontFamily: family(),
+        fontSize: settings().fontSize,
+        lineHeight: Math.round(settings().fontSize * 1.17 * (1 + settings().lineHeight / 100)),
+        letterSpacing: settings().characterSpacing,
+        color: props.color ?? terminalTheme().foreground,
+        ...props.style,
+      }}
+    >
+      {props.children}
+    </Text>
+  );
+}
+
+/** Rex's three-line sample: a prompt, a warning, a bold result with an
+ * italic aside. */
+function FontPreview() {
+  const t = terminalTheme;
+  return (
+    <Well>
+      <View>
+        <Mono>
+          ~/rex <Mono color={t().ansi[5]}>⎇</Mono> main $ cargo build && cargo test
+        </Mono>
+        <Mono>main.rs:4: warning: unused variable `run`</Mono>
+        <Mono class="font-bold">
+          Build complete! <Mono class="italic font-normal">(1.24 sec)</Mono>
+        </Mono>
+      </View>
+    </Well>
+  );
+}
+
+function CursorPreview() {
+  const t = terminalTheme;
+  const cell = () => Math.round(settings().fontSize * 0.6);
+  const line = () => Math.round(settings().fontSize * 1.17);
+  const shape = () => {
+    const s = settings().cursorStyle;
+    return s === "bar" ? { width: 2, height: line() } : s === "underline" ? { width: cell(), height: 2 } : { width: cell(), height: line() };
+  };
+  return (
+    <Well>
+      <View class="flex-row items-end">
+        <Mono>{"~/rex $ "}</Mono>
+        <View style={{ ...shape(), backgroundColor: t().cursor }} />
+      </View>
+    </Well>
+  );
+}
+
+function SelectionPreview() {
+  const t = terminalTheme;
+  return (
+    <Well>
+      <Mono>
+        {"On branch "}
+        <Mono color={t().selectionForeground} style={{ backgroundColor: t().selectionBackground }}>
+          feature/tabs
+        </Mono>
+      </Mono>
+    </Well>
   );
 }
 
@@ -29,25 +110,42 @@ export function TerminalPage() {
   return (
     <View testID="page-terminal">
       <Section title="Typography">
-        <Card>
+        <Card class="pb-1">
           <Row
             first
             label="Terminal font"
-            description="A family name or a list (“Cascadia Mono, Consolas”). Empty uses the platform's monospaced font."
-            control={<TextField label="Terminal font" width={220} mono placeholder="Default" value={s().fontFamily} onChange={(v) => setSetting("fontFamily", v)} />}
+            control={
+              <View class="flex-row items-center gap-3">
+                <Text class="text-[13px] text-foreground line-clamp-1" style={{ fontFamily: s().fontFamily || DEFAULT_FAMILY }}>
+                  {s().fontFamily || DEFAULT_FAMILY}
+                </Text>
+                <FontPicker
+                  testID="terminal-font-choose"
+                  label="Choose Terminal Font"
+                  value={s().fontFamily}
+                  families={FAMILIES}
+                  defaultLabel={`Default (${DEFAULT_FAMILY})`}
+                  onChange={(v) => setSetting("fontFamily", v)}
+                />
+              </View>
+            }
           />
-          <Row label="Font size" control={<Stepper label="Font size" unit="pt" min={6} max={48} value={s().fontSize} onChange={(v) => setSetting("fontSize", v)} />} />
-          <Row label="Line height" control={<Stepper label="Line height" unit="%" min={-20} max={100} value={s().lineHeight} onChange={(v) => setSetting("lineHeight", v)} />} />
-          <Row label="Character spacing" control={<Stepper label="Character spacing" unit="pt" min={-2} max={8} step={0.5} value={s().characterSpacing} onChange={(v) => setSetting("characterSpacing", v)} />} />
-          <Preview
-            lines={[
-              { text: "~/rex  main $ cargo build && cargo test" },
-              { text: "warning: unused variable `run`", dim: true },
-              { text: "Finished dev profile (1.24 sec)", bold: true },
-            ]}
-          />
+          <ControlStrip>
+            <StripCell first caption="Font size" width={118}>
+              <Stepper label="Font size" unit="pt" min={6} max={48} width={64} value={s().fontSize} onChange={(v) => setSetting("fontSize", v)} />
+            </StripCell>
+            <StripCell caption="Line height" width={118}>
+              <Stepper label="Line height" unit="%" min={-20} max={100} width={64} value={s().lineHeight} onChange={(v) => setSetting("lineHeight", v)} />
+            </StripCell>
+          </ControlStrip>
+          <FontPreview />
         </Card>
       </Section>
+      <View class="-mt-3 mb-6">
+        <Card>
+          <DisclosureRow first label="Advanced font settings" onPress={() => goTo("terminal:font")} testID="advanced-font" />
+        </Card>
+      </View>
       <Section title="Colors">
         <Card>
           <Row
@@ -60,6 +158,7 @@ export function TerminalPage() {
       </Section>
       <Section title="Cursor">
         <Card>
+          <CursorPreview />
           <Row
             first
             label="Cursor style"
@@ -94,10 +193,14 @@ export function TerminalPage() {
       </Section>
       <Section title="Selection">
         <Card>
+          <SelectionPreview />
           <Row first label="Copy on selection" control={<Switch label="Copy on selection" checked={s().copyOnSelect} onChange={(v) => setSetting("copyOnSelect", v)} />} />
         </Card>
       </Section>
-      <Section title="Links" footnote="Ctrl-press (⌘-press on macOS) a link to open it. Web links open directly.">
+      <Section
+        title="Links"
+        footnote={`${platform.os === "macos" ? "⌘" : "Ctrl"}-click a link to open it. Web, mail, and file links open directly. Other links, such as ssh://, launch the app registered for them, and any program in a terminal can print one.`}
+      >
         <Card>
           <Row
             first
@@ -117,11 +220,61 @@ export function TerminalPage() {
           />
         </Card>
       </Section>
-      <Section title="Shell">
+      <Section
+        title="Shell"
+        footnote={`The server starts NEX_SHELL, else ${platform.os === "windows" ? "PowerShell" : "your login shell ($SHELL)"}. New tabs and splits use the source terminal's working directory when the shell reports it (OSC 7).`}
+      >
         <Card>
-          <Row first label="Startup shell" description="The server's default (NEX_SHELL, else PowerShell on Windows, $SHELL elsewhere)." control={<Text class="text-[12px] text-fg-muted font-mono">server default</Text>} />
+          <Row first label="Startup shell" control={<Text class="text-[13px] text-fg-muted">Server default</Text>} />
         </Card>
-        <Footnote text="New tabs and splits start in the source terminal's working directory when the shell reports it (OSC 7)." />
+      </Section>
+    </View>
+  );
+}
+
+/** Terminal ▸ Advanced Font Settings: the preview, character spacing and
+ * the fallback fonts, tried in order for characters the font lacks. */
+export function AdvancedFontPage() {
+  const s = settings;
+  const fallbacks = () => s().fallbackFonts;
+  return (
+    <View testID="page-terminal-font">
+      <Section>
+        <Card>
+          <FontPreview />
+          <Row
+            first
+            label="Character spacing"
+            control={
+              <Stepper label="Character spacing" unit="pt" min={-2} max={8} step={0.5} width={64} value={s().characterSpacing} onChange={(v) => setSetting("characterSpacing", v)} />
+            }
+          />
+        </Card>
+      </Section>
+      <Section>
+        <Card>
+          <Row
+            first
+            label="Fallback fonts"
+            description="Used in order for characters the terminal font doesn't have."
+            control={
+              <FontPicker
+                testID="fallback-font-add"
+                label="Add Fallback Font"
+                buttonLabel="Add…"
+                value=""
+                families={FAMILIES.filter((f) => f !== s().fontFamily && !fallbacks().includes(f))}
+                onChange={(v) => v && setSetting("fallbackFonts", [...fallbacks().filter((f) => f !== v), v])}
+              />
+            }
+          />
+          {fallbacks().map((f) => (
+            <Row
+              label={f}
+              control={<IconButton icon="close" label={`Remove ${f}`} onPress={() => setSetting("fallbackFonts", fallbacks().filter((x) => x !== f))} />}
+            />
+          ))}
+        </Card>
       </Section>
     </View>
   );

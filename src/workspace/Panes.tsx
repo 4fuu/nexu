@@ -10,6 +10,7 @@ import * as A from "../nex/actions";
 import { currentSession, currentTab, focusedPaneId, paneInfo } from "../nex/client";
 import { layoutPanes, type TabInfo } from "../nex/types";
 import { terminalTheme, appearance } from "../state/appearance";
+import { shaded } from "../state/themes";
 import { bindingsOf, commandsById, openFind } from "../state/commands";
 import { requestClosePane } from "../state/closing";
 import { blinkPeriod, settings } from "../state/settings";
@@ -77,6 +78,12 @@ function PaneCard(props: { id: number; tab: TabInfo; x: number; y: number; w: nu
     if (find()?.pane === props.id) d = Math.max(d, 0.35);
     return d;
   };
+  // While Find is open the pane's ground darkens, so the bar and the
+  // matches stand out (Rex: #0f1217 → #080a0c).
+  const paneTheme = () => {
+    const t = terminalTheme();
+    return find()?.pane === props.id ? { ...t, background: shaded(t.background) } : t;
+  };
   const activity = () => info()?.activity ?? "Idle";
   const lineHeight = () => 1.17 * (1 + settings().lineHeight / 100);
 
@@ -100,8 +107,8 @@ function PaneCard(props: { id: number; tab: TabInfo; x: number; y: number; w: nu
           onPress={() => A.focusPane(props.id)}
           onContextMenu={() => terminalMenu(props.id, !!selectedPanes()[props.id])}
         >
-          <Icon name="terminal" size={12} tone="foreground" />
-          <Text  class="line-clamp-1 flex-1 text-[13px] font-medium text-foreground">
+          <Icon name="terminal" size={13} tone="foreground" />
+          <Text class="line-clamp-1 flex-1 text-[13px] text-foreground">
             {paneTitle(info())}
           </Text>
           {activity() !== "Idle" ? <ActivityWord activity={activity()} message={info()?.activity_message} /> : null}
@@ -125,7 +132,7 @@ function PaneCard(props: { id: number; tab: TabInfo; x: number; y: number; w: nu
         }}
         class="flex-1"
         pane={props.id}
-        theme={terminalTheme()}
+        theme={paneTheme()}
         fontFamily={[settings().fontFamily, ...settings().fallbackFonts].filter(Boolean).join(", ") || null}
         fontSize={settings().fontSize}
         lineHeight={lineHeight()}

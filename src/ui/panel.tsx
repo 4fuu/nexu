@@ -46,6 +46,8 @@ export function PanelSearch(props: {
   value: string;
   onChange: (v: string) => void;
   onSubmit?: () => void;
+  /** Focus the field when it appears (default); lists that own the keys pass false. */
+  autoFocus?: boolean;
   icon?: IconName;
   ref?: (r: InputRef) => void;
   capsule?: boolean;
@@ -65,7 +67,7 @@ export function PanelSearch(props: {
         style={{ backgroundColor: "transparent", borderWidth: 0, padding: 0 }}
         placeholder={props.placeholder}
         value={props.value}
-        autoFocus
+        autoFocus={props.autoFocus ?? true}
         autoCorrect={false}
         autoCapitalize="none"
         submitBehavior="submit"
@@ -109,11 +111,18 @@ export function PanelRow(props: {
       onMouseEnter={props.onHover}
     >
       {props.checkColumn || props.check ? (
-        <View class="w-[14px] items-center">
-          {props.check ? <Icon name="check" size={12} tone={sel() ? "selection-row-foreground" : "foreground"} /> : null}
+        // One leading column: a row's check, or its icon (New Session), so
+        // every label starts at the same x.
+        <View class="w-[16px] items-center">
+          {props.check ? (
+            <Icon name="check" size={14} strokeWidth={2.5} tone={sel() ? "selection-row-foreground" : "foreground"} />
+          ) : props.icon ? (
+            <Icon name={props.icon} size={14} tone={sel() ? "selection-row-foreground" : (props.iconTone ?? "fg-secondary")} />
+          ) : null}
         </View>
+      ) : props.icon ? (
+        <Icon name={props.icon} size={14} tone={sel() ? "selection-row-foreground" : (props.iconTone ?? "fg-secondary")} />
       ) : null}
-      {props.icon ? <Icon name={props.icon} size={14} tone={sel() ? "selection-row-foreground" : (props.iconTone ?? "fg-secondary")} /> : null}
       <Highlighted
         text={props.label}
         matches={props.matches}
@@ -128,7 +137,7 @@ export function PanelRow(props: {
       {props.shortcut ? (
         <Text class={`text-[12px] ${sel() ? "text-shortcut-selected" : "text-shortcut"}`}>{props.shortcut}</Text>
       ) : null}
-      {props.chevron ? <Icon name="chevronRight" size={11} tone={sel() ? "shortcut-selected" : "panel-placeholder"} /> : null}
+      {props.chevron ? <Icon name="chevronRight" size={13} tone={sel() ? "shortcut-selected" : "panel-placeholder"} /> : null}
       {props.trailingReturn ? <Icon name="returnKey" size={13} tone={sel() ? "selection-row-foreground" : "shortcut"} /> : null}
     </View>
   );
@@ -153,7 +162,7 @@ export function Highlighted(props: { text: string; matches?: number[]; class?: s
     <Text class={`line-clamp-1 ${props.class ?? ""}`}>
       {parts().map((p) =>
         p.on ? (
-          <Text class={`font-bold ${props.selected ? "text-selection-row-foreground" : "text-link"}`}>{p.s}</Text>
+          <Text class={props.selected ? "text-selection-row-foreground" : "text-link"}>{p.s}</Text>
         ) : (
           <Text>{p.s}</Text>
         ),

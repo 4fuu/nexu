@@ -5,13 +5,13 @@
 
 import { computed, platform, Scroll, signal, Text, View } from "nsh";
 import { TitleBar } from "nsh/base";
-import { Window } from "nsh/desktop";
+import { titleBar, Window } from "nsh/desktop";
 import { settingsOpen, settingsPage } from "../state/ui";
-import { AppIcon, Icon, IconButton, PanelSearch, type IconName } from "../ui";
+import { AppIcon, IconButton, NavPill, SearchField, type IconName } from "../ui";
 import { InterfacePage, PanesPage, TabsPage } from "./InterfacePages";
 import { ThemesPage } from "./ThemesPage";
-import { TerminalPage } from "./TerminalPage";
-import { ShortcutsPage } from "./ShortcutsPage";
+import { AdvancedFontPage, TerminalPage } from "./TerminalPage";
+import { ShortcutsPage, shortcutsMenu } from "./ShortcutsPage";
 import { NotificationsPage, StatusPage } from "./NotificationsPages";
 import { DeveloperPage } from "./DeveloperPage";
 
@@ -33,6 +33,7 @@ export const PAGES: PageDef[] = [
   { id: "panes", title: "Panes", icon: "window", tone: "interface", parent: "interface", keywords: "padding fade focus follows mouse closing" },
   { id: "themes", title: "Themes", icon: "palette", tone: "themes", keywords: "color theme dark light tint" },
   { id: "terminal", title: "Terminal", icon: "terminal", tone: "terminal", keywords: "font cursor contrast selection links" },
+  { id: "terminal:font", title: "Advanced Font Settings", icon: "terminal", tone: "terminal", parent: "terminal", keywords: "character spacing fallback fonts" },
   { id: "shortcuts", title: "Shortcuts", icon: "command", tone: "shortcuts", keywords: "keys keybinding record" },
   { id: "notifications", title: "Notifications", icon: "bell", tone: "notifications", keywords: "activity sounds status working blocked error done" },
   { id: "status:working", title: "Working", icon: "bell", tone: "notifications", parent: "notifications" },
@@ -100,7 +101,7 @@ function Sidebar() {
   });
   return (
     <View class="w-[214px] bg-sidebar px-2 gap-3.5" style={{ paddingTop: platform.os === "macos" ? 52 : 14 }}>
-      <PanelSearch placeholder="Search Settings" value={query()} onChange={(v) => query.set(v)} alt testID="settings-search" />
+      <SearchField sidebar placeholder="Search Settings" value={query()} onChange={(v) => query.set(v)} testID="settings-search" />
       <If
         when={matches()}
         else={
@@ -137,6 +138,7 @@ function Page() {
       {id() === "panes" ? <PanesPage /> : null}
       {id() === "themes" ? <ThemesPage /> : null}
       {id() === "terminal" ? <TerminalPage /> : null}
+      {id() === "terminal:font" ? <AdvancedFontPage /> : null}
       {id() === "shortcuts" ? <ShortcutsPage /> : null}
       {id() === "notifications" ? <NotificationsPage /> : null}
       {id().startsWith("status:") ? <StatusPage kind={id().slice(7) as any} /> : null}
@@ -154,6 +156,7 @@ export function SettingsWindow() {
       onOpenChange={(e) => settingsOpen.set(e.open)}
       title={`Settings - ${title()}`}
       titleBar={{ style: "hidden", height: 52 }}
+      defaultSize={{ width: 816, height: 850 }}
       minSize={{ width: 720, height: 520 }}
       closeOnEscape
     >
@@ -161,18 +164,17 @@ export function SettingsWindow() {
         <Sidebar />
         <View class="flex-1">
           <TitleBar class="h-[52px]">
-            <View class="flex-1 h-full flex-row items-center gap-3 px-2">
-              <View class="flex-row items-center h-[35px] rounded-full bg-nav-pill px-1">
-                <IconButton icon="chevronLeft" label="Back" disabled={history().length === 0} onPress={back} />
-                <View class="w-px h-4 bg-nav-pill-border" />
-                <IconButton icon="chevronRight" label="Forward" disabled={forward().length === 0} onPress={fwd} />
-              </View>
-              <Text role="header" class="text-[15px] font-bold text-foreground">
+            <View class="flex-1 h-full flex-row items-center gap-3 pl-2.5" style={{ paddingRight: titleBar().right + 8 }}>
+              <NavPill canBack={history().length > 0} canForward={forward().length > 0} onBack={back} onForward={fwd} />
+              <Text role="header" class="flex-1 text-[15px] font-bold text-foreground">
                 {title()}
               </Text>
+              {settingsPage() === "shortcuts" ? (
+                <IconButton variant="toolbar" icon="dots" label="Configuration" testID="shortcuts-menu" onPress={() => void shortcutsMenu()} />
+              ) : null}
             </View>
           </TitleBar>
-          <Scroll class="flex-1">
+          <Scroll class="flex-1" testID="settings-scroll">
             <View class="self-center w-full max-w-[600px] px-5 pt-3 pb-8">
               <Page />
             </View>

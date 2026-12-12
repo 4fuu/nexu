@@ -5,10 +5,11 @@
 // or by key ("ctrl+shift+t").
 
 import { computed, platform, signal, Text, View, type KeyEvent } from "nsh";
+import { Menu } from "nsh/desktop";
 import { bindingsOf, commands, type Command, type CommandGroup } from "../state/commands";
 import { fuzzy } from "../state/fuzzy";
 import { setSetting, settings } from "../state/settings";
-import { Button, Card, Footnote, IconButton, PanelSearch, Row, Section, ShortcutChip, shortcutLabel, Switch } from "../ui";
+import { Card, Footnote, IconButton, Row, SearchField, Section, ShortcutChip, shortcutLabel, Switch } from "../ui";
 
 const GROUP_ORDER: CommandGroup[] = ["Window", "App", "Session", "Tab", "Pane", "Edit", "Find", "View"];
 
@@ -99,10 +100,9 @@ function CommandRow(props: { c: Command; first: boolean; recording: boolean; onR
               <ShortcutChip label={null} recording />
             </View>
           ) : (
-            <View class="gap-1">
-              {(keys().length ? keys() : [null]).map((k) => (
-                <ShortcutChip testID={`chip-${props.c.id}`} label={k ? shortcutLabel(k) : null} onPress={props.onRecord} />
-              ))}
+            <View class="flex-row items-center gap-1.5">
+              {keys().length > 1 ? <Text class="text-[11px] text-fg-muted">{`+${keys().length - 1}`}</Text> : null}
+              <ShortcutChip testID={`chip-${props.c.id}`} label={keys().length ? shortcutLabel(keys()[0]) : null} onPress={props.onRecord} />
             </View>
           )}
           {overridden() ? <IconButton icon="resetKey" label="Revert to Default" onPress={() => set(undefined)} /> : null}
@@ -125,23 +125,10 @@ export function ShortcutsPage() {
     };
     return GROUP_ORDER.map((g) => ({ group: g, list: commands.filter((c) => c.group === g && match(c)) })).filter((g) => g.list.length);
   });
-  const overrides = () => Object.keys(settings().shortcuts).length;
   return (
     <View testID="page-shortcuts">
-      <View class="mb-3">
-        <PanelSearch placeholder="Filter Shortcuts..." value={filter()} onChange={(v) => filter.set(v)} capsule alt />
-      </View>
-      {platform.os !== "macos" ? (
-        <Card class="mb-4">
-          <Row
-            first
-            label="Omarchy window keys"
-            description="Super+Enter splits, Super+arrows move focus, Super+Shift+arrows move panes, Super+F zooms, Super+1–9 go to a tab."
-            control={<Switch label="Omarchy window keys" checked={settings().omarchyShortcuts} onChange={(v) => setSetting("omarchyShortcuts", v)} />}
-          />
-        </Card>
-      ) : null}
-      <View class="mb-4">
+      <SearchField placeholder="Filter Shortcuts..." label="Filter Shortcuts" value={filter()} onChange={(v) => filter.set(v)} testID="shortcuts-filter" />
+      <View class="mt-1.5 mb-5">
         <Footnote text="A shortcut recorded here takes priority over the defaults. Search for a key, such as ctrl+shift+t, to see everything bound to it. The first result is the one the key performs." />
       </View>
       {groups().map((g) => (
@@ -153,10 +140,23 @@ export function ShortcutsPage() {
           </Card>
         </Section>
       ))}
-      <View class="flex-row justify-end">
-        <Button label="Reset All..." variant="destructive" disabled={overrides() === 0} onPress={() => setSetting("shortcuts", {})} />
-      </View>
-      {groups().length === 0 ? <Text class="text-[13px] text-fg-muted">No shortcuts match.</Text> : null}
+      {groups().length === 0 ? <Text class="px-2.5 mb-6 text-[13px] text-fg-muted">No shortcuts match.</Text> : null}
+      {platform.os !== "macos" ? (
+        <Section title="Omarchy" footnote="Super+Enter splits, Super+arrows move focus, Super+Shift+arrows move panes, Super+F zooms, Super+1–9 go to a tab.">
+          <Card>
+            <Row
+              first
+              label="Omarchy window keys"
+              control={<Switch label="Omarchy window keys" checked={settings().omarchyShortcuts} onChange={(v) => setSetting("omarchyShortcuts", v)} />}
+            />
+          </Card>
+        </Section>
+      ) : null}
     </View>
   );
+}
+
+/** The Shortcuts page's Configuration menu (the title bar's "…"). */
+export function shortcutsMenu() {
+  return Menu.popup([{ label: "Reset All Shortcuts", disabled: Object.keys(settings().shortcuts).length === 0, onSelect: () => setSetting("shortcuts", {}) }]);
 }

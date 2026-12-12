@@ -33,6 +33,11 @@ export function mix(a: string, b: string, t: number): string {
   return hex([x[0] + (y[0] - x[0]) * t, x[1] + (y[1] - x[1]) * t, x[2] + (y[2] - x[2]) * t]);
 }
 
+/** A terminal ground darkened behind an overlay (Find). */
+export function shaded(background: string): string {
+  return mix(background, "#000000", 0.45);
+}
+
 export function luminance(c: string): number {
   const [r, g, b] = rgb(c).map((v) => {
     const s = v / 255;

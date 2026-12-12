@@ -87,7 +87,7 @@ export function Segmented<T extends string>(props: { value: T; options: Option<T
           style={colorTransition()}
         >
           {o.icon ? <Icon name={o.icon} size={12} tone="foreground" /> : null}
-          <Text class={`text-[13px] text-foreground ${o.value === props.value ? "font-medium" : ""}`}>{o.label}</Text>
+          <Text class="text-[13px] text-foreground">{o.label}</Text>
         </Toggle>
       ))}
     </ToggleGroup>
@@ -180,26 +180,62 @@ export function TextField(props: {
   );
 }
 
-/** A selectable tile with Rex's accent ring (appearance, themes, icons). */
-export function Tile(props: { selected: boolean; label: string; onPress: () => void; children?: JSX.Element; width?: number; height?: number; detail?: string }) {
+/** A selectable tile with Rex's accent ring (appearance, themes, icons).
+ * `edge` draws a hairline around art on a light or dark ground. */
+export function Tile(props: {
+  selected: boolean;
+  label: string;
+  onPress: () => void;
+  children?: JSX.Element;
+  width?: number;
+  height?: number;
+  detail?: string;
+  edge?: "light" | "dark";
+  testID?: string;
+}) {
+  const edge = () => (props.edge === "light" ? "border border-art-edge-light" : props.edge === "dark" ? "border border-art-edge-dark" : "");
   return (
-    <View class="items-center gap-1.5">
+    <View class="items-center gap-1" testID={props.testID}>
       <View
         role="radio"
         accessibilityLabel={props.label}
         accessibilityState={{ checked: props.selected }}
         onPress={props.onPress}
-        class={`rounded-[13px] p-[2px] border-2 ${props.selected ? "border-ring" : "border-transparent"}`}
+        class={`rounded-[14px] p-[2px] border-2 ${props.selected ? "border-ring" : "border-transparent"}`}
         style={colorTransition()}
       >
-        <View class="rounded-(--radius-card) overflow-hidden" style={{ width: props.width ?? 92, height: props.height ?? 72 }}>
+        <View class={`rounded-(--radius-card) overflow-hidden ${edge()}`} style={{ width: props.width ?? 92, height: props.height ?? 72 }}>
           {props.children}
         </View>
       </View>
-      <Text class={`text-[11px] ${props.selected ? "font-bold text-foreground" : "text-fg-muted"}`}>
+      <Text class={`text-[11px] ${props.selected ? "font-semibold text-foreground" : "text-fg-muted"}`}>
         {props.label}
         {props.detail ? <Text class="font-normal text-fg-muted">{` — ${props.detail}`}</Text> : null}
       </Text>
+    </View>
+  );
+}
+
+/** Rex's filter field (Settings ▸ Shortcuts): a 28 pt capsule in the field
+ * fill with a 1 pt edge, a magnifier and a dim placeholder. `sidebar` is
+ * Settings' sidebar search: 30 pt, 8 pt corners, the search fill. */
+export function SearchField(props: { value: string; onChange: (v: string) => void; placeholder: string; label?: string; testID?: string; sidebar?: boolean }) {
+  return (
+    <View
+      class={`flex-row items-center px-2.5 ${props.sidebar ? "h-[30px] gap-2 rounded-[8px] bg-search-field" : "h-7 gap-1.5 rounded-full bg-field border border-field-border"}`}
+    >
+      <Icon name="search" size={props.sidebar ? 14 : 13} tone={props.sidebar ? "panel-glyph" : "fg-placeholder"} />
+      <Input
+        testID={props.testID}
+        accessibilityLabel={props.label ?? props.placeholder}
+        class={`flex-1 text-[13px] text-foreground ${props.sidebar ? "placeholder:text-panel-placeholder" : "placeholder:text-fg-placeholder"}`}
+        style={{ backgroundColor: "transparent", borderWidth: 0, padding: 0 }}
+        placeholder={props.placeholder}
+        value={props.value}
+        autoCorrect={false}
+        autoCapitalize="none"
+        onChange={(e) => props.onChange(e.value)}
+      />
     </View>
   );
 }

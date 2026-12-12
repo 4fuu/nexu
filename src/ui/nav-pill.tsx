@@ -1,0 +1,37 @@
+// Rex's back/forward capsule (Settings' title bar): a 73 × 35 pt pill of
+// two 36 pt halves with 14 pt chevrons and a 1 pt divider between them. A
+// half with nowhere to go keeps its place and dims its chevron.
+
+import { View } from "nsh";
+import { Button as BaseButton } from "nsh/base";
+import { Icon } from "./icon";
+import type { IconName } from "./icons";
+import { colorTransition } from "./tokens";
+
+function Half(props: { icon: IconName; label: string; disabled: boolean; onPress: () => void; side: "l" | "r"; testID?: string }) {
+  return (
+    <BaseButton
+      testID={props.testID}
+      accessibilityLabel={props.label}
+      tooltip={props.disabled ? undefined : props.label}
+      disabled={props.disabled}
+      onPress={props.onPress}
+      class={`w-9 h-[35px] items-center justify-center ${props.side === "l" ? "rounded-l-full" : "rounded-r-full"} ${
+        props.disabled ? "" : "hover:bg-segment-selected active:bg-segment-track"
+      }`}
+      style={colorTransition()}
+    >
+      <Icon name={props.icon} size={15} strokeWidth={2} tone={props.disabled ? "nav-pill-icon-disabled" : "nav-pill-icon"} />
+    </BaseButton>
+  );
+}
+
+export function NavPill(props: { canBack: boolean; canForward: boolean; onBack: () => void; onForward: () => void }) {
+  return (
+    <View class="flex-row items-center h-[35px] w-[73px] rounded-full bg-nav-pill">
+      <Half side="l" icon="chevronLeft" label="Back" testID="settings-back" disabled={!props.canBack} onPress={props.onBack} />
+      <View class="w-px h-[19px] bg-nav-pill-border" />
+      <Half side="r" icon="chevronRight" label="Forward" testID="settings-forward" disabled={!props.canForward} onPress={props.onForward} />
+    </View>
+  );
+}

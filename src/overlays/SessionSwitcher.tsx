@@ -9,11 +9,18 @@ import { currentSessionId, sessions } from "../nex/client";
 import { bindingsOf, commandsById } from "../state/commands";
 import { fuzzyFilter } from "../state/fuzzy";
 import { closeOverlay } from "../state/ui";
-import { PanelFrame, PanelRow, PanelSearch, PanelSeparator, shortcutLabel } from "../ui";
+import { PanelFrame, PanelRow, PanelSearch, PanelSeparator, shortcutLabel, size } from "../ui";
 
 export function SessionSwitcher() {
   const query = signal("");
   // Start on the current session, as Rex does.
+  let running = false;
+  const runSelected = () => {
+    if (running) return;
+    running = true;
+    queueMicrotask(() => (running = false));
+    items()[selected()]?.run();
+  };
   const selected = signal(Math.max(0, sessions().findIndex((s) => s.id === currentSessionId())));
   const mac = platform.os === "macos";
 
@@ -56,7 +63,7 @@ export function SessionSwitcher() {
     up: () => move(-1),
     down: () => move(1),
     escape: closeOverlay,
-    enter: () => items()[selected()]?.run(),
+    enter: runSelected,
   };
   for (let i = 1; i <= 9; i++) {
     bindings[mac ? `cmd+${i}` : `alt+${i}`] = () => {
@@ -72,7 +79,7 @@ export function SessionSwitcher() {
   return (
     <View class="absolute inset-0" onPress={closeOverlay}>
       <View class="absolute" style={{ left: platform.os === "macos" ? 79 : 3, top: 42 }}>
-        <PanelFrame width={240} testID="session-switcher">
+        <PanelFrame width={size.switcherWidth} testID="session-switcher">
           <View onPress={() => {}}>
             <PanelSearch
               testID="switcher-input"
@@ -82,7 +89,7 @@ export function SessionSwitcher() {
                 query.set(v);
                 selected.set(0);
               }}
-              onSubmit={() => items()[selected()]?.run()}
+              onSubmit={runSelected}
             />
             <View class="mt-1.5">
               <Each of={items()} key={(it) => it.key}>

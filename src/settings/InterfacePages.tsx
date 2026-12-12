@@ -2,7 +2,7 @@
 
 import { View } from "nsh";
 import { setSetting, settings, type CloseConfirm, type ColorScheme, type FadeInactive, type PaneStyle, type ToastPosition, type Visibility } from "../state/settings";
-import { Card, DisclosureRow, PopupSelect, Row, Section, Segmented, ShellTile, Stepper, Switch, Tile, Value } from "../ui";
+import { Caption, Card, DisclosureRow, PopupSelect, Row, SchemeArt, Section, Segmented, ShellTile, Stepper, Switch, Tile, Value } from "../ui";
 import { goTo } from "./SettingsWindow";
 
 const VISIBILITY = [
@@ -11,46 +11,30 @@ const VISIBILITY = [
   { value: "hidden" as Visibility, label: "Hidden" },
 ];
 
-/** A mini window in a colour scheme, for the appearance tiles. */
-function SchemeArt(props: { scheme: ColorScheme }) {
-  const half = (dark: boolean) => (
-    <View class={`flex-1 p-1.5 gap-1 ${dark ? "bg-chrome" : "bg-card"}`}>
-      <View class="flex-row gap-0.5">
-        <View class="w-1 h-1 rounded-full bg-status-error" />
-        <View class="w-1 h-1 rounded-full bg-status-blocked" />
-        <View class="w-1 h-1 rounded-full bg-chart-2" />
-      </View>
-      <View class={`flex-1 rounded-[3px] border ${dark ? "border-pane-border bg-pane" : "border-preview-border"}`} />
-    </View>
-  );
-  return (
-    <View class="flex-1 flex-row bg-toolbar-pressed p-2">
-      {props.scheme === "auto" ? (
-        <>
-          {half(false)}
-          {half(true)}
-        </>
-      ) : (
-        half(props.scheme === "dark")
-      )}
-    </View>
-  );
-}
-
 export function InterfacePage() {
   const s = settings;
   return (
     <View testID="page-interface">
       <Section title="Appearance">
-        <Card class="py-3 gap-3">
-          <View class="flex-row gap-3 justify-center">
-            {(["auto", "light", "dark"] as ColorScheme[]).map((c) => (
-              <Tile selected={s().colorScheme === c} label={c === "auto" ? "Auto" : c === "light" ? "Light" : "Dark"} onPress={() => setSetting("colorScheme", c)}>
-                <SchemeArt scheme={c} />
-              </Tile>
-            ))}
+        <Card>
+          <View class="pt-2.5 pb-2 gap-1">
+            <View class="px-1">
+              <Caption text="Color scheme" />
+            </View>
+            <View class="flex-row">
+              {(["auto", "light", "dark"] as ColorScheme[]).map((c) => (
+                <Tile
+                  testID={`scheme-${c}`}
+                  selected={s().colorScheme === c}
+                  label={c === "auto" ? "Auto" : c === "light" ? "Light" : "Dark"}
+                  onPress={() => setSetting("colorScheme", c)}
+                >
+                  <SchemeArt scheme={c} />
+                </Tile>
+              ))}
+            </View>
           </View>
-          <Row label="Tint with theme" description="Colors the window around panes with the terminal theme." control={<Switch label="Tint with theme" checked={s().tintWithTheme} onChange={(v) => setSetting("tintWithTheme", v)} />} />
+          <Row label="Tint with theme" control={<Switch label="Tint with theme" checked={s().tintWithTheme} onChange={(v) => setSetting("tintWithTheme", v)} />} />
         </Card>
       </Section>
       <Section title="Toolbar">

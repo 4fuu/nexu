@@ -98,7 +98,7 @@ export function ProgressBar(props: { value: number; class?: string }) {
 export function ShellTile(props: { size?: number }) {
   const s = () => props.size ?? 20;
   return (
-    <View class="rounded-[5px] bg-tab-icon items-center justify-center" style={{ width: s(), height: s() }}>
+    <View class="rounded-[5px] bg-tab-icon border border-tab-border items-center justify-center" style={{ width: s(), height: s() }}>
       <Icon name="terminal" size={Math.round(s() * 0.6)} tone="shell-icon" />
     </View>
   );

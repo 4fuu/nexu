@@ -4,14 +4,14 @@
 // it said, where it runs and how long ago; pressing one shows its pane.
 // A filter narrows the list.
 
-import { cleanup, computed, keymap, signal, Text, View } from "nsh";
+import { cleanup, computed, keymap, platform, signal, Text, View } from "nsh";
 import * as A from "../nex/actions";
 import { currentSessionId, model, tabOfPane } from "../nex/client";
 import type { Activity, PaneInfo } from "../nex/types";
 import { fuzzyFilter } from "../state/fuzzy";
 import { settings } from "../state/settings";
 import { closeOverlay } from "../state/ui";
-import { ACTIVITY_TONE, color, Icon, PanelFrame, PanelHeader, PanelSearch, ShellTile } from "../ui";
+import { ACTIVITY_TONE, color, PanelFrame, PanelHeader, PanelSearch, ShellTile } from "../ui";
 import { age, paneTitle } from "../workspace/titles";
 
 const ORDER: Activity[] = ["Blocked", "Error", "Working", "Done"];
@@ -50,16 +50,12 @@ export function ActivityPopover() {
 
   return (
     <View class="absolute inset-0" onPress={closeOverlay}>
-      <View class="absolute" style={{ right: 70, top: 43 }}>
+      <View class="absolute" style={{ right: platform.os === "macos" ? 70 : 210, top: 43 }}>
         <PanelFrame width={301} testID="activity-popover">
           <View onPress={() => {}}>
             {groups().length === 0 ? (
-              <View class="items-center justify-center gap-1 py-6">
-                <Icon name="activity" size={20} tone="fg-muted" />
-                <Text class="text-[13px] font-semibold text-foreground">No Activity</Text>
-                <Text class="text-[11px] text-fg-muted text-center px-6">
-                  Programs that report their status (OSC 7501, progress or bells) show here.
-                </Text>
+              <View class="justify-center px-3" style={{ height: 44 }}>
+                <Text class="text-[13px] text-fg-muted">No programs are working or waiting.</Text>
               </View>
             ) : (
               <Each of={groups()} key={(g) => g.activity}>
@@ -74,7 +70,7 @@ export function ActivityPopover() {
               </Each>
             )}
             <View class="mt-1.5">
-              <PanelSearch placeholder="Filter" icon="filter" capsule alt value={filter()} onChange={(v) => filter.set(v)} />
+              <PanelSearch placeholder="Filter" icon="filter" capsule alt autoFocus={false} value={filter()} onChange={(v) => filter.set(v)} />
             </View>
           </View>
         </PanelFrame>

@@ -6,7 +6,7 @@
 import { cleanup, keymap, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import { find, terminalRef } from "../state/ui";
-import { IconButton, shadow } from "../ui";
+import { color, IconButton, shadow } from "../ui";
 
 export function FindBar(props: { pane: number }) {
   const query = () => find()?.query ?? "";
@@ -27,7 +27,7 @@ export function FindBar(props: { pane: number }) {
   const counter = () => {
     const f = find();
     if (!f || !has()) return "";
-    if (f.count === 0) return "0/0";
+    if (f.count === 0) return "No results";
     return `${f.current + 1}/${f.count}`;
   };
   return (
@@ -40,7 +40,7 @@ export function FindBar(props: { pane: number }) {
         <Input
           testID="find-input"
           class="flex-1 text-[13px] text-foreground"
-          style={{ backgroundColor: "transparent", borderWidth: 0, padding: 0 }}
+          style={{ backgroundColor: "transparent", borderWidth: 0, padding: 0, caretColor: color("link") }}
           placeholder="Find"
           autoFocus
           autoCorrect={false}
@@ -50,7 +50,7 @@ export function FindBar(props: { pane: number }) {
           onChange={(e) => find.update((f) => (f ? { ...f, query: e.value } : f))}
           onSubmit={() => step(false)}
         />
-        {has() ? <Text class="text-[13px] text-fg-secondary">{counter()}</Text> : null}
+        {has() ? <Text class="text-[13px] text-fg-muted">{counter()}</Text> : null}
         <View class="w-px h-4 bg-panel-separator mx-1" />
         <IconButton icon="chevronUp" label="Previous Match" dim={!has()} onPress={() => step(true)} />
         <IconButton icon="chevronDown" label="Next Match" dim={!has()} onPress={() => step(false)} />

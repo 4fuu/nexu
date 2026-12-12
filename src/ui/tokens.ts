@@ -24,7 +24,7 @@ export const radius = {
   /** Settings cards, tiles. */
   card: 10,
   /** Panes (Comfortable). */
-  pane: 10,
+  pane: 8,
   /** Popovers: palette, switcher, activity, find. */
   panel: 12,
   /** Sheets. */
@@ -47,7 +47,7 @@ export const size = {
   panelPadding: 6,
   paletteWidth: 331,
   paletteTop: 75,
-  switcherWidth: 240,
+  switcherWidth: 212,
   activityWidth: 301,
   activityRow: 44,
   formRow: 39,

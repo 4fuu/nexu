@@ -24,7 +24,7 @@ export function Icon(props: {
       <NshIcon
         icon={icons[props.name]}
         size={props.size ?? 16}
-        strokeWidth={props.strokeWidth ?? 1.75}
+        strokeWidth={props.strokeWidth ?? strokeFor(props.size ?? 16)}
         label={props.label}
         class={iconClass(props.tone, props.color)}
       />
@@ -38,4 +38,12 @@ const DEFAULT_TONE: IconTone = "foreground";
 function iconClass(tone: IconTone | undefined, color: string | undefined): string {
   if (color) return `text-[${color}]`;
   return `text-${tone ?? DEFAULT_TONE}`;
+}
+
+/** Small glyphs need a heavier stroke to hold up next to 13 pt text, as SF
+ * Symbols do at small sizes. */
+function strokeFor(size: number): number {
+  if (size <= 12) return 2.25;
+  if (size <= 15) return 2;
+  return 1.75;
 }

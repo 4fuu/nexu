@@ -13,7 +13,7 @@ import { setSetting, settings } from "../state/settings";
 import { builtInThemes, type TerminalTheme } from "../state/themes";
 import { parseThemeFile, ThemeImportError } from "../state/themeImport";
 import { showToast } from "../state/toasts";
-import { Button, Card, CardRule, Row, Section, SectionHeader, Switch, ThemeArt, Tile, TileCaption } from "../ui";
+import { Button, Card, CardRule, Row, Section, SectionHeader, ThemeArt, Tile, TileCaption } from "../ui";
 import { ThemeEditor } from "./ThemeEditor";
 
 const DEFAULT_ID = { light: "merino-light", dark: "merino-dark" } as const;
@@ -50,12 +50,13 @@ function ThemeTile(props: { theme: TerminalTheme; mode: "light" | "dark" }) {
     <View testID={`theme-tile-${props.theme.id}`} onContextMenu={(e) => void tileMenu(props.theme, e.pagePosition)}>
       <Tile
         width={112}
-        height={62}
+        height={68}
+        edge={props.theme.appearance === "light" ? "light" : "dark"}
         selected={current() === props.theme.id}
         label={props.theme.name}
         onPress={() => setSetting(props.mode === "dark" ? "darkTheme" : "lightTheme", props.theme.id)}
       >
-        <ThemeArt theme={props.theme} />
+        <ThemeArt theme={props.theme} inverse={props.theme.id === DEFAULT_ID[props.mode]} />
       </Tile>
     </View>
   );
@@ -63,11 +64,11 @@ function ThemeTile(props: { theme: TerminalTheme; mode: "light" | "dark" }) {
 
 function TileGroup(props: { caption: string; themes: TerminalTheme[]; mode: "light" | "dark" }) {
   return (
-    <View class="gap-1.5">
+    <View class="gap-1">
       <View class="px-1">
         <TileCaption text={props.caption} />
       </View>
-      <View class="flex-row gap-3">
+      <View class="flex-row">
         {props.themes.map((t) => (
           <ThemeTile theme={t} mode={props.mode} />
         ))}
@@ -82,8 +83,8 @@ function ThemeRow(props: { mode: "light" | "dark" }) {
   const custom = () => of(savedThemes());
   const builtIns = () => of(builtInThemes).filter((t) => t.id !== DEFAULT_ID[props.mode]);
   return (
-    <Scroll horizontal class="py-3" testID={`theme-row-${props.mode}`}>
-      <View class="flex-row gap-3 px-1">
+    <Scroll horizontal class="pt-2.5 pb-2" testID={`theme-row-${props.mode}`}>
+      <View class="flex-row gap-2.5">
         <TileGroup caption="Default" themes={defaults()} mode={props.mode} />
         <CardRule vertical />
         {custom().length > 0 ? (
@@ -161,16 +162,6 @@ export function ThemesPage() {
             label="Import a Ghostty or iTerm theme file"
             description="Themes are matched to an appearance based on their background color."
             control={<Button testID="theme-import" label="Import" onPress={() => void importThemes()} />}
-          />
-        </Card>
-      </Section>
-      <Section title="Window">
-        <Card>
-          <Row
-            first
-            label="Tint with theme"
-            description="Colors the window around panes with the active theme."
-            control={<Switch label="Tint with theme" checked={settings().tintWithTheme} onChange={(v) => setSetting("tintWithTheme", v)} />}
           />
         </Card>
       </Section>

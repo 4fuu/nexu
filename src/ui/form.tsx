@@ -4,9 +4,9 @@
 // that open a sub-page.
 
 import { Text, View, type JSX } from "nsh";
-import { Icon } from "./icon";
+import { Icon, type IconTone } from "./icon";
 import type { IconName } from "./icons";
-import { colorTransition } from "./tokens";
+import { color, colorTransition } from "./tokens";
 
 export function Section(props: { title?: string; subtitle?: string; trailing?: JSX.Element; children?: JSX.Element; footnote?: string }) {
   return (
@@ -94,22 +94,90 @@ export function Value(props: { text: string; mono?: boolean; selectable?: boolea
   );
 }
 
-/** Settings' sidebar icon: a 20 pt rounded square with a white glyph. */
-export function AppIcon(props: { icon: IconName; tone: "interface" | "themes" | "terminal" | "shortcuts" | "integrations" | "notifications" | "remote" | "developer" | "server" }) {
-  const bg: Record<typeof props.tone, string> = {
-    interface: "bg-segment-selected",
-    themes: "bg-chart-5",
-    terminal: "bg-tab-icon",
-    shortcuts: "bg-fg-placeholder",
-    integrations: "bg-chart-1",
-    notifications: "bg-status-error",
-    remote: "bg-chart-5",
-    developer: "bg-fg-tertiary",
-    server: "bg-chart-2",
-  };
+type AppIconTone = "interface" | "themes" | "terminal" | "shortcuts" | "integrations" | "notifications" | "remote" | "developer" | "server";
+
+/** Rex's full-colour tile fills: a top-to-bottom gradient per category
+ * (Themes a colour wheel). */
+const APP_ICON_FILL: Partial<Record<AppIconTone, () => string>> = {
+  interface: () => `linear-gradient(180deg, ${color("icon-interface-hi")}, ${color("icon-interface-lo")})`,
+  themes: () =>
+    `conic-gradient(from 200deg, ${color("chart-1")}, ${color("chart-5")}, ${color("chart-4")}, ${color("chart-3")}, ${color("chart-2")}, ${color("chart-1")})`,
+  terminal: () => `linear-gradient(180deg, ${color("icon-terminal-hi")}, ${color("icon-terminal-lo")})`,
+  shortcuts: () => `linear-gradient(180deg, ${color("icon-shortcuts-hi")}, ${color("icon-shortcuts-lo")})`,
+  notifications: () => `linear-gradient(180deg, ${color("icon-notifications-hi")}, ${color("icon-notifications-lo")})`,
+  developer: () => `linear-gradient(160deg, ${color("icon-developer-hi")}, ${color("icon-developer-lo")})`,
+};
+
+const APP_ICON_FLAT: Record<AppIconTone, string> = {
+  interface: "bg-segment-selected",
+  themes: "bg-chart-5",
+  terminal: "bg-tab-icon",
+  shortcuts: "bg-fg-placeholder",
+  integrations: "bg-chart-1",
+  notifications: "bg-status-error",
+  remote: "bg-chart-5",
+  developer: "bg-fg-tertiary",
+  server: "bg-chart-2",
+};
+
+/** Interface's glyph: a dark window with traffic lights and two panes. */
+function WindowGlyph() {
   return (
-    <View class={`w-5 h-5 rounded-[5px] items-center justify-center ${bg[props.tone]}`} style={colorTransition()}>
-      <Icon name={props.icon} size={12} tone={props.tone === "terminal" ? "shell-icon" : "selection-row-foreground"} />
+    <View class="w-full h-full p-[3px] gap-[2px]">
+      <View class="flex-row gap-[1.5px] pl-px">
+        <View class="w-[3px] h-[3px] rounded-full bg-status-error" />
+        <View class="w-[3px] h-[3px] rounded-full bg-status-blocked" />
+        <View class="w-[3px] h-[3px] rounded-full bg-chart-2" />
+      </View>
+      <View class="flex-1 flex-row gap-[2px]">
+        <View class="flex-1 rounded-[2px] border border-art-pane-dark-border" />
+        <View class="flex-1 rounded-[2px] border border-art-pane-dark-border" />
+      </View>
     </View>
+  );
+}
+
+/** Settings' sidebar icon: a 20 pt rounded square in its category's
+ * colours with a glyph. */
+export function AppIcon(props: { icon: IconName; tone: AppIconTone }) {
+  const fill = () => APP_ICON_FILL[props.tone];
+  const glyph = (): IconTone => (props.tone === "terminal" ? "icon-terminal-glyph" : props.tone === "shortcuts" ? "icon-shortcuts-glyph" : "icon-glyph");
+  return (
+    <View
+      class={`w-5 h-5 rounded-[5px] items-center justify-center overflow-hidden ${fill() ? "" : APP_ICON_FLAT[props.tone]}`}
+      style={fill() ? { backgroundImage: fill()!() } : colorTransition()}
+    >
+      {props.tone === "interface" ? <WindowGlyph /> : <Icon name={props.icon} size={12} tone={glyph()} />}
+    </View>
+  );
+}
+
+/** A muted caption over a group of controls in a card ("Color scheme",
+ * "Font size"). */
+export function Caption(props: { text: string }) {
+  return <Text class="text-[12px] text-fg-muted">{props.text}</Text>;
+}
+
+/** Rex's strip of captioned controls in one card row (Terminal ▸
+ * Typography: Font size, Line height), split by 1 pt rules. */
+export function ControlStrip(props: { children?: JSX.Element }) {
+  return (
+    <View>
+      <View class="h-px bg-separator" />
+      <View class="flex-row items-stretch py-2.5">{props.children}</View>
+    </View>
+  );
+}
+
+/** One cell of a `ControlStrip`: its caption over its control. */
+export function StripCell(props: { caption: string; first?: boolean; width?: number; children?: JSX.Element }) {
+  return (
+    <>
+      {props.first ? null : <View class="w-px bg-separator mx-3" />}
+      <View class="gap-1.5 justify-between" style={{ width: props.width }}>
+        <Caption text={props.caption} />
+        {props.children}
+      </View>
+    </>
   );
 }
