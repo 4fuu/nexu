@@ -53,8 +53,8 @@ export function InterfacePage() {
                 label="Pane style"
                 value={s().paneStyle}
                 options={[
-                  { value: "comfortable" as PaneStyle, label: "Comfortable", icon: "layers" },
-                  { value: "compact" as PaneStyle, label: "Compact", icon: "splitRight" },
+                  { value: "comfortable" as PaneStyle, label: "Comfortable", icon: "comfortable" },
+                  { value: "compact" as PaneStyle, label: "Compact", icon: "compact" },
                 ]}
                 onChange={(v) => setSetting("paneStyle", v)}
               />
@@ -84,7 +84,7 @@ export function InterfacePage() {
           />
         </Card>
       </Section>
-      <Section title="Closing" footnote="Programs keep running on the server when a window closes; closing a pane, tab or session ends its programs.">
+      <Section title="Closing" footnote="Programs keep running when the window closes; closing a pane, tab or session ends its programs.">
         <Card>
           <Row
             first

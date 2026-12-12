@@ -8,6 +8,7 @@ import { platform, Text, View } from "nsh";
 import { terminalTheme } from "../state/appearance";
 import { setSetting, settings, type CursorBlink, type CursorStyle, type LinkHandling } from "../state/settings";
 import { Card, ControlStrip, DisclosureRow, FontPicker, IconButton, PopupSelect, Row, Section, Stepper, StripCell, Switch } from "../ui";
+import { shellChoices } from "../state/shell";
 import { goTo } from "./SettingsWindow";
 
 /** The family the terminal falls back to when none is set (theme.json's
@@ -109,6 +110,23 @@ export function TerminalPage() {
   const s = settings;
   return (
     <View testID="page-terminal">
+      <Section footnote="New panes start this shell.">
+        <Card>
+          <Row
+            first
+            label="Shell"
+            control={
+              <PopupSelect
+                label="Shell"
+                testID="terminal-shell"
+                value={s().shell}
+                options={[{ value: "auto", label: "Automatic" }, ...shellChoices().map((c) => ({ value: c.id, label: c.name }))]}
+                onChange={(v) => setSetting("shell", v)}
+              />
+            }
+          />
+        </Card>
+      </Section>
       <Section title="Typography">
         <Card class="pb-1">
           <Row
@@ -135,7 +153,7 @@ export function TerminalPage() {
               <Stepper label="Font size" unit="pt" min={6} max={48} width={64} value={s().fontSize} onChange={(v) => setSetting("fontSize", v)} />
             </StripCell>
             <StripCell caption="Line height" width={118}>
-              <Stepper label="Line height" unit="%" min={-20} max={100} width={64} value={s().lineHeight} onChange={(v) => setSetting("lineHeight", v)} />
+              <Stepper label="Line height" unit="%" min={80} max={200} width={64} value={100 + s().lineHeight} onChange={(v) => setSetting("lineHeight", v - 100)} />
             </StripCell>
           </ControlStrip>
           <FontPreview />
@@ -218,14 +236,6 @@ export function TerminalPage() {
               />
             }
           />
-        </Card>
-      </Section>
-      <Section
-        title="Shell"
-        footnote={`The server starts NEX_SHELL, else ${platform.os === "windows" ? "PowerShell" : "your login shell ($SHELL)"}. New tabs and splits use the source terminal's working directory when the shell reports it (OSC 7).`}
-      >
-        <Card>
-          <Row first label="Startup shell" control={<Text class="text-[13px] text-fg-muted">Server default</Text>} />
         </Card>
       </Section>
     </View>

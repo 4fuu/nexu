@@ -95,7 +95,7 @@ test("settings pages", async () => {
   await app.scroll("id:settings-scroll", 450);
   await shot("05-terminal-lower");
   await app.scroll("id:settings-scroll", -450);
-  await app.press("id:advanced-font");
+  await app.press("text:Advanced font settings");
   await shot("06-advanced-font");
   await app.press("id:settings-back");
   await shot("07-terminal-back");
@@ -106,10 +106,10 @@ test("settings pages", async () => {
   await app.scroll("id:settings-scroll", 20000);
   await shot("10-shortcuts-end");
   await app.press("id:settings-nav-interface");
-  await app.press("id:customize-tabs");
+  await app.press("text:Customize tabs");
   await shot("11-tabs");
   await app.press("id:settings-nav-interface");
-  await app.press("id:customize-panes");
+  await app.press("text:Customize panes");
   await shot("12-panes");
   await app.press("id:settings-nav-notifications");
   await shot("13-notifications");

@@ -21,6 +21,7 @@ import {
   Circle,
   CircleCheck,
   CircleHelp,
+  CirclePlus,
   CircleX,
   Columns2,
   Command,
@@ -33,11 +34,13 @@ import {
   File,
   Folder,
   Globe,
+  Grid2x2,
   Hammer,
   Hand,
   History,
   Info,
   Keyboard,
+  LayoutGrid,
   Layers,
   Link,
   ListFilter,
@@ -139,6 +142,9 @@ export const icons = {
   dots: Ellipsis,
   clear: Eraser,
   resetKey: RotateCcw,
+  comfortable: LayoutGrid,
+  compact: Grid2x2,
+  circlePlus: CirclePlus,
 } as const;
 
 export type IconName = keyof typeof icons;

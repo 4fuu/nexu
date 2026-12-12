@@ -104,7 +104,7 @@ function NewButton(props: { mode: "light" | "dark" }) {
     <Button
       testID={`theme-new-${props.mode}`}
       variant="link"
-      icon="plus"
+      icon="circlePlus"
       label="New"
       tooltip={props.mode === "dark" ? "New Dark Theme" : "New Light Theme"}
       onPress={() => newTheme(props.mode)}

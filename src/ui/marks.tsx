@@ -37,7 +37,11 @@ export function ShortcutChip(props: { label: string | null; recording?: boolean;
           props.recording
             ? "text-[12px] text-fg-placeholder"
             : props.label
-              ? "text-[13px] font-semibold text-foreground tracking-[1px]"
+              ? props.label.includes("+")
+                ? // Spelled-out keys (Ctrl+Shift+W) read as one word.
+                  "text-[12px] font-medium text-foreground"
+                : // macOS glyphs (⇧⌘W) are spaced as Rex spaces them.
+                  "text-[13px] font-semibold text-foreground tracking-[1px]"
               : "text-[12px] text-fg-tertiary"
         }
       >

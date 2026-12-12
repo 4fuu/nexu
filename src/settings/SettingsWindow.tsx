@@ -5,7 +5,7 @@
 
 import { computed, platform, Scroll, signal, Text, View } from "nsh";
 import { TitleBar } from "nsh/base";
-import { titleBar, Window } from "nsh/desktop";
+import { Window } from "nsh/desktop";
 import { settingsOpen, settingsPage } from "../state/ui";
 import { AppIcon, IconButton, NavPill, SearchField, type IconName } from "../ui";
 import { InterfacePage, PanesPage, TabsPage } from "./InterfacePages";
@@ -147,6 +147,25 @@ function Page() {
   );
 }
 
+/** The detail's title bar: back/forward, the page title and, on
+ * Shortcuts, the Configuration menu (TitleBar keeps clear of the
+ * window controls itself). */
+function DetailTitleBar(props: { title: string }) {
+  return (
+    <TitleBar class="h-[52px]">
+      <View class="flex-1 h-full flex-row items-center gap-3 pl-2.5 pr-2">
+        <NavPill canBack={history().length > 0} canForward={forward().length > 0} onBack={back} onForward={fwd} />
+        <Text role="header" class="flex-1 text-[15px] font-bold text-foreground">
+          {props.title}
+        </Text>
+        {settingsPage() === "shortcuts" ? (
+          <IconButton variant="toolbar" icon="dots" label="Configuration" testID="shortcuts-menu" onPress={() => void shortcutsMenu()} />
+        ) : null}
+      </View>
+    </TitleBar>
+  );
+}
+
 export function SettingsWindow() {
   const title = () => PAGES.find((p) => p.id === settingsPage())?.title ?? "Settings";
   return (
@@ -163,17 +182,7 @@ export function SettingsWindow() {
       <View class="flex-1 flex-row bg-settings-detail" testID="settings-window">
         <Sidebar />
         <View class="flex-1">
-          <TitleBar class="h-[52px]">
-            <View class="flex-1 h-full flex-row items-center gap-3 pl-2.5" style={{ paddingRight: titleBar().right + 8 }}>
-              <NavPill canBack={history().length > 0} canForward={forward().length > 0} onBack={back} onForward={fwd} />
-              <Text role="header" class="flex-1 text-[15px] font-bold text-foreground">
-                {title()}
-              </Text>
-              {settingsPage() === "shortcuts" ? (
-                <IconButton variant="toolbar" icon="dots" label="Configuration" testID="shortcuts-menu" onPress={() => void shortcutsMenu()} />
-              ) : null}
-            </View>
-          </TitleBar>
+          <DetailTitleBar title={title()} />
           <Scroll class="flex-1" testID="settings-scroll">
             <View class="self-center w-full max-w-[600px] px-5 pt-3 pb-8">
               <Page />
