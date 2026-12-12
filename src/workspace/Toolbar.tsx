@@ -8,10 +8,10 @@
 import { computed, platform, signal, Text, View } from "nsh";
 import { TitleBar } from "nsh/base";
 import { Menu } from "nsh/desktop";
-import * as A from "../rex/actions";
-import { currentSession, currentTab, paneInfo } from "../rex/client";
-import type { TabInfo } from "../rex/types";
-import { layoutPanes } from "../rex/types";
+import * as A from "../nex/actions";
+import { currentSession, currentTab, paneInfo } from "../nex/client";
+import type { TabInfo } from "../nex/types";
+import { layoutPanes } from "../nex/types";
 import { bindingsOf, commandsById } from "../state/commands";
 import { requestCloseTab } from "../state/closing";
 import { settings } from "../state/settings";
@@ -40,7 +40,7 @@ function SessionPill() {
     >
       <Icon name="stack" size={15} tone={open() ? "foreground" : "toolbar-icon"} />
       <Text class={`line-clamp-1 text-[13px] font-semibold max-w-[180px] ${open() ? "text-foreground" : "text-fg-secondary"}`}>
-        {currentSession()?.name ?? "Rex"}
+        {currentSession()?.name ?? "Nex"}
       </Text>
     </View>
   );

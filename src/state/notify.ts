@@ -4,8 +4,8 @@
 // stays quiet; a pane in view gets no system notification.
 
 import { Clipboard, Notifications } from "nsh";
-import { currentSessionId, focusedPaneId, onPaneEvent, paneInfo, tabOfPane } from "../rex/client";
-import type { PaneEvent } from "../rex/types";
+import { currentSessionId, focusedPaneId, onPaneEvent, paneInfo, tabOfPane } from "../nex/client";
+import type { PaneEvent } from "../nex/types";
 import { settings, type StatusKind } from "./settings";
 import { showToast } from "./toasts";
 import { windowFocused } from "./ui";

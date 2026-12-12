@@ -1,0 +1,262 @@
+//! Keys and the mouse, encoded for programs by libghostty: legacy xterm
+//! sequences or the Kitty keyboard protocol, whichever the program asked
+//! for, and every mouse report format.
+//!
+//! Text (letters, digits, punctuation, what an input method commits) comes
+//! through the terminal's hidden input; the keys here are bound while the
+//! terminal has the keyboard. Off Apple platforms Ctrl+Shift belongs to the
+//! app (its shortcuts are Ctrl+Shift+…, as other terminals' are), so a
+//! program never sees those.
+
+use nex_core::emu::ghostty_vt::Terminal;
+use nex_core::emu::ghostty_vt::key::{self, Action, Key, Mods};
+use nex_core::emu::ghostty_vt::mouse;
+
+/// A bound keystroke and the key it is.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Binding {
+    pub key: Key,
+    pub mods: Mods,
+    /// The character the key types without modifiers (for Ctrl/Alt
+    /// combinations of printable keys).
+    pub codepoint: Option<char>,
+}
+
+fn mods_of(prefix: &str) -> Mods {
+    let mut m = Mods::empty();
+    for part in prefix.split('+') {
+        match part {
+            "ctrl" => m |= Mods::CTRL,
+            "shift" => m |= Mods::SHIFT,
+            "alt" => m |= Mods::ALT,
+            "cmd" => m |= Mods::SUPER,
+            _ => {}
+        }
+    }
+    m
+}
+
+fn letter_key(c: char) -> Key {
+    use Key::*;
+    const LETTERS: [Key; 26] = [A, B, C, D, E, F, G, H, I, J, K, L, M, N, O, P, Q, R, S, T, U, V, W, X, Y, Z];
+    LETTERS[(c as u8 - b'a') as usize]
+}
+
+fn digit_key(c: char) -> Key {
+    use Key::*;
+    const DIGITS: [Key; 10] = [Digit0, Digit1, Digit2, Digit3, Digit4, Digit5, Digit6, Digit7, Digit8, Digit9];
+    DIGITS[(c as u8 - b'0') as usize]
+}
+
+/// Every bound keystroke (in `nsh/keymap`'s spelling) and its key.
+pub fn bindings(apple: bool) -> Vec<(String, Binding)> {
+    let mut out: Vec<(String, Binding)> = Vec::new();
+    let mut add = |stroke: String, key: Key, codepoint: Option<char>| {
+        let (prefix, _) = stroke.rsplit_once('+').unwrap_or(("", &stroke));
+        let mods = mods_of(prefix);
+        out.push((stroke, Binding { key, mods, codepoint }));
+    };
+    let named: [(&str, Key); 14] = [
+        ("enter", Key::Enter),
+        ("backspace", Key::Backspace),
+        ("tab", Key::Tab),
+        ("escape", Key::Escape),
+        ("up", Key::ArrowUp),
+        ("down", Key::ArrowDown),
+        ("left", Key::ArrowLeft),
+        ("right", Key::ArrowRight),
+        ("home", Key::Home),
+        ("end", Key::End),
+        ("insert", Key::Insert),
+        ("delete", Key::Delete),
+        ("pageup", Key::PageUp),
+        ("pagedown", Key::PageDown),
+    ];
+    let function: [Key; 12] = [Key::F1, Key::F2, Key::F3, Key::F4, Key::F5, Key::F6, Key::F7, Key::F8, Key::F9, Key::F10, Key::F11, Key::F12];
+    let prefixes = ["", "shift+", "alt+", "shift+alt+", "ctrl+", "ctrl+shift+", "ctrl+alt+", "ctrl+shift+alt+"];
+    for prefix in prefixes {
+        // Ctrl+Shift belongs to the app off Apple platforms.
+        if !apple && prefix.starts_with("ctrl+shift+") {
+            continue;
+        }
+        for (name, key) in named {
+            // Shift+PageUp/Down scroll the scrollback; Alt+Arrows move
+            // between panes' words in readline (sent as the encoder does).
+            if prefix == "shift+" && (name == "pageup" || name == "pagedown") {
+                continue;
+            }
+            add(format!("{prefix}{name}"), key, None);
+        }
+        for (i, key) in function.iter().enumerate() {
+            let n = i + 1;
+            // F11 is full screen and F10 the menu bar off Apple platforms.
+            if !apple && prefix.is_empty() && (n == 10 || n == 11) {
+                continue;
+            }
+            add(format!("{prefix}f{n}"), *key, None);
+        }
+    }
+    for c in 'a'..='z' {
+        add(format!("ctrl+{c}"), letter_key(c), Some(c));
+        add(format!("ctrl+alt+{c}"), letter_key(c), Some(c));
+        if !apple {
+            add(format!("alt+{c}"), letter_key(c), Some(c));
+        }
+    }
+    for c in '0'..='9' {
+        if !apple {
+            add(format!("alt+{c}"), digit_key(c), Some(c));
+        }
+    }
+    let punct: [(&str, Key, char); 8] = [
+        ("[", Key::BracketLeft, '['),
+        ("]", Key::BracketRight, ']'),
+        ("\\", Key::Backslash, '\\'),
+        ("/", Key::Slash, '/'),
+        (".", Key::Period, '.'),
+        (",", Key::Comma, ','),
+        ("-", Key::Minus, '-'),
+        ("=", Key::Equal, '='),
+    ];
+    for (name, key, c) in punct {
+        add(format!("ctrl+{name}"), key, Some(c));
+        if !apple {
+            add(format!("alt+{name}"), key, Some(c));
+        }
+    }
+    add("ctrl+space".into(), Key::Space, Some(' '));
+    if apple {
+        // Command's line editing, as macOS terminals send it.
+        add("cmd+backspace".into(), Key::Backspace, None);
+        add("cmd+left".into(), Key::ArrowLeft, None);
+        add("cmd+right".into(), Key::ArrowRight, None);
+    }
+    out
+}
+
+/// The bytes `b` sends to the program in `term`'s current modes.
+pub fn encode(encoder: &mut key::Encoder, term: &Terminal, b: &Binding) -> Vec<u8> {
+    // Command's line editing keys send what Ghostty sends on macOS.
+    if b.mods.contains(Mods::SUPER) {
+        return match b.key {
+            Key::Backspace => b"\x15".to_vec(),
+            Key::ArrowLeft => b"\x01".to_vec(),
+            Key::ArrowRight => b"\x05".to_vec(),
+            _ => Vec::new(),
+        };
+    }
+    encoder.set_options_from_terminal(term);
+    let Ok(mut ev) = key::Event::new() else { return Vec::new() };
+    ev.set_action(Action::Press).set_key(b.key).set_mods(b.mods);
+    if let Some(c) = b.codepoint {
+        ev.set_unshifted_codepoint(c);
+        if !b.mods.intersects(Mods::CTRL | Mods::ALT) {
+            ev.set_utf8(Some(c.to_string()));
+        }
+    }
+    let mut out = Vec::new();
+    let _ = encoder.encode_to_vec(&ev, &mut out);
+    out
+}
+
+/// Geometry the mouse encoder turns pointer points into cells with.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MouseGeometry {
+    pub width: f32,
+    pub height: f32,
+    pub cell_w: f32,
+    pub cell_h: f32,
+    pub pad_x: f32,
+    pub pad_y: f32,
+}
+
+/// A mouse report for a program that tracks the mouse, `None` when it does
+/// not want this one.
+pub fn mouse_report(
+    encoder: &mut mouse::Encoder,
+    term: &Terminal,
+    geom: MouseGeometry,
+    action: mouse::Action,
+    button: Option<mouse::Button>,
+    mods: Mods,
+    x: f32,
+    y: f32,
+) -> Option<Vec<u8>> {
+    if !term.is_mouse_tracking().unwrap_or(false) {
+        return None;
+    }
+    encoder.set_options_from_terminal(term);
+    encoder.set_size(mouse::EncoderSize {
+        screen_width: geom.width.max(1.0) as u32,
+        screen_height: geom.height.max(1.0) as u32,
+        cell_width: geom.cell_w.max(1.0).round() as u32,
+        cell_height: geom.cell_h.max(1.0).round() as u32,
+        padding_top: geom.pad_y as u32,
+        padding_bottom: geom.pad_y as u32,
+        padding_left: geom.pad_x as u32,
+        padding_right: geom.pad_x as u32,
+    });
+    let mut ev = mouse::Event::new().ok()?;
+    ev.set_action(action).set_button(button).set_mods(mods).set_position(mouse::Position { x, y });
+    let mut out = Vec::new();
+    encoder.encode_to_vec(&ev, &mut out).ok()?;
+    (!out.is_empty()).then_some(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nex_core::emu::Emulator;
+    use nex_core::emu::ghostty_vt::terminal::Mode;
+
+    fn sends(apple: bool, stroke: &str, e: &Emulator) -> Option<Vec<u8>> {
+        let mut enc = key::Encoder::new().unwrap();
+        bindings(apple).into_iter().find(|(k, _)| k == stroke).map(|(_, b)| encode(&mut enc, e.terminal(), &b))
+    }
+
+    #[test]
+    fn keys_send_what_xterm_sends() {
+        let mut e = Emulator::new(80, 24, 10);
+        assert_eq!(sends(false, "up", &e).unwrap(), b"\x1b[A");
+        assert_eq!(sends(false, "ctrl+left", &e).unwrap(), b"\x1b[1;5D");
+        assert_eq!(sends(false, "ctrl+c", &e).unwrap(), b"\x03");
+        assert_eq!(sends(false, "alt+b", &e).unwrap(), b"\x1bb");
+        assert_eq!(sends(false, "enter", &e).unwrap(), b"\r");
+        assert_eq!(sends(false, "backspace", &e).unwrap(), b"\x7f");
+        assert_eq!(sends(false, "ctrl+shift+left", &e), None, "the app's");
+        assert_eq!(sends(true, "cmd+left", &e).unwrap(), b"\x01");
+        // Application cursor mode.
+        e.feed(b"\x1b[?1h");
+        assert!(e.mode(Mode::DECCKM));
+        assert_eq!(sends(false, "up", &e).unwrap(), b"\x1bOA");
+    }
+
+    #[test]
+    fn kitty_keyboard_protocol_when_asked() {
+        let mut e = Emulator::new(80, 24, 10);
+        // Disambiguate escape codes.
+        e.feed(b"\x1b[>1u");
+        assert_eq!(sends(false, "escape", &e).unwrap(), b"\x1b[27u");
+    }
+
+    #[test]
+    fn no_key_is_bound_twice() {
+        for apple in [true, false] {
+            let mut seen = std::collections::HashSet::new();
+            for (k, _) in bindings(apple) {
+                assert!(seen.insert(k.clone()), "{k} twice");
+            }
+        }
+    }
+
+    #[test]
+    fn mouse_reports_follow_the_program() {
+        let mut e = Emulator::new(80, 24, 10);
+        let mut enc = mouse::Encoder::new().unwrap();
+        let g = MouseGeometry { width: 800.0, height: 480.0, cell_w: 10.0, cell_h: 20.0, pad_x: 0.0, pad_y: 0.0 };
+        assert!(mouse_report(&mut enc, e.terminal(), g, mouse::Action::Press, Some(mouse::Button::Left), Mods::empty(), 45.0, 25.0).is_none());
+        e.feed(b"\x1b[?1000h\x1b[?1006h");
+        let r = mouse_report(&mut enc, e.terminal(), g, mouse::Action::Press, Some(mouse::Button::Left), Mods::empty(), 45.0, 25.0).unwrap();
+        assert_eq!(r, b"\x1b[<0;5;2M");
+    }
+}

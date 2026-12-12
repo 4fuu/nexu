@@ -4,11 +4,11 @@
 // one; the current session carries a check.
 
 import { cleanup, computed, keymap, platform, signal, View } from "nsh";
-import * as A from "../rex/actions";
-import { currentSessionId, sessions } from "../rex/client";
+import * as A from "../nex/actions";
+import { currentSessionId, sessions } from "../nex/client";
 import { bindingsOf, commandsById } from "../state/commands";
 import { fuzzyFilter } from "../state/fuzzy";
-import { closeOverlay, openPalette } from "../state/ui";
+import { closeOverlay } from "../state/ui";
 import { PanelFrame, PanelRow, PanelSearch, PanelSeparator, shortcutLabel } from "../ui";
 
 export function SessionSwitcher() {
@@ -16,7 +16,7 @@ export function SessionSwitcher() {
   const selected = signal(0);
   const mac = platform.os === "macos";
 
-  type Item = { key: string; label: string; matches?: number[]; check?: boolean; shortcut?: string | null; icon?: "stackPlus" | "globePlus"; run: () => void; sep?: "before" | "inset" };
+  type Item = { key: string; label: string; matches?: number[]; check?: boolean; shortcut?: string | null; icon?: "stackPlus"; run: () => void; sep?: "before" | "inset" };
 
   const items = computed<Item[]>(() => {
     const q = query().trim();
@@ -43,13 +43,6 @@ export function SessionSwitcher() {
         closeOverlay();
         A.newSession(q && !exact ? q : undefined);
       },
-    });
-    out.push({
-      key: "remote",
-      label: "Add Remote Host…",
-      icon: "globePlus",
-      sep: "inset",
-      run: () => openPalette({ kind: "addRemoteHost" }),
     });
     return out;
   });

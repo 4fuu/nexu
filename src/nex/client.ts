@@ -1,0 +1,99 @@
+// The app's view of the Rex server: the model and connection status (both
+// owned by Rust and mirrored here as accessors), the session this window
+// shows, and the terminal events.
+
+import { computed, signal } from "nsh";
+import { Nex } from "nex-native";
+import { emptyModel, layoutPanes, type Model, type PaneEvent, type PaneInfo, type SessionInfo, type Status, type TabInfo } from "./types";
+
+const modelSource = signal<(() => unknown) | null>(null);
+const statusSource = signal<(() => unknown) | null>(null);
+
+/** The server's model (empty until connected). */
+export const model = computed<Model>(() => (modelSource()?.() as Model | null) ?? emptyModel);
+
+const idleStatus: Status = {
+  state: "idle",
+  message: null,
+  origin: null,
+  address: null,
+  clientId: null,
+  server: null,
+  generation: 0,
+};
+
+/** The connection's state. */
+export const status = computed<Status>(() => (statusSource()?.() as Status | null) ?? idleStatus);
+
+/** The session this window shows (client-side: other clients show their own). */
+export const currentSessionId = signal<number | null>(null);
+
+/** Sessions in server order. */
+export const sessions = computed(() => model().sessions);
+
+export const currentSession = computed<SessionInfo | null>(() => {
+  const id = currentSessionId();
+  const all = sessions();
+  return all.find((s) => s.id === id) ?? null;
+});
+
+export const currentTab = computed<TabInfo | null>(() => {
+  const s = currentSession();
+  if (!s) return null;
+  return s.tabs.find((t) => t.id === s.active_tab) ?? s.tabs[0] ?? null;
+});
+
+export const focusedPaneId = computed<number | null>(() => currentTab()?.focused ?? null);
+
+export function paneInfo(id: number | null | undefined): PaneInfo | undefined {
+  if (id == null) return undefined;
+  return model().panes.find((p) => p.id === id);
+}
+
+export function sessionOfTab(tabId: number): SessionInfo | undefined {
+  return model().sessions.find((s) => s.tabs.some((t) => t.id === tabId));
+}
+
+export function tabOfPane(paneId: number): { session: SessionInfo; tab: TabInfo } | undefined {
+  for (const s of model().sessions) {
+    for (const t of s.tabs) {
+      if (layoutPanes(t.layout).includes(paneId)) return { session: s, tab: t };
+    }
+  }
+  return undefined;
+}
+
+type Listener = (e: PaneEvent) => void;
+const listeners = new Set<Listener>();
+
+/** Hears every terminal event (bell, notification, activity, clipboard, exit). */
+export function onPaneEvent(l: Listener): () => void {
+  listeners.add(l);
+  return () => listeners.delete(l);
+}
+
+let started = false;
+
+/** Connects to the Rex server (starting one when none runs). */
+export async function startRex(): Promise<void> {
+  if (started) return;
+  started = true;
+  modelSource.set(await Nex.model());
+  statusSource.set(await Nex.status());
+  await Nex.onEvent((e) => {
+    for (const l of listeners) l(e as PaneEvent);
+  });
+  await Nex.connect();
+}
+
+/** Keeps the current session valid: the most recently active one when
+ * none is chosen or the chosen one ended. Returns the session shown. */
+export function reconcileSession(): number | null {
+  const all = sessions();
+  const id = currentSessionId();
+  if (id != null && all.some((s) => s.id === id)) return id;
+  if (all.length === 0) return null;
+  const next = [...all].sort((a, b) => b.last_active_at - a.last_active_at)[0];
+  currentSessionId.set(next.id);
+  return next.id;
+}

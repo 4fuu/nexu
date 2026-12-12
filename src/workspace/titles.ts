@@ -2,9 +2,9 @@
 // program set, else its directory, as Rex generates titles.
 
 import { homedir } from "os";
-import { paneInfo } from "../rex/client";
-import type { Activity, PaneInfo, TabInfo } from "../rex/types";
-import { layoutPanes } from "../rex/types";
+import { paneInfo } from "../nex/client";
+import type { Activity, PaneInfo, TabInfo } from "../nex/types";
+import { layoutPanes } from "../nex/types";
 
 let home: string | null = null;
 function homeDir(): string {

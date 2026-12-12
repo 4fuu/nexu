@@ -2,7 +2,7 @@
 // open, find state, the terminal refs by pane, and focus bookkeeping.
 
 import { signal } from "nsh";
-import type { RexTerminalRef } from "rex-nsh-native";
+import type { NexTerminalRef } from "nex-native";
 
 export type Overlay =
   | { kind: "palette"; page?: PalettePage }
@@ -17,8 +17,7 @@ export type PalettePage =
   | { kind: "renamePane"; pane: number }
   | { kind: "goToDirectory"; pane: number; insert: boolean }
   | { kind: "theme" }
-  | { kind: "moveToTab"; pane: number }
-  | { kind: "addRemoteHost" };
+  | { kind: "moveToTab"; pane: number };
 
 export const overlay = signal<Overlay>(null);
 
@@ -52,17 +51,17 @@ export const diagnosticsOpen = signal(false);
 export const confirmClose = signal<{ title: string; body: string; confirm: string; run: () => void } | null>(null);
 
 /** Terminal refs by pane id, so commands reach the focused terminal. */
-const terminals = new Map<number, RexTerminalRef>();
+const terminals = new Map<number, NexTerminalRef>();
 
-export function registerTerminal(pane: number, ref: RexTerminalRef) {
+export function registerTerminal(pane: number, ref: NexTerminalRef) {
   terminals.set(pane, ref);
 }
 
-export function unregisterTerminal(pane: number, ref: RexTerminalRef) {
+export function unregisterTerminal(pane: number, ref: NexTerminalRef) {
   if (terminals.get(pane) === ref) terminals.delete(pane);
 }
 
-export function terminalRef(pane: number | null | undefined): RexTerminalRef | undefined {
+export function terminalRef(pane: number | null | undefined): NexTerminalRef | undefined {
   return pane == null ? undefined : terminals.get(pane);
 }
 

@@ -5,9 +5,9 @@
 // A filter narrows the list.
 
 import { cleanup, computed, keymap, signal, Text, View } from "nsh";
-import * as A from "../rex/actions";
-import { currentSessionId, model, tabOfPane } from "../rex/client";
-import type { Activity, PaneInfo } from "../rex/types";
+import * as A from "../nex/actions";
+import { currentSessionId, model, tabOfPane } from "../nex/client";
+import type { Activity, PaneInfo } from "../nex/types";
 import { fuzzyFilter } from "../state/fuzzy";
 import { settings } from "../state/settings";
 import { closeOverlay } from "../state/ui";

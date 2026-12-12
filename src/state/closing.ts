@@ -3,9 +3,9 @@
 // closes at once, "If a program is running" asks only when a pane that
 // would close is not an idle shell at its prompt.
 
-import * as A from "../rex/actions";
-import { model, paneInfo, sessions } from "../rex/client";
-import { layoutPanes } from "../rex/types";
+import * as A from "../nex/actions";
+import { model, paneInfo, sessions } from "../nex/client";
+import { layoutPanes } from "../nex/types";
 import { settings } from "./settings";
 import { confirmClose } from "./ui";
 

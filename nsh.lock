@@ -2,10 +2,10 @@
   "version": 2,
   "packages": [
     {
-      "name": "rex-nsh-native",
+      "name": "nex-native",
       "version": "0.1.0",
-      "path": "ext/rex-nsh-native",
-      "module": "rex-nsh-native"
+      "path": "ext/nex-native",
+      "module": "nex-native"
     }
   ]
 }

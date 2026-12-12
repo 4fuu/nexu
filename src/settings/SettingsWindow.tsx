@@ -1,12 +1,11 @@
 // Settings (⌘,): a window of its own, 816 × 850, Rex's layout: a 214 pt
-// sidebar (search, the server's status row, then the categories) and the
+// sidebar (search, then the categories) and the
 // detail area (back/forward, the page title, 560 pt of grouped cards).
 // Only settings this app honors are shown.
 
 import { computed, platform, Scroll, signal, Text, View } from "nsh";
 import { TitleBar } from "nsh/base";
 import { Window } from "nsh/desktop";
-import { status } from "../rex/client";
 import { settingsOpen, settingsPage } from "../state/ui";
 import { AppIcon, Icon, IconButton, PanelSearch, type IconName } from "../ui";
 import { InterfacePage, PanesPage, TabsPage } from "./InterfacePages";
@@ -14,7 +13,7 @@ import { ThemesPage } from "./ThemesPage";
 import { TerminalPage } from "./TerminalPage";
 import { ShortcutsPage } from "./ShortcutsPage";
 import { NotificationsPage, StatusPage } from "./NotificationsPages";
-import { DeveloperPage, ServerPage } from "./ServerPages";
+import { DeveloperPage } from "./DeveloperPage";
 
 type Tone = Parameters<typeof AppIcon>[0]["tone"];
 
@@ -29,7 +28,6 @@ interface PageDef {
 }
 
 export const PAGES: PageDef[] = [
-  { id: "server", title: "Server", icon: "server", tone: "server", keywords: "rexd stop address clients" },
   { id: "interface", title: "Interface", icon: "window", tone: "interface", keywords: "appearance color scheme toolbar panes animation" },
   { id: "tabs", title: "Tabs", icon: "window", tone: "interface", parent: "interface", keywords: "tab icons fill numbers" },
   { id: "panes", title: "Panes", icon: "window", tone: "interface", parent: "interface", keywords: "padding fade focus follows mouse closing" },
@@ -100,7 +98,6 @@ function Sidebar() {
     if (!q) return null;
     return PAGES.filter((p) => `${p.title} ${p.keywords ?? ""}`.toLowerCase().includes(q));
   });
-  const st = status;
   return (
     <View class="w-[214px] bg-sidebar px-2 gap-3.5" style={{ paddingTop: platform.os === "macos" ? 52 : 14 }}>
       <PanelSearch placeholder="Search Settings" value={query()} onChange={(v) => query.set(v)} alt testID="settings-search" />
@@ -108,22 +105,6 @@ function Sidebar() {
         when={matches()}
         else={
           <View class="gap-3">
-            <View
-              class={`h-10 flex-row items-center gap-2 px-1.5 rounded-[8px] ${settingsPage() === "server" ? "bg-sidebar-primary" : "bg-muted"}`}
-              onPress={() => goTo("server")}
-              role="tab"
-              accessibilityLabel="Server"
-            >
-              <View class="w-7 h-7 rounded-full bg-chart-2 items-center justify-center">
-                <Icon name="server" size={14} tone="selection-row-foreground" />
-              </View>
-              <View>
-                <Text class="text-[13px] font-semibold text-foreground">Server</Text>
-                <Text class="text-[11px] text-fg-muted">
-                  {st().state === "connected" ? "Running" : st().state === "connecting" ? "Connecting…" : "Not connected"}
-                </Text>
-              </View>
-            </View>
             {GROUPS.map((g) => (
               <View class="gap-0">
                 {g.map((id) => (
@@ -151,7 +132,6 @@ function Page() {
   const id = () => settingsPage();
   return (
     <>
-      {id() === "server" ? <ServerPage /> : null}
       {id() === "interface" ? <InterfacePage /> : null}
       {id() === "tabs" ? <TabsPage /> : null}
       {id() === "panes" ? <PanesPage /> : null}

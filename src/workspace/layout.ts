@@ -3,7 +3,7 @@
 // panes are placed by these, never nested, so a change of layout moves
 // terminals without making them again.
 
-import type { Axis, Layout } from "../rex/types";
+import type { Axis, Layout } from "../nex/types";
 
 export interface PaneRect {
   id: number;

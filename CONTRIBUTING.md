@@ -1,0 +1,61 @@
+# Contributing to Nex
+
+Nex is a TSX app on [NSH](https://nsh.dev) with Rust of its own: a session server and a libghostty terminal view.
+
+## Layout
+
+```text
+App.tsx                 the app root: windows, shortcuts, overlays
+src/ui/                 the design system: tokens, icons, buttons, controls, forms, popover chrome, marks, dialogs
+src/nex/                the session server's model and typed requests (TSX side)
+src/state/              settings, themes, commands (every action and its shortcut), closing rules, notices
+src/workspace/          toolbar (session pill, tabs), panes placed from the layout, titles
+src/overlays/           command palette and its pages, session switcher, activity, find bar, notices
+src/settings/           the Settings window and its pages, the theme editor
+src/onboarding/         first-run onboarding
+src/diagnostics/        the Diagnostics window (Developer mode): the terminal traffic trace
+ext/nex-native/         the app's Rust (nshm): the connection, NexTerminal (the libghostty terminal view), stats
+crates/nex-core/        protocol, libghostty emulator wrapper, split layouts, the session server, the client
+crates/nexd/            the session server as its own process
+docs/design/            Rex's design, measured from its screenshots
+docs/DESIGN.md          the design system and motion inventory
+docs/performance.md     benchmarks and how to rerun them
+```
+
+## How it works
+
+- **Session server** (`nex-core::server`). It runs inside the app, or as `nexd` when installed, so programs outlive
+  the window. Each pane is a program in a pseudo-terminal (ConPTY on Windows) with an emulator thread owning its
+  libghostty terminal: it answers the program's queries, records title, directory (OSC 7), prompts (OSC 133),
+  notifications (OSC 9/777), progress (OSC 9;4) and activity (OSC 7501), and streams output to the app. Attaching
+  sends a libghostty snapshot ordered before the live stream, so every byte arrives once.
+- **Terminal view** (`ext/nex-native`). Output feeds a libghostty terminal on the engine thread; at most once per
+  display frame its render state says which rows changed, and only those rows' canvases are drawn again. Text is
+  placed by cell; box drawing is drawn as shapes. Keys, mouse and paste are encoded by libghostty; selection uses
+  its gestures and search its incremental search. Terminal bytes never reach JavaScript.
+- **Interface** (TSX). Built only from `src/ui` and the theme tokens in `theme.json`; see `docs/DESIGN.md`.
+
+## Commands
+
+```sh
+nsh check                    # cargo check + TypeScript
+nsh run                      # the app (Win32 on Windows)
+NEX_HOME=$TMP/nex NEX_NO_DAEMON=1 nsh test        # headless behavior tests, isolated from your own sessions
+nsh test tests/visual.test.tsx --target windows   # screenshots of the real window
+cd crates/nex-core && cargo test                  # core: protocol, emulator, layout, server
+cd ext/nex-native && cargo test                   # terminal view: paint, keys
+cd crates/nexd && cargo build --release           # the session server; put nexd beside the app or on PATH
+```
+
+Environment: `NEX_HOME` (where the server writes its endpoint), `NEX_NO_DAEMON` (never start `nexd`),
+`NEX_SHELL` (the shell new panes start), `NEX_SERVER_BIN` (where `nexd` is).
+
+On Windows MSVC, libghostty-vt's prebuilt library links with `rust-lld` (`.cargo/config.toml`); no Zig is needed.
+
+## Rules
+
+- Build interfaces from `src/ui`; a missing look becomes a `ui` variant first. File names in `src/ui` are lowercase.
+- Colours come from theme tokens; never raw hex in presentation code (a theme's own colours are data).
+- Show only what works: no controls that do nothing.
+- Every action is a command in `src/state/commands.ts`, with a shortcut where Rex has one, and in the palette.
+- Don't copy code from other Rex clients; Rex's screenshots and the specs in `docs/design` are the reference.

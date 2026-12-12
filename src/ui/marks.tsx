@@ -2,7 +2,7 @@
 // progress bars, the shell tile and badges.
 
 import { Text, View } from "nsh";
-import type { Activity } from "../rex/types";
+import type { Activity } from "../nex/types";
 import { Icon } from "./icon";
 import { color, type ColorToken } from "./tokens";
 

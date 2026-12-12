@@ -147,7 +147,7 @@ test("parseThemeFile picks the format by content and names by file", () => {
   expect(parseThemeFile("x.json", '{"name":"J","background":"#fff","foreground":"#000"}').name).toBe("J");
 });
 
-test("the editor's seeds are Rex's", () => {
+test("the editor's seeds are Nex's", () => {
   const light = seedTheme("light", "l");
   expect(light.name).toBe("Untitled Light Theme");
   expect([light.background, light.foreground, light.cursor, light.cursorText, light.selection, light.selectionText]).toEqual([
@@ -182,8 +182,8 @@ test("New, edit a colour, Save & Apply: saved, persisted and in use", async () =
   await app.press("id:theme-save");
   await app.waitFor("id:theme-editor", { state: "gone" });
   await app.waitFor("text:Night Owl");
-  await app.waitUntil(() => (app.storage()["rex.themes.v1"] ?? "").includes("Night Owl"));
-  const saved = JSON.parse(app.storage()["rex.themes.v1"]);
+  await app.waitUntil(() => (app.storage()["nex.themes.v1"] ?? "").includes("Night Owl"));
+  const saved = JSON.parse(app.storage()["nex.themes.v1"]);
   expect(saved.themes.length).toBe(1);
   expect(saved.themes[0].background).toBe("#0d1117");
 });
@@ -196,16 +196,16 @@ test("Cancel discards a new theme", async () => {
   await app.press("id:theme-cancel");
   await app.waitFor("id:theme-editor", { state: "gone" });
   expect(app.shows("text:Untitled Light Theme")).toBe(false);
-  expect(app.storage()["rex.themes.v1"]).toBe(undefined);
+  expect(app.storage()["nex.themes.v1"]).toBe(undefined);
 });
 
 test("saved themes load at startup, and Import adds a picked file", async () => {
   const stored = { version: 1, themes: [{ id: "custom-1", ...JSON.parse(themeToJson(seedTheme("light", "custom-1", "Morning"))) }] };
-  const app = await open("./tests/ThemesHarness.tsx", { platform: "macos", width: 900, height: 900, storage: { "rex.themes.v1": JSON.stringify(stored) } });
+  const app = await open("./tests/ThemesHarness.tsx", { platform: "macos", width: 900, height: 900, storage: { "nex.themes.v1": JSON.stringify(stored) } });
   await app.waitFor("text:Morning");
   app.onPick(() => [{ name: "Tomorrow Night", data: new TextEncoder().encode(GHOSTTY) }]);
   await app.press("id:theme-import");
   await app.waitFor("text:Tomorrow Night");
-  await app.waitUntil(() => (app.storage()["rex.themes.v1"] ?? "").includes("Tomorrow Night"));
-  expect(JSON.parse(app.storage()["rex.themes.v1"]).themes.length).toBe(2);
+  await app.waitUntil(() => (app.storage()["nex.themes.v1"] ?? "").includes("Tomorrow Night"));
+  expect(JSON.parse(app.storage()["nex.themes.v1"]).themes.length).toBe(2);
 });

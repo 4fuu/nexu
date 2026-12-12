@@ -5,9 +5,9 @@
 
 import { computed, platform } from "nsh";
 import { Clipboard, keymap } from "nsh";
-import * as A from "../rex/actions";
-import { currentSession, currentSessionId, currentTab, focusedPaneId, paneInfo, sessions } from "../rex/client";
-import { layoutPanes } from "../rex/types";
+import * as A from "../nex/actions";
+import { currentSession, currentSessionId, currentTab, focusedPaneId, paneInfo, sessions } from "../nex/client";
+import { layoutPanes } from "../nex/types";
 import { closeOverlay, diagnosticsOpen, find, openPalette, overlay, settingsOpen, settingsPage, terminalRef } from "./ui";
 import { setSetting, settings } from "./settings";
 import { showToast } from "./toasts";
@@ -66,7 +66,7 @@ export const commands: Command[] = [
   // App
   { id: "app.commandPalette", title: "Command Palette...", group: "App", mac: ["cmd+shift+p"], other: ["ctrl+shift+p"], run: () => openPalette() },
   { id: "app.settings", title: "Settings...", group: "App", mac: ["cmd+,"], other: ["ctrl+,"], palette: true, run: () => openSettings("interface") },
-  { id: "app.diagnostics", title: "Rex Diagnostics", group: "App", mac: ["cmd+shift+,"], other: ["ctrl+shift+,"], palette: true, run: () => diagnosticsOpen.set(true) },
+  { id: "app.diagnostics", title: "Nex Diagnostics", group: "App", mac: ["cmd+shift+,"], other: ["ctrl+shift+,"], palette: true, enabled: () => settings().developerMode, run: () => diagnosticsOpen.set(true) },
   { id: "app.onboarding", title: "Open Onboarding Session...", group: "App", palette: true, run: () => setSetting("onboarded", false) },
   { id: "app.copyVersion", title: "Copy Version Info", group: "App", palette: true, run: () => copyVersionInfo() },
   { id: "app.copyDebug", title: "Copy Debug Info", group: "App", palette: true, run: () => copyDebugInfo() },
@@ -79,7 +79,6 @@ export const commands: Command[] = [
   { id: "session.previous", title: "Previous Session", group: "Session", other: ["ctrl+alt+pageup"], palette: true, enabled: () => sessions().length > 1, run: () => currentSessionId.set(A.adjacentSession(-1)) },
   { id: "session.rename", title: "Rename Session", group: "Session", palette: true, page: true, enabled: () => !!currentSession(), run: () => openPalette({ kind: "renameSession", session: currentSession()!.id }) },
   { id: "session.close", title: "Close Session", group: "Session", palette: true, enabled: () => !!currentSession(), run: () => requestCloseSession(currentSession()!.id) },
-  { id: "session.refresh", title: "Refresh Sessions", group: "Session", mac: ["cmd+r"], other: ["ctrl+shift+r"], palette: true, run: () => A.serverInfo() },
   // Tab
   { id: "tab.new", title: "New Tab", group: "Tab", mac: ["cmd+t"], other: ["ctrl+shift+t"], palette: true, run: () => A.newTab() },
   { id: "tab.close", title: "Close Tab", group: "Tab", mac: ["cmd+alt+w"], other: ["ctrl+alt+shift+w"], palette: true, enabled: () => !!currentTab(), run: () => requestCloseTab(currentTab()!.id) },
@@ -200,12 +199,11 @@ function dismissNotices() {
   noticeDismiss?.();
 }
 
-import { Rex } from "rex-nsh-native";
-import { status } from "../rex/client";
+import { Nex } from "nex-native";
+import { status } from "../nex/client";
 
 export function versionInfo(): string {
-  const st = status();
-  return [`Rex NSH ${Rex.version()}`, st.server ? `Rex Server ${st.server.version} (protocol ${st.server.protocol})` : "Rex Server not connected", `${platform.os}`].join("\n");
+  return [`Nex ${Nex.version()}`, "libghostty-vt 1.0.1", platform.os].join("\n");
 }
 
 async function copyVersionInfo() {
@@ -256,8 +254,7 @@ export const paletteOrder = [
   "tab.close",
   "session.previous",
   "session.next",
-  "session.refresh",
-  "session.close",
+    "session.close",
 ];
 
 export const paletteCommands = computed(() => {

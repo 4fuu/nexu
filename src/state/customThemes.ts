@@ -1,5 +1,5 @@
 // The person's own themes (made in the theme editor or imported), kept in
-// Storage under "rex.themes.v1", and the editor's draft: a theme being
+// Storage under "nex.themes.v1", and the editor's draft: a theme being
 // edited sits in `customThemes` as `draft:…` while "Preview" is on, so the
 // terminals show it live, and is never saved as it is.
 
@@ -9,7 +9,7 @@ import { setSetting, settings } from "./settings";
 import { builtInThemes, type TerminalTheme } from "./themes";
 import { appearanceFor, seedTheme, themeFromObject, uniqueName } from "./themeImport";
 
-export const THEMES_KEY = "rex.themes.v1";
+export const THEMES_KEY = "nex.themes.v1";
 const DRAFT_ID = "draft:editor";
 
 export function isDraft(id: string): boolean {

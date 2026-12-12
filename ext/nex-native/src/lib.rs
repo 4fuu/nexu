@@ -1,0 +1,105 @@
+//! Rex NSH's native side, imported from `nex-native`:
+//!
+//! - [`Rex`]: the connection to the Rex server: its model and status as
+//!   signals, requests, and the terminals' events;
+//! - [`NexTerminal`]: one pane's terminal view.
+//!
+//! The server, the protocol and the emulation are `nex-core`'s, shared
+//! with `nexd`.
+
+mod draw;
+mod keys;
+mod paint;
+mod stats;
+mod store;
+mod terminal;
+
+use nsh_core::JsonValue;
+use nsh_core::prelude::*;
+use nex_core::proto::Request;
+
+pub use terminal::{NexTerminal, NexTerminalApi, NexTerminalEvent, NexTerminalProps};
+
+/// What the nshm exports to TSX.
+#[native_module("nex-native")]
+fn native(registry: &mut Registry) {
+    registry.register::<NexTerminal>().module::<Nex>().module::<stats::Diagnostics>();
+}
+
+/// The connection to the Rex server that owns this app's sessions.
+#[module]
+pub struct Nex;
+
+#[module]
+impl Nex {
+    /// Connects to the local Rex server, starting one when none runs (a
+    /// detached `nexd` when installed, so programs outlive the app; else
+    /// one inside the app). Resolves once connected or failed; a dropped
+    /// connection reconnects by itself.
+    pub async fn connect() {
+        let s = store::store();
+        s.connect().await;
+    }
+
+    /// The server's model: sessions, their tabs and layouts, and panes
+    /// (`null` until connected). Changes whenever the server's does.
+    pub fn model(_cx: &mut ModuleCx) -> Signal<JsonValue> {
+        store::store().model
+    }
+
+    /// The connection's state: `{ state, message, origin, address,
+    /// clientId, server, generation }`.
+    pub fn status(_cx: &mut ModuleCx) -> Memo<JsonValue> {
+        let s = store::store();
+        computed(move || serde_json::to_value(s.status.get()).unwrap_or(JsonValue::Null))
+    }
+
+    /// Sends a request (the protocol's `Request`, as JSON: `{ "NewTab": {
+    /// "session": 1, "cwd": null, "after": null, "command": null } }`);
+    /// resolves with its reply (`"Ok"`, `{ "Tab": [tab, pane] }`, ...).
+    /// A request the server refuses rejects with its reason.
+    pub async fn request(request: JsonValue) -> Result<JsonValue, String> {
+        let request: Request = serde_json::from_value(request).map_err(|e| format!("not a request: {e}"))?;
+        let s = store::store();
+        match s.request(request).await {
+            nex_core::proto::Reply::Error(e) => Err(e),
+            reply => Ok(serde_json::to_value(reply).unwrap_or(JsonValue::Null)),
+        }
+    }
+
+    /// Calls `listener` with each terminal event: `{ type: "bell" |
+    /// "notify" | "activity" | "clipboard" | "exited", pane, ... }`.
+    pub fn on_event(#[args(event)] listener: Callback<JsonValue>, _cx: &mut ModuleCx) -> Stop {
+        let s = store::store();
+        let id = s.add_listener(listener);
+        Stop::new(move || store::store().remove_listener(id))
+    }
+
+    /// Sends `text` to `pane`'s program as typed (a command palette's
+    /// `cd <path>`, a script's keys).
+    pub fn send_text(pane: f64, text: String) {
+        store::store_if_ready(|s| s.input(pane as u64, text.into_bytes()));
+    }
+
+    /// This build's version.
+    pub fn version() -> String {
+        env!("CARGO_PKG_VERSION").to_owned()
+    }
+
+    /// Where `nexd` was found, or null when the app runs its own server.
+    pub fn server_binary() -> Option<String> {
+        nex_core::client::find_server_binary().map(|p| p.to_string_lossy().into_owned())
+    }
+
+    /// The machine's name.
+    pub fn host_name() -> String {
+        std::env::var("COMPUTERNAME")
+            .or_else(|_| std::env::var("HOSTNAME"))
+            .unwrap_or_else(|_| "localhost".into())
+    }
+
+    /// The user's name.
+    pub fn user_name() -> String {
+        std::env::var("USERNAME").or_else(|_| std::env::var("USER")).unwrap_or_default()
+    }
+}

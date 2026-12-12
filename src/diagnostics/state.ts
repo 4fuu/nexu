@@ -1,17 +1,10 @@
-// The Diagnostics window's state: the page shown, the inspector, the
-// network trace (Rust records it; the window polls `Diagnostics.snapshot()`
-// while open), and the Rex API page's transcript of calls and events.
+// The Diagnostics window's state: the inspector and the network trace
+// (Rust records it; the window polls `Diagnostics.snapshot()` while open).
 
 import { signal } from "nsh";
-import { Diagnostics, Rex } from "rex-nsh-native";
-import { onPaneEvent } from "../rex/client";
-import type { PaneEvent } from "../rex/types";
+import { Diagnostics } from "nex-native";
 
-export type DiagPage = "binary" | "server" | "api" | "network";
-
-export const diagPage = signal<DiagPage>("server");
 export const inspectorOpen = signal(false);
-export const sidebarOpen = signal(true);
 
 // --- Network ---------------------------------------------------------------
 
@@ -100,78 +93,6 @@ export function clearNet() {
 
 // --- Rex API ---------------------------------------------------------------
 
-export interface ApiCall {
-  n: number;
-  t: number;
-  method: string;
-  request: unknown;
-  ms: number | null;
-  reply?: unknown;
-  error?: string;
-}
-
-export interface ApiEvent {
-  n: number;
-  t: number;
-  event: PaneEvent;
-}
-
-const KEEP = 200;
-let counter = 0;
-
-export const apiCalls = signal<ApiCall[]>([]);
-export const apiEvents = signal<ApiEvent[]>([]);
-
-// Events are recorded from launch, as Rex's are, so the page shows what
-// happened before it was opened.
-onPaneEvent((event) => {
-  apiEvents.update((list) => [{ n: ++counter, t: Date.now(), event }, ...list].slice(0, KEEP));
-});
-
-export function clearApiCalls() {
-  apiCalls.set([]);
-}
-
-export function clearApiEvents() {
-  apiEvents.set([]);
-}
-
-/** Builds the protocol's `Request` from a method and an optional JSON
- * payload: blank sends the bare method (`"ServerInfo"`), anything else is
- * its fields (`{ "ClosePane": { "pane": 3 } }`). Throws on bad JSON. */
-export function buildRequest(method: string, payload: string): unknown {
-  const m = method.trim();
-  if (!m) throw new Error("Enter a method, such as ServerInfo.");
-  if (payload.trim() === "") return m;
-  return { [m]: JSON.parse(payload) };
-}
-
-/** Sends a request and records it with its reply. */
-export async function invoke(method: string, payload: string): Promise<void> {
-  const t = Date.now();
-  const n = ++counter;
-  let request: unknown;
-  try {
-    request = buildRequest(method, payload);
-  } catch (e) {
-    apiCalls.update((l) => [{ n, t, method: method.trim() || "—", request: payload, ms: null, error: String((e as Error)?.message ?? e) }, ...l].slice(0, KEEP));
-    return;
-  }
-  const record = (patch: Partial<ApiCall>) =>
-    apiCalls.update((l) => [{ n, t, method: method.trim(), request, ms: Date.now() - t, ...patch }, ...l.filter((c) => c.n !== n)].slice(0, KEEP));
-  apiCalls.update((l) => [{ n, t, method: method.trim(), request, ms: null }, ...l].slice(0, KEEP));
-  try {
-    record({ reply: await Rex.request(request) });
-  } catch (e) {
-    record({ error: String((e as Error)?.message ?? e) });
-  }
-}
-
-// --- Formatting ------------------------------------------------------------
-
-const pad = (n: number, w = 2) => String(n).padStart(w, "0");
-
-/** "12:04:52 AM". */
 export function clock(t: number): string {
   const d = new Date(t);
   const h = d.getHours();
@@ -223,4 +144,8 @@ export function duration(secs: number): string {
   if (s < 3600) return `${Math.floor(s / 60)}m ${s % 60}s`;
   if (s < 86400) return `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m`;
   return `${Math.floor(s / 86400)}d ${Math.floor((s % 86400) / 3600)}h`;
+}
+
+function pad(n: number, width = 2): string {
+  return String(n).padStart(width, "0");
 }

@@ -138,7 +138,7 @@ export function findTheme(id: string, custom: TerminalTheme[] = []): TerminalThe
   return [...custom, ...builtInThemes].find((t) => t.id === id);
 }
 
-/** What `RexTerminal`'s `theme` prop takes. */
+/** What `NexTerminal`'s `theme` prop takes. */
 export function terminalThemeJson(t: TerminalTheme, opts: { improveContrast: boolean }) {
   return {
     foreground: t.foreground,

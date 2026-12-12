@@ -1,0 +1,18 @@
+//! Rex NSH's core, shared by the server (`nexd`) and the app:
+//!
+//! - [`proto`]: the wire protocol;
+//! - [`emu`]: terminal emulation on libghostty-vt, and snapshots that
+//!   rebuild a terminal exactly in another process;
+//! - [`osc`]: the side channel of directory, prompt, notification,
+//!   progress and activity reports;
+//! - [`layout`]: split layouts;
+//! - [`server`]: sessions, tabs, panes and their programs;
+//! - [`client`]: a connection to a server, and finding or starting one.
+
+pub mod client;
+pub mod emu;
+pub mod layout;
+pub mod osc;
+pub mod paths;
+pub mod proto;
+pub mod server;

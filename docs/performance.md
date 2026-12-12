@@ -18,10 +18,10 @@ What each stage is measured with:
 
 | Stage | Benchmark |
 | --- | --- |
-| libghostty feed, snapshots, wire framing, OSC scan | `crates/rex-core/benches/emu.rs` |
-| The server's pane pipeline without a PTY (emulator thread, frames, subscribers decoding them) | `crates/rex-core/src/server/bench.rs` (`#[ignore]`d test) |
-| End to end through a real server, ConPTY and TCP | `crates/rex-core/benches/server.rs` |
-| `Renderer::frame` and `draw::draw` for a 200x60 terminal | `ext/rex-nsh-native/src/paint.rs`, `mod bench` (`#[ignore]`d test) |
+| libghostty feed, snapshots, wire framing, OSC scan | `crates/nex-core/benches/emu.rs` |
+| The server's pane pipeline without a PTY (emulator thread, frames, subscribers decoding them) | `crates/nex-core/src/server/bench.rs` (`#[ignore]`d test) |
+| End to end through a real server, ConPTY and TCP | `crates/nex-core/benches/server.rs` |
+| `Renderer::frame` and `draw::draw` for a 200x60 terminal | `ext/nex-native/src/paint.rs`, `mod bench` (`#[ignore]`d test) |
 
 ## Method
 
@@ -92,7 +92,7 @@ The pipeline target of 100 MB/s is met with room to spare; what remains is libgh
 
 ## What changed
 
-**`ext/rex-nsh-native/src/paint.rs`: reading cells.** Each cell used to cost about ten calls into libghostty and a
+**`ext/nex-native/src/paint.rs`: reading cells.** Each cell used to cost about ten calls into libghostty and a
 heap allocation. Now:
 
 - The style and the resolved foreground are read when the style id changes, not for every cell; a text cell's
@@ -104,23 +104,23 @@ heap allocation. Now:
 - Hyperlinks are asked per cell only in rows libghostty says may have one.
 - Minimum contrast is skipped up front when it is off (the default), and the row's highlights reuse one buffer.
 
-**`ext/rex-nsh-native/src/draw.rs`: canvas ops.** A small `Pen` tracks the fill style and skips setting a fill equal to
+**`ext/nex-native/src/draw.rs`: canvas ops.** A small `Pen` tracks the fill style and skips setting a fill equal to
 the current one (box drawing set the same colour once per cell, decorations once per decoration); parsed fonts are
 cached per thread instead of parsing the CSS font string at every bold/regular switch; the last RGB-to-HSLA
 conversion is reused. The shapes, text and their colours are the same as before.
 
-**`crates/rex-core/src/proto.rs`: framing.** Terminal bytes (`Output`, `Snapshot`, `Input` data) are serialized as one
+**`crates/nex-core/src/proto.rs`: framing.** Terminal bytes (`Output`, `Snapshot`, `Input` data) are serialized as one
 byte string instead of a sequence of numbers. Postcard writes both the same way (a varint length, then the bytes), so
 the wire format and `PROTOCOL_VERSION` are unchanged, but encoding and decoding are now a copy instead of a per-byte
 visit. `encode_frame` serializes after a 4-byte gap and patches the length in, instead of serializing and then
 copying behind a prefix. `output_frame(pane, &[u8])` builds an `Output` frame straight from a borrowed slice.
 
-**`crates/rex-core/src/server.rs`: the pane emulator thread.** `process_output` sends the output frame to subscribers
+**`crates/nex-core/src/server.rs`: the pane emulator thread.** `process_output` sends the output frame to subscribers
 before feeding the server's emulator, so clients parse in parallel with the server (ordering is unchanged: snapshots
 and subscriptions are made on the same thread, between whole chunks). It no longer copies the chunk into a message
 first, and makes no frame at all when nobody is subscribed (a pane in a background session).
 
-**`crates/rex-core/src/osc.rs`: the side-channel scanner** skips text between escapes eight bytes at a time looking for
+**`crates/nex-core/src/osc.rs`: the side-channel scanner** skips text between escapes eight bytes at a time looking for
 the next ESC.
 
 ## Findings
@@ -144,7 +144,7 @@ prebuilt library). On Windows, run the built binaries under `start /affinity 555
 
 ```sh
 # Emulator, snapshots, framing, OSC scan (add `-- quick` for an 8 MB workload)
-cd crates/rex-core
+cd crates/nex-core
 cargo bench --bench emu
 
 # End to end through a real server and ConPTY (add `-- quick`)
@@ -154,7 +154,7 @@ cargo bench --bench server
 cargo test --release --lib bench_pipeline -- --ignored --nocapture
 
 # Renderer::frame and draw::draw, before and after side by side
-cd ../../ext/rex-nsh-native
+cd ../../ext/nex-native
 cargo test --release bench_frame_and_draw -- --ignored --nocapture
 ```
 
@@ -163,5 +163,5 @@ them):
 
 ```bat
 start /affinity 5555 /wait /b target\release\...\emu-<hash>.exe
-start /affinity 5555 /wait /b target\release\...\rex_nsh_native-<hash>.exe bench_frame_and_draw --ignored --nocapture
+start /affinity 5555 /wait /b target\release\...\nex_native-<hash>.exe bench_frame_and_draw --ignored --nocapture
 ```

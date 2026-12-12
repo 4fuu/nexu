@@ -8,10 +8,10 @@
 // back a page, then closes.
 
 import { cleanup, computed, effect, keymap, signal, Text, untracked, View } from "nsh";
-import { Rex } from "rex-nsh-native";
-import * as A from "../rex/actions";
-import { currentSession, model, paneInfo, sessions } from "../rex/client";
-import type { DirEntry } from "../rex/types";
+import { Nex } from "nex-native";
+import * as A from "../nex/actions";
+import { currentSession, model, paneInfo, sessions } from "../nex/client";
+import type { DirEntry } from "../nex/types";
 import { activeTheme, appearance, customThemes, previewTheme } from "../state/appearance";
 import { bindingsOf, openSettings, paletteCommands, type Command } from "../state/commands";
 import { fuzzyFilter } from "../state/fuzzy";
@@ -164,7 +164,7 @@ export function CommandPalette() {
           detail: "Session",
           run: () => {
             closeOverlay();
-            import("../rex/client").then((m) => m.currentSessionId.set(item.id));
+            import("../nex/client").then((m) => m.currentSessionId.set(item.id));
           },
         });
       }
@@ -178,7 +178,7 @@ export function CommandPalette() {
           detail: item.s.name,
           run: () => {
             closeOverlay();
-            import("../rex/client").then((m) => m.currentSessionId.set(item.s.id));
+            import("../nex/client").then((m) => m.currentSessionId.set(item.s.id));
             A.selectTab(item.t.id);
           },
         });
@@ -253,8 +253,8 @@ export function CommandPalette() {
     const native = path.match(/^\/[A-Za-z]:\//) ? path.slice(1) : path;
     const quoted = quotePath(native);
     // Typed without Enter: the person sees it and decides.
-    if (insert) Rex.sendText(pane, quoted);
-    else Rex.sendText(pane, `cd ${quoted}`);
+    if (insert) Nex.sendText(pane, quoted);
+    else Nex.sendText(pane, `cd ${quoted}`);
     setTimeout(() => terminalRef(pane)?.focus(), 0);
   }
 

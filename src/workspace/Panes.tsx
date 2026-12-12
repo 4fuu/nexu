@@ -5,10 +5,10 @@
 
 import { Clipboard, computed, effect, openUrl, signal, Text, untracked, View } from "nsh";
 import { Menu } from "nsh/desktop";
-import { RexTerminal, type RexTerminalRef } from "rex-nsh-native";
-import * as A from "../rex/actions";
-import { currentSession, currentTab, focusedPaneId, paneInfo } from "../rex/client";
-import { layoutPanes, type TabInfo } from "../rex/types";
+import { NexTerminal, type NexTerminalRef } from "nex-native";
+import * as A from "../nex/actions";
+import { currentSession, currentTab, focusedPaneId, paneInfo } from "../nex/client";
+import { layoutPanes, type TabInfo } from "../nex/types";
 import { terminalTheme, appearance } from "../state/appearance";
 import { bindingsOf, commandsById, openFind } from "../state/commands";
 import { requestClosePane } from "../state/closing";
@@ -55,7 +55,7 @@ function terminalMenu(pane: number, hasSelection: boolean, at?: { x: number; y: 
 }
 
 function PaneCard(props: { id: number; tab: TabInfo; x: number; y: number; w: number; h: number; visible: boolean }) {
-  let ref: RexTerminalRef | undefined;
+  let ref: NexTerminalRef | undefined;
   const info = () => paneInfo(props.id);
   const focused = () => props.tab.focused === props.id;
   const multi = () => layoutPanes(props.tab.layout).length > 1;
@@ -118,7 +118,7 @@ function PaneCard(props: { id: number; tab: TabInfo; x: number; y: number; w: nu
           <IconButton variant="pane" icon="close" label={labelWith("Close Pane", "pane.close")} disabled={!multi()} onPress={() => requestClosePane(props.id)} />
         </View>
       ) : null}
-      <RexTerminal
+      <NexTerminal
         ref={(r) => {
           ref = r;
           registerTerminal(props.id, r);
@@ -275,8 +275,8 @@ export function PaneArea() {
 function EmptyState() {
   return (
     <View class="absolute inset-0 items-center justify-center gap-2">
-      <Text class="text-[15px] font-bold text-foreground">No session</Text>
-      <Text class="text-[13px] text-fg-muted">Connecting to the Rex server…</Text>
+      <Text class="text-[15px] font-bold text-foreground">Nex</Text>
+      <Text class="text-[13px] text-fg-muted">Starting a shell…</Text>
     </View>
   );
 }

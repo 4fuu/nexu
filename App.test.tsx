@@ -1,9 +1,9 @@
 // The app against a real Rex server (one inside the test's process), as a
 // person drives it. Run isolated from the machine's own server:
 //
-//   REX_NSH_HOME=<a temp dir> REX_NO_DAEMON=1 nsh test
+//   NEX_HOME=<a temp dir> NEX_NO_DAEMON=1 nsh test
 //
-// (REX_NO_DAEMON keeps tests from starting a detached rexd; REX_NSH_HOME
+// (NEX_NO_DAEMON keeps tests from starting a detached nexd; NEX_HOME
 // keeps them from attaching to a running one.)
 
 import { expect, open, test } from "nsh/test";
@@ -12,7 +12,7 @@ const desktop = {
   width: 1302,
   height: 760,
   platform: "windows" as const,
-  storage: { "rex.settings.v1": JSON.stringify({ onboarded: true }) },
+  storage: { "nex.settings.v1": JSON.stringify({ onboarded: true }) },
 };
 
 async function start() {
@@ -88,7 +88,7 @@ test("Settings opens on its own window and changes the pane style", async () => 
   await app.press("id:settings-nav-interface");
   await app.waitFor("id:page-interface");
   await app.press("Compact");
-  expect(JSON.parse(app.storage()["rex.settings.v1"] ?? "{}").paneStyle).toBe("compact");
+  expect(JSON.parse(app.storage()["nex.settings.v1"] ?? "{}").paneStyle).toBe("compact");
   settings.dispose();
 });
 

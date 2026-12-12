@@ -33,13 +33,6 @@ export interface StatusSettings {
   sound: Sound;
 }
 
-export interface RemoteHost {
-  id: string;
-  url: string;
-  name: string;
-  icon: "globe" | "server" | "cloud" | "laptop" | "desktop";
-}
-
 export interface Settings {
   // Interface ▸ Appearance
   colorScheme: ColorScheme;
@@ -78,7 +71,7 @@ export interface Settings {
   fontFamily: string;
   fontStyle: FontStyle;
   fontSize: number;
-  lineHeight: number; // percent added to the font's natural line (0 = Rex's 14/12)
+  lineHeight: number; // percent added to the font's natural line (0 = Nex's 14/12)
   characterSpacing: number;
   ligatures: boolean;
   renderBoldItalic: RenderBoldItalic;
@@ -115,11 +108,6 @@ export interface Settings {
   showEachProcess: boolean;
   status: Record<StatusKind, StatusSettings>;
   terminalNotifications: boolean;
-  // Remote hosts
-  remoteHosts: RemoteHost[];
-  allowScriptPrompts: boolean;
-  remoteControl: boolean;
-  clientLabel: string;
   // Developer
   developerMode: boolean;
   terminalAnchoring: "top" | "bottom";
@@ -198,10 +186,6 @@ export const defaultSettings: Settings = {
     done: { enabled: true, showInTabs: true, systemNotification: true, playSound: true, sound: "success" },
   },
   terminalNotifications: true,
-  remoteHosts: [],
-  allowScriptPrompts: true,
-  remoteControl: false,
-  clientLabel: "",
   developerMode: false,
   terminalAnchoring: "top",
   shortcuts: {},
@@ -209,7 +193,7 @@ export const defaultSettings: Settings = {
   sidebarVisible: false,
 };
 
-const KEY = "rex.settings.v1";
+const KEY = "nex.settings.v1";
 
 /** The settings; read inside JSX or a computed to follow them. */
 export const settings = signal<Settings>(defaultSettings);

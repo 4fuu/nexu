@@ -1,11 +1,11 @@
-// Rex on NSH: a client of the Rex server, which owns sessions, their tabs,
-// split layouts and terminals (`rexd`, or a server inside the app when none
-// runs). Closing the window detaches; programs keep running in `rexd`.
+// Nex: a client of the Nex session server, which owns sessions, their tabs,
+// split layouts and terminals (`nexd`, or a server inside the app when none
+// runs). Closing the window detaches; programs keep running in `nexd`.
 
 import { cleanup, effect, keymap, mount, untracked, View } from "nsh";
 import { Window, type WindowRef } from "nsh/desktop";
-import { currentSession, currentSessionId, reconcileSession, sessions, startRex, status, tabOfPane } from "./src/rex/client";
-import * as A from "./src/rex/actions";
+import { currentSession, currentSessionId, reconcileSession, sessions, startRex, status, tabOfPane } from "./src/nex/client";
+import * as A from "./src/nex/actions";
 import { applyAppearance } from "./src/state/appearance";
 import { bindingsOf, commands, setFullScreenToggle, setNoticeDismiss } from "./src/state/commands";
 import { startNotifications } from "./src/state/notify";
@@ -19,7 +19,10 @@ import { SessionSwitcher } from "./src/overlays/SessionSwitcher";
 import { ActivityPopover } from "./src/overlays/ActivityPopover";
 import { ConfirmClose, Toasts } from "./src/overlays/Notices";
 import { SettingsWindow } from "./src/settings/SettingsWindow";
+import { DiagnosticsWindow } from "./src/diagnostics/DiagnosticsWindow";
+import { loadCustomThemes } from "./src/state/customThemes";
 import { tabTitle } from "./src/workspace/titles";
+import { Onboarding } from "./src/onboarding/Onboarding";
 
 function showPane(pane: number) {
   const where = tabOfPane(pane);
@@ -79,7 +82,10 @@ function Workspace() {
     <View class="flex-1 bg-chrome" testID="workspace">
       <Toolbar />
       <View class="flex-1 flex-row" style={{ paddingLeft: 8, paddingRight: 8, paddingBottom: 8 }}>
-        <PaneArea />
+        <View class="flex-1">
+          <PaneArea />
+          <Onboarding />
+        </View>
       </View>
       {overlay()?.kind === "palette" ? <CommandPalette /> : null}
       {overlay()?.kind === "switcher" ? <SessionSwitcher /> : null}
@@ -93,6 +99,7 @@ function Workspace() {
 function App() {
   let win: WindowRef | undefined;
   loadSettings();
+  void loadCustomThemes();
   applyAppearance();
   bindShortcuts();
   startNotifications(showPane);
@@ -106,7 +113,7 @@ function App() {
   const title = () => {
     const s = currentSession();
     const t = s?.tabs.find((x) => x.id === s.active_tab);
-    return t && s ? `${tabTitle(t)} - ${s.name}` : "Rex";
+    return t && s ? `${tabTitle(t)} - ${s.name}` : "Nex";
   };
 
   return (
@@ -122,6 +129,7 @@ function App() {
         <Workspace />
       </Window>
       <SettingsWindow />
+      <DiagnosticsWindow />
     </>
   );
 }

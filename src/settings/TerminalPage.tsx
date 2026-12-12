@@ -119,7 +119,7 @@ export function TerminalPage() {
       </Section>
       <Section title="Shell">
         <Card>
-          <Row first label="Startup shell" description="The server's default (REX_SHELL, else PowerShell on Windows, $SHELL elsewhere)." control={<Text class="text-[12px] text-fg-muted font-mono">server default</Text>} />
+          <Row first label="Startup shell" description="The server's default (NEX_SHELL, else PowerShell on Windows, $SHELL elsewhere)." control={<Text class="text-[12px] text-fg-muted font-mono">server default</Text>} />
         </Card>
         <Footnote text="New tabs and splits start in the source terminal's working directory when the shell reports it (OSC 7)." />
       </Section>
