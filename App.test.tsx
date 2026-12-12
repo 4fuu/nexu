@@ -12,7 +12,8 @@ const desktop = {
   width: 1302,
   height: 760,
   platform: "windows" as const,
-  storage: { "nex.settings.v1": JSON.stringify({ onboarded: true }) },
+  // Rex's own keys, which the labels below name (Windows starts on Omarchy's).
+  storage: { "nex.settings.v1": JSON.stringify({ onboarded: true, keymap: "default" }) },
 };
 
 async function start() {
@@ -45,7 +46,7 @@ test("the command palette finds commands by abbreviation and runs them", async (
   const app = await start();
   await app.press("id:toolbar-palette");
   await app.waitFor("id:command-palette");
-  await app.type("id:palette-input", "nt");
+  await app.type("id:palette-input", "nwtb");
   await app.waitFor("id:palette-row-tab.new");
   await app.submit("id:palette-input");
   await app.waitFor("id:tab-1", { timeout: 10000 });
@@ -89,7 +90,8 @@ test("Settings opens on its own window and changes the pane style", async () => 
   await app.press("id:settings-nav-interface");
   await app.waitFor("id:page-interface");
   await app.press("Compact");
-  expect(JSON.parse(app.storage()["nex.settings.v1"] ?? "{}").paneStyle).toBe("compact");
+  // Settings are saved a moment after they change.
+  await app.waitUntil(() => JSON.parse(app.storage()["nex.settings.v1"] ?? "{}").paneStyle === "compact", { timeout: 5000 });
   settings.dispose();
 });
 

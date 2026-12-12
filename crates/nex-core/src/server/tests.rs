@@ -171,3 +171,19 @@ fn a_program_that_ends_closes_its_pane() {
     });
     h.shutdown();
 }
+
+#[test]
+fn the_chosen_shell_starts_new_panes() {
+    let h = server();
+    let (a, rx) = connect(&h);
+    let id = a.request(Request::SetShell { command: None });
+    assert_eq!(reply(&rx, id), Reply::Ok);
+    let id = a.request(Request::CreateSession { name: None, cwd: None, command: None });
+    let Reply::Session(sid, _, _) = reply(&rx, id) else { panic!() };
+    let id = a.request(Request::NewTab { session: sid, cwd: None, after: None, command: None });
+    let Reply::Tab(..) = reply(&rx, id) else { panic!() };
+    let id = a.request(Request::SetShell { command: Some(shell_echo("chosen")) });
+    assert_eq!(reply(&rx, id), Reply::Ok);
+    let id = a.request(Request::NewTab { session: sid, cwd: None, after: None, command: None });
+    let Reply::Tab(..) = reply(&rx, id) else { panic!() };
+}

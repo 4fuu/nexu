@@ -1,0 +1,109 @@
+# Packages Nex for Windows and macOS. A tag `vX.Y.Z` publishes them as one GitHub release; running it by hand only
+# builds them (workflow artifacts). The archives carry no version, so `releases/latest/download/<archive>` always
+# resolves:
+#
+# - `nex-windows-x86_64.zip`
+# - `nex-macos-aarch64.tar.gz`
+#
+# Linux waits for a libghostty-vt source build (Zig) in CI.
+name: Release
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            platform: windows
+            asset: nex-windows-x86_64.zip
+          - os: macos-15
+            platform: macos
+            asset: nex-macos-aarch64.tar.gz
+    runs-on: ${{ matrix.os }}
+    env:
+      ASSET: ${{ matrix.asset }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-${{ matrix.asset }}
+          workspaces: |
+            crates/nex-core
+            ext/nex-native
+
+      - uses: native-shell/setup-nsh@v1
+        with:
+          version: nightly
+
+      - name: Test
+        run: |
+          cargo test --manifest-path crates/nex-core/Cargo.toml
+          cargo test --lib --manifest-path ext/nex-native/Cargo.toml
+
+      - name: Package
+        run: |
+          version="$(node -p "require('./nsh.json').version")"
+          [ "$GITHUB_REF_TYPE" != tag ] || version="${GITHUB_REF_NAME#v}"
+          IFS=. read -r major minor patch <<< "${version%%[-+]*}"
+          args=(--build "$(( major * 10000 + minor * 100 + patch ))" --app-version "$version")
+          out="$RUNNER_TEMP/out"
+          mkdir -p dist
+          case "${{ matrix.platform }}" in
+            windows)
+              nsh package --target windows -o "$out" "${args[@]}"
+              (cd "$out" && 7z a -tzip "$GITHUB_WORKSPACE/dist/$ASSET" Nex > /dev/null)
+              ;;
+            macos)
+              nsh package --target macos --arch aarch64 -o "$out" "${args[@]}"
+              COPYFILE_DISABLE=1 tar -czf "dist/$ASSET" -C "$out" Nex.app
+              ;;
+          esac
+          ls -l "$out" dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.asset }}
+          path: dist/${{ matrix.asset }}
+          if-no-files-found: error
+
+  release:
+    needs: package
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --title "Nex $version" \
+            --notes-file <(awk -v h="## $version" '$0 == h { on = 1; next } /^## / { on = 0 } on' CHANGELOG.md)
