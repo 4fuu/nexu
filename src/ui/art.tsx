@@ -4,7 +4,8 @@
 // of tiles; onboarding's Appearance step draws these.
 
 import { Text, View } from "nsh";
-import type { ColorScheme, PaneStyle, AnimationStyle } from "../state/settings";
+import type { ColorScheme, InterfaceStyle, PaneStyle, AnimationStyle } from "../state/settings";
+import { glassControl } from "./glass";
 import type { TerminalTheme } from "../state/themes";
 import { color } from "./tokens";
 
@@ -68,6 +69,20 @@ export function SchemeArt(props: { scheme: ColorScheme }) {
         </View>
       ) : (
         <MiniWindow dark={props.scheme === "dark"} />
+      )}
+    </View>
+  );
+}
+
+/** Rex's Interface style tiles: Classic a solid dark disc, Glass a disc
+ * of Liquid Glass (a blur where the system has none), on the wallpaper. */
+export function InterfaceStyleArt(props: { style: InterfaceStyle }) {
+  return (
+    <View class="flex-1 items-center justify-center" style={wallpaper()}>
+      {props.style === "classic" ? (
+        <View class="w-[40px] h-[40px] rounded-full bg-art-window-dark border border-art-window-edge" />
+      ) : (
+        <View class="w-[40px] h-[40px] rounded-full border border-glass-highlight" style={glassControl(false)} />
       )}
     </View>
   );

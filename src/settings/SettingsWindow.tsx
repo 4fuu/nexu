@@ -14,6 +14,7 @@ import { AdvancedFontPage, TerminalPage } from "./TerminalPage";
 import { ShortcutsPage, shortcutsMenu } from "./ShortcutsPage";
 import { NotificationsPage, StatusPage } from "./NotificationsPages";
 import { DeveloperPage } from "./DeveloperPage";
+import { GeneralPage } from "./GeneralPage";
 
 type Tone = Parameters<typeof AppIcon>[0]["tone"];
 
@@ -28,6 +29,7 @@ interface PageDef {
 }
 
 export const PAGES: PageDef[] = [
+  { id: "general", title: "General", icon: "gear", tone: "general", keywords: "update version check install automatic" },
   { id: "interface", title: "Interface", icon: "window", tone: "interface", keywords: "appearance color scheme toolbar panes animation" },
   { id: "tabs", title: "Tabs", icon: "window", tone: "interface", parent: "interface", keywords: "tab icons fill numbers" },
   { id: "panes", title: "Panes", icon: "window", tone: "interface", parent: "interface", keywords: "padding fade focus follows mouse closing" },
@@ -43,7 +45,7 @@ export const PAGES: PageDef[] = [
   { id: "developer", title: "Developer", icon: "hammer", tone: "developer", keywords: "diagnostics debug version" },
 ];
 
-const GROUPS = [["interface", "themes"], ["terminal", "shortcuts", "notifications"], ["developer"]];
+const GROUPS = [["general"], ["interface", "themes"], ["terminal", "shortcuts", "notifications"], ["developer"]];
 
 /** Back/forward history of the pages visited. */
 const history = signal<string[]>([]);
@@ -133,6 +135,7 @@ function Page() {
   const id = () => settingsPage();
   return (
     <>
+      {id() === "general" ? <GeneralPage /> : null}
       {id() === "interface" ? <InterfacePage /> : null}
       {id() === "tabs" ? <TabsPage /> : null}
       {id() === "panes" ? <PanesPage /> : null}

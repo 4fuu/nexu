@@ -42,7 +42,7 @@ export const find = signal<FindState | null>(null);
 
 /** The settings window. */
 export const settingsOpen = signal(false);
-export const settingsPage = signal<string>("interface");
+export const settingsPage = signal<string>("general");
 
 /** The diagnostics window. */
 export const diagnosticsOpen = signal(false);

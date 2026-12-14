@@ -16,7 +16,7 @@ import { requestClosePane } from "../state/closing";
 import { blinkPeriod, settings } from "../state/settings";
 import { showToast } from "../state/toasts";
 import { find, openPalette, overlay, registerTerminal, selectedPanes, settingsOpen, terminalRef, unregisterTerminal, windowFocused } from "../state/ui";
-import { ActivityWord, Icon, IconButton, shortcutLabel } from "../ui";
+import { ActivityWord, color, glassAlpha, glassOn, Icon, IconButton, shortcutLabel, translucent } from "../ui";
 import { FindBar } from "../overlays/FindBar";
 import { computeRects, dragShares, withShares, type DividerRect } from "./layout";
 import { paneTitle } from "./titles";
@@ -90,10 +90,22 @@ function PaneCard(props: { id: number; tab: TabInfo; x: number; y: number; w: nu
   return (
     <View
       testID={`pane-${props.id}`}
-      class={`absolute overflow-hidden bg-pane ${compact() ? "" : "rounded-(--radius-pane) border"} ${
-        focused() && multi() && settings().highlightActiveEdges ? "border-ring" : "border-pane-border"
+      class={`absolute overflow-hidden ${glassOn() ? "" : "bg-pane"} ${compact() ? "" : "rounded-(--radius-pane) border"} ${
+        focused() && multi() && settings().highlightActiveEdges ? "border-ring" : glassOn() ? "border-glass-rim" : "border-pane-border"
       }`}
-      style={{ left: props.x, top: props.y, width: props.w, height: props.h, display: props.visible ? "flex" : "none", flexDirection: "column" }}
+      style={{
+        left: props.x,
+        top: props.y,
+        width: props.w,
+        height: props.h,
+        display: props.visible ? "flex" : "none",
+        flexDirection: "column",
+        // Glass: the terminal's ground, see-through, over the window's
+        // material; the terminal itself draws no ground of its own.
+        backgroundColor: glassOn() ? translucent(paneTheme().background, glassAlpha.pane) : undefined,
+        // Rex: a pane is a slab under the glass, its top edge catching light.
+        borderTopColor: glassOn() && !(focused() && multi() && settings().highlightActiveEdges) ? color("glass-highlight") : undefined,
+      }}
       onMouseEnter={() => {
         hovered.set(true);
         if (settings().focusFollowsMouse && !focused()) A.focusPane(props.id);
@@ -122,7 +134,7 @@ function PaneCard(props: { id: number; tab: TabInfo; x: number; y: number; w: nu
             disabled={!multi()}
             onPress={() => A.zoom(props.id)}
           />
-          <IconButton variant="pane" icon="close" label={labelWith("Close Pane", "pane.close")} disabled={!multi()} onPress={() => requestClosePane(props.id)} />
+          <IconButton testID="pane-close" variant="pane" icon="close" label={labelWith("Close Pane", "pane.close")} disabled={!multi()} onPress={() => requestClosePane(props.id)} />
         </View>
       ) : null}
       <NexTerminal
@@ -143,6 +155,7 @@ function PaneCard(props: { id: number; tab: TabInfo; x: number; y: number; w: nu
         cursorBlink={blinkPeriod(settings().cursorBlink) > 0}
         active={focused()}
         dim={dim()}
+        backgroundOpacity={glassOn() ? 0 : 1}
         search={find()?.pane === props.id ? find()!.query : null}
         searchRegex={find()?.regex ?? false}
         copyOnSelect={settings().copyOnSelect}

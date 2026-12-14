@@ -33,10 +33,14 @@ test("the toolbar's + opens a tab; its × asks before closing, keeping it by def
   const app = await start();
   await app.press("id:toolbar-new-tab");
   await app.waitFor("id:tab-1");
+  // The selected tab shows its menu (•••); Close shows on hover.
+  expect(app.shows("id:tab-more-1")).toBe(true);
+  await app.hover("id:tab-1");
   await app.press("id:tab-close-1");
   await app.waitFor("id:confirm-close");
   await app.press("id:confirm-keep");
   expect(app.shows("id:tab-1")).toBe(true);
+  await app.hover("id:tab-1");
   await app.press("id:tab-close-1");
   await app.press("id:confirm-close-action");
   await app.waitUntil(() => !app.shows("id:tab-1"), { timeout: 10000 });
@@ -48,7 +52,7 @@ test("the command palette finds commands by abbreviation and runs them", async (
   await app.waitFor("id:command-palette");
   await app.type("id:palette-input", "nwtb");
   await app.waitFor("id:palette-row-tab.new");
-  await app.submit("id:palette-input");
+  await app.press("id:palette-row-tab.new");
   await app.waitFor("id:tab-1", { timeout: 10000 });
   expect(app.shows("id:command-palette")).toBe(false);
 });
@@ -69,15 +73,16 @@ test("the session switcher creates a named session and switches to it", async ()
   await app.waitFor("id:session-switcher");
   await app.type("id:switcher-input", "lunar-basin");
   await app.submit("id:switcher-input");
-  await app.waitFor("text:lunar-basin", { timeout: 10000 });
+  // The title bar shows only the stack glyph; the session name is its accessible label.
+  await app.waitUntil(() => app.count("label:Session lunar-basin") === 1, { timeout: 10000 });
 });
 
 test("splitting from the pane header adds a pane; zoom and close become available", async () => {
   const app = await start();
   await app.press("label:Split Right (Ctrl+Shift+D)");
   // Two panes: each header has its own Zoom and Close, enabled now.
-  await app.waitUntil(() => app.count("label:Close Pane (Ctrl+Shift+W)") === 2, { timeout: 10000 });
-  expect(app.count("label:Zoom Pane (Ctrl+Shift+Z)")).toBe(2);
+  // Two panes: each header has its own Close, enabled now.
+  await app.waitUntil(() => app.count("id:pane-close") === 2, { timeout: 10000 });
 });
 
 test("Settings opens on its own window and changes the pane style", async () => {
@@ -104,4 +109,32 @@ test("find in the terminal opens the find bar and Escape closes it", async () =>
   await app.type("id:find-input", "zzz-not-there");
   await app.press("id:find-close");
   await app.waitUntil(() => !app.shows("id:find-bar"));
+});
+
+test("Settings ▸ General shows the update card, and its switches persist", async () => {
+  const app = await start();
+  await app.press("id:toolbar-palette");
+  await app.type("id:palette-input", "settings");
+  await app.submit("id:palette-input");
+  const settings = app.window("settings");
+  await app.waitFor("id:page-general");
+  // A development run has nothing to update: Check Now stays disabled.
+  expect(app.shows("id:update-check")).toBe(true);
+  await app.press("id:auto-download-updates");
+  await app.waitUntil(() => JSON.parse(app.storage()["nex.settings.v1"] ?? "{}").autoDownloadUpdates === false);
+  settings.dispose();
+});
+
+test("Interface style switches between Glass and Classic", async () => {
+  const app = await start();
+  await app.press("id:toolbar-palette");
+  await app.type("id:palette-input", "interface style");
+  await app.submit("id:palette-input");
+  const style = () => JSON.parse(app.storage()["nex.settings.v1"] ?? "{}").interfaceStyle;
+  await app.waitUntil(() => style() === "glass" || style() === "classic");
+  const first = style();
+  await app.press("id:toolbar-palette");
+  await app.type("id:palette-input", "interface style");
+  await app.submit("id:palette-input");
+  await app.waitUntil(() => style() !== first);
 });

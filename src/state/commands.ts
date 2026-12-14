@@ -11,6 +11,7 @@ import { layoutPanes } from "../nex/types";
 import { closeOverlay, diagnosticsOpen, find, openPalette, overlay, settingsOpen, settingsPage, terminalRef } from "./ui";
 import { setSetting, settings } from "./settings";
 import { showToast } from "./toasts";
+import { canInstallUpdate, checkForUpdates, installUpdate } from "./updates";
 import { requestClosePane, requestCloseSession, requestCloseTab } from "./closing";
 
 export type CommandGroup = "Window" | "App" | "Session" | "Tab" | "Pane" | "Find" | "View" | "Edit";
@@ -65,11 +66,13 @@ export const commands: Command[] = [
   { id: "window.close", title: "Close", group: "Window", mac: ["cmd+w"], other: ["ctrl+shift+w"], palette: false, enabled: hasPane, run: () => requestClosePane(pane()!) },
   // App
   { id: "app.commandPalette", title: "Command Palette...", group: "App", mac: ["cmd+shift+p"], other: ["ctrl+shift+p"], run: () => openPalette() },
-  { id: "app.settings", title: "Settings...", group: "App", mac: ["cmd+,"], other: ["ctrl+,"], palette: true, run: () => openSettings("interface") },
+  { id: "app.settings", title: "Settings...", group: "App", mac: ["cmd+,"], other: ["ctrl+,"], palette: true, run: () => openSettings("general") },
   { id: "app.diagnostics", title: "Nex Diagnostics", group: "App", mac: ["cmd+shift+,"], other: ["ctrl+shift+,"], palette: true, enabled: () => settings().developerMode, run: () => diagnosticsOpen.set(true) },
   { id: "app.onboarding", title: "Open Onboarding Session...", group: "App", palette: true, run: () => setSetting("onboarded", false) },
   { id: "app.copyVersion", title: "Copy Version Info", group: "App", palette: true, run: () => copyVersionInfo() },
   { id: "app.copyDebug", title: "Copy Debug Info", group: "App", palette: true, run: () => copyDebugInfo() },
+  { id: "app.checkForUpdates", title: "Check for Updates...", group: "App", palette: true, keywords: "update upgrade version", run: () => void checkForUpdates() },
+  { id: "app.installUpdate", title: "Install Update and Relaunch", group: "App", mac: ["cmd+shift+u"], palette: true, enabled: () => canInstallUpdate(), run: () => void installUpdate() },
   { id: "app.dismissNotice", title: "Dismiss Notice", group: "App", mac: ["cmd+shift+."], palette: false, run: () => dismissNotices() },
   { id: "app.changeShortcut", title: "Change Shortcut...", group: "App", palette: true, run: () => openSettings("shortcuts") },
   // Session
@@ -165,6 +168,7 @@ export const commands: Command[] = [
   { id: "view.toggleActivity", title: "Toggle Activity", group: "View", mac: ["cmd+."], other: ["ctrl+shift+."], palette: true, run: () => overlay.set(overlay()?.kind === "activity" ? null : { kind: "activity" }) },
   { id: "view.toggleToolbarLayout", title: "Toggle Toolbar Layout", group: "View", mac: ["cmd+shift+s"], palette: true, run: () => setSetting("toolbarLayout", settings().toolbarLayout === "above" ? "leftSide" : "above") },
   { id: "view.changeTheme", title: "Change Theme...", group: "View", palette: true, page: true, run: () => openPalette({ kind: "theme" }) },
+  { id: "view.toggleInterfaceStyle", title: "Toggle Interface Style", group: "View", palette: true, keywords: "glass classic liquid", run: () => setSetting("interfaceStyle", settings().interfaceStyle === "glass" ? "classic" : "glass") },
   { id: "view.switchAppearance", title: "Switch Appearance Mode", group: "View", palette: true, run: () => setSetting("colorScheme", settings().colorScheme === "dark" ? "light" : settings().colorScheme === "light" ? "auto" : "dark") },
 ];
 

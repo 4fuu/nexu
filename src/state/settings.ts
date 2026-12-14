@@ -122,11 +122,21 @@ export interface Settings {
   /** The keymap: "default" (Rex's keys) or "omarchy" (Omarchy's Super keys
    * for panes and tabs, Default's for the rest). */
   keymap: "default" | "omarchy";
+  // Updates (Settings ▸ General)
+  /** Download a new version in the background as soon as it is found. */
+  autoDownloadUpdates: boolean;
+  /** Install a downloaded version when the app quits, without asking. */
+  autoInstallUpdates: boolean;
+  /** When updates were last checked (ms since the epoch), or null. */
+  lastUpdateCheck: number | null;
+  /** The shape of saved settings, for migrations. */
+  revision: number;
 }
 
 export const defaultSettings: Settings = {
   colorScheme: "auto",
-  interfaceStyle: "classic",
+  // Liquid Glass where the system draws it (macOS); Classic elsewhere.
+  interfaceStyle: platform.os === "macos" ? "glass" : "classic",
   tintWithTheme: true,
   toolbarLayout: "above",
   toolbarBehavior: "alwaysShow",
@@ -199,6 +209,10 @@ export const defaultSettings: Settings = {
   sidebarVisible: false,
   // Windows and Linux start on Omarchy's keys; macOS on Rex's.
   keymap: platform.os === "macos" ? "default" : "omarchy",
+  autoDownloadUpdates: true,
+  autoInstallUpdates: true,
+  lastUpdateCheck: null,
+  revision: 2,
 };
 
 const KEY = "nex.settings.v1";
@@ -229,6 +243,10 @@ export async function loadSettings(): Promise<void> {
       // Earlier versions had an on/off Omarchy switch.
       if (stored.keymap == null && stored.omarchyShortcuts === false) stored.keymap = "default";
       delete stored.omarchyShortcuts;
+      // Before revision 2 the interface style was not offered: the saved
+      // value is the old default, not a choice, so the new default wins.
+      if ((stored.revision ?? 1) < 2) delete stored.interfaceStyle;
+      stored.revision = 2;
       settings.set(merge(defaultSettings, stored));
     }
   } catch {

@@ -6,7 +6,7 @@
 import { cleanup, keymap, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import { find, terminalRef } from "../state/ui";
-import { color, IconButton, shadow } from "../ui";
+import { color, glassAlpha, glassControl, glassOn, IconButton, shadow, translucent } from "../ui";
 
 export function FindBar(props: { pane: number }) {
   const query = () => find()?.query ?? "";
@@ -36,7 +36,10 @@ export function FindBar(props: { pane: number }) {
       class="absolute right-[10px] rounded-full border border-panel-border-outer"
       style={{ top: 32 + 10, width: 300, height: 38, boxShadow: shadow.toast }}
     >
-      <View class="flex-1 flex-row items-center rounded-full border border-panel-border bg-panel pl-3 pr-1.5 gap-1">
+      <View
+        class={`flex-1 flex-row items-center rounded-full border pl-3 pr-1.5 gap-1 ${glassOn() ? "border-glass-highlight" : "border-panel-border bg-panel"}`}
+        style={glassOn() ? { ...glassControl(false), backgroundColor: translucent(color("panel"), glassAlpha.panel) } : undefined}
+      >
         <Input
           testID="find-input"
           class="flex-1 text-[13px] text-foreground"

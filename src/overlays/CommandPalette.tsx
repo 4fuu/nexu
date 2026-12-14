@@ -312,10 +312,21 @@ export function CommandPalette() {
     return PAGE_TITLE[p.kind] ?? "";
   };
 
-  const listHeight = () => Math.min(rows().length, 15) * 28;
+  // Up to 15 rows, never past the window: 75 above, the field, the footer
+  // and a margin below.
+  const room = signal(15 * 28);
+  const listHeight = () => Math.max(28, Math.min(Math.min(rows().length, 15) * 28, Math.floor(room() / 28) * 28));
 
   return (
-    <View class="absolute inset-0" onPress={closeOverlay} testID="palette-backdrop">
+    <View
+      class="absolute inset-0"
+      onPress={closeOverlay}
+      testID="palette-backdrop"
+      onLayout={(e) => {
+        const h = e?.bounds?.size?.height;
+        if (h) room.set(h - 75 - 30 - 10 - 34 - 24);
+      }}
+    >
       <View class="absolute left-0 right-0 items-center" style={{ top: 75 }}>
         <PanelFrame width={331} testID="command-palette">
           <View onPress={() => {}}>

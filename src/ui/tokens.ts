@@ -118,5 +118,7 @@ export function popTransition() {
 export const shadow = {
   panel: "0 12px 32px rgba(0,0,0,0.45), 0 2px 6px rgba(0,0,0,0.3)",
   toast: "0 8px 24px rgba(0,0,0,0.4)",
+  /** Under Liquid Glass: soft, so the glass edge does the separating. */
+  glass: "0 10px 30px rgba(0,0,0,0.18), 0 1px 3px rgba(0,0,0,0.12)",
   knob: "0 1px 2px rgba(0,0,0,0.35)",
 } as const;

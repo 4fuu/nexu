@@ -10,9 +10,11 @@ import * as A from "./src/nex/actions";
 import { applyAppearance } from "./src/state/appearance";
 import { bindingsOf, commands, setFullScreenToggle, setNoticeDismiss } from "./src/state/commands";
 import { startNotifications } from "./src/state/notify";
+import { startUpdates } from "./src/state/updates";
 import { loadSettings, settings } from "./src/state/settings";
 import { toasts } from "./src/state/toasts";
 import { overlay, windowFocused } from "./src/state/ui";
+import { color, glassAlpha, glassOn, translucent } from "./src/ui";
 import { Toolbar } from "./src/workspace/Toolbar";
 import { PaneArea } from "./src/workspace/Panes";
 import { CommandPalette } from "./src/overlays/CommandPalette";
@@ -80,7 +82,22 @@ function Workspace() {
   });
 
   return (
-    <View class="flex-1 bg-chrome" testID="workspace">
+    <View
+      class={`flex-1 ${glassOn() ? "" : "bg-chrome"}`}
+      // Glass: the whole window is one sheet of Liquid Glass (what is behind
+      // the window shows through, blurred), lightly tinted with the chrome.
+      style={
+        glassOn()
+          ? {
+              glassEffect: "regular",
+              glassTintColor: translucent(color("chrome"), glassAlpha.ground),
+              backdropFilter: "blur(30px) saturate(1.4)",
+              backgroundColor: "transparent",
+            }
+          : undefined
+      }
+      testID="workspace"
+    >
       <Toolbar />
       <View class="flex-1 flex-row" style={{ paddingLeft: 8, paddingRight: 8, paddingBottom: 8 }}>
         <View class="flex-1">
@@ -112,6 +129,7 @@ function App() {
   startNotifications(showPane);
   startRex();
   startShellSync();
+  startUpdates();
   setFullScreenToggle(() => {
     const w = win as any;
     w?.toggleFullScreen?.() ?? w?.setFullScreen?.(!w?.state?.().fullScreen);
@@ -132,6 +150,8 @@ function App() {
         title={title()}
         titleBar={{ style: "hidden", height: 46 }}
         minSize={{ width: 520, height: 320 }}
+        transparent={glassOn()}
+        backdrop="none"
         onFocusChange={(e) => windowFocused.set(e.focused)}
       >
         <Workspace />

@@ -16,7 +16,7 @@ import { bindingsOf, commandsById } from "../state/commands";
 import { requestCloseTab } from "../state/closing";
 import { settings } from "../state/settings";
 import { openPalette, overlay } from "../state/ui";
-import { colorTransition, Icon, IconButton, ProgressBar, ShellTile, StatusDot, shortcutLabel } from "../ui";
+import { colorTransition, glassControl, glassOn, Icon, IconButton, ProgressBar, ShellTile, StatusDot, shortcutLabel } from "../ui";
 import { tabActivity, tabBell, tabProgress, tabTitle } from "./titles";
 
 function hint(commandId: string): string {
@@ -33,15 +33,15 @@ function SessionPill() {
       testID="session-pill"
       role="button"
       accessibilityLabel={`Session ${currentSession()?.name ?? ""}`}
-      tooltip={hint("session.change")}
-      class={`h-[30px] flex-row items-center gap-2.5 px-2.5 rounded-full hover:bg-session-pill ${open() ? "bg-session-pill" : ""}`}
+      tooltip={`${currentSession()?.name ?? "Nex"} — ${hint("session.change")}`}
+      class={`h-[30px] w-[30px] items-center justify-center rounded-full ${
+        open() ? "bg-session-pill" : "hover:bg-session-pill"
+      }`}
       style={colorTransition()}
       onPress={() => overlay.set(open() ? null : { kind: "switcher" })}
     >
-      <Icon name="stack" size={15} tone={open() ? "foreground" : "toolbar-icon"} />
-      <Text class={`line-clamp-1 text-[13px] font-semibold max-w-[180px] ${open() ? "text-foreground" : "text-fg-secondary"}`}>
-        {currentSession()?.name ?? "Nex"}
-      </Text>
+      {/* Rex shows the session as a bare stack glyph; its name lives in the tooltip and the switcher. */}
+      <Icon name="stack" size={16} tone={open() ? "foreground" : "toolbar-icon"} />
     </View>
   );
 }
@@ -93,10 +93,14 @@ function TabPill(props: { tab: TabInfo; index: number }) {
       role="tab"
       accessibilityLabel={title()}
       accessibilityState={{ selected: active() }}
-      class={`h-[30px] flex-row items-center rounded-full pl-[6px] pr-[4px] gap-2.5 border ${
-        active() ? "bg-tab border-transparent" : "border-transparent hover:bg-tab-hover"
+      class={`h-[30px] flex-row items-center overflow-hidden rounded-full pl-[6px] pr-[4px] gap-2.5 border ${
+        active()
+          ? glassOn()
+            ? "border-transparent"
+            : "bg-tab border-tab-border"
+          : "border-transparent hover:bg-tab-hover"
       } ${fill() ? "flex-1 min-w-[120px] max-w-[320px]" : "w-[240px]"}`}
-      style={{ flexShrink: 1, minWidth: 96, ...colorTransition() }}
+      style={{ flexShrink: 1, minWidth: 44, ...colorTransition(), ...(active() && glassOn() ? glassControl(false) : {}) }}
       onMouseEnter={() => hovered.set(true)}
       onMouseLeave={() => hovered.set(false)}
       onPress={(e: any) => {
@@ -111,9 +115,14 @@ function TabPill(props: { tab: TabInfo; index: number }) {
         {title()}
       </Text>
       {props.tab.muted ? <Icon name="bellOff" size={12} tone="fg-muted" /> : null}
-      <View style={{ opacity: active() || hovered() ? 1 : 0, ...colorTransition() }}>
+      {/* Rex: the selected tab ends in its menu (•••); a hovered tab offers Close. */}
+      {hovered() ? (
         <IconButton testID={`tab-close-${props.index}`} icon="close" label="Close Tab" onPress={() => requestCloseTab(props.tab.id)} />
-      </View>
+      ) : active() ? (
+        <IconButton testID={`tab-more-${props.index}`} icon="dots" label="Tab Menu" onPress={() => menu()} />
+      ) : (
+        <View class="w-6" />
+      )}
       {progress() != null ? <ProgressBar value={progress()!} class="absolute left-4 right-4 bottom-[3px]" /> : null}
     </View>
   );
@@ -131,13 +140,14 @@ export function Toolbar() {
   const hidden = () => settings().toolbarBehavior === "hidden";
   return (
     <TitleBar class={`h-[46px] ${hidden() ? "hidden" : ""}`}>
-      <View class="flex-1 h-full flex-row items-center gap-2.5" style={{ paddingLeft: mac ? 86 : 10, paddingRight: 8 }}>
+      <View class="flex-1 h-full flex-row items-center gap-2.5" style={{ paddingLeft: mac ? 6 : 10, paddingRight: 8 }}>
         <SessionPill />
-        <View class="flex-1 flex-row items-center gap-1.5 overflow-hidden">
+        <View class="flex-1 flex-row items-center gap-1.5 overflow-hidden px-1 -mx-1 py-1 -my-1">
           <Each of={tabs()} key={(t) => t.id}>
             {(tab, i) => <TabPill tab={tab()} index={i()} />}
           </Each>
         </View>
+        {/* Rex keeps these plain glyphs; only the pressed one gets its circle. */}
         <View class="flex-row items-center gap-0.5">
           <IconButton
             variant="toolbar"

@@ -94,7 +94,7 @@ export function Value(props: { text: string; mono?: boolean; selectable?: boolea
   );
 }
 
-type AppIconTone = "interface" | "themes" | "terminal" | "shortcuts" | "integrations" | "notifications" | "remote" | "developer" | "server";
+type AppIconTone = "general" | "interface" | "themes" | "terminal" | "shortcuts" | "integrations" | "notifications" | "remote" | "developer" | "server";
 
 /** Rex's full-colour tile fills: a top-to-bottom gradient per category
  * (Themes a colour wheel). */
@@ -106,9 +106,11 @@ const APP_ICON_FILL: Partial<Record<AppIconTone, () => string>> = {
   shortcuts: () => `linear-gradient(180deg, ${color("icon-shortcuts-hi")}, ${color("icon-shortcuts-lo")})`,
   notifications: () => `linear-gradient(180deg, ${color("icon-notifications-hi")}, ${color("icon-notifications-lo")})`,
   developer: () => `linear-gradient(160deg, ${color("icon-developer-hi")}, ${color("icon-developer-lo")})`,
+  general: () => `linear-gradient(180deg, ${color("icon-developer-hi")}, ${color("icon-developer-lo")})`,
 };
 
 const APP_ICON_FLAT: Record<AppIconTone, string> = {
+  general: "bg-fg-placeholder",
   interface: "bg-segment-selected",
   themes: "bg-chart-5",
   terminal: "bg-tab-icon",
@@ -141,7 +143,7 @@ function WindowGlyph() {
  * colours with a glyph. */
 export function AppIcon(props: { icon: IconName; tone: AppIconTone }) {
   const fill = () => APP_ICON_FILL[props.tone];
-  const glyph = (): IconTone => (props.tone === "terminal" ? "icon-terminal-glyph" : props.tone === "shortcuts" ? "icon-shortcuts-glyph" : "icon-glyph");
+  const glyph = (): IconTone => (props.tone === "terminal" ? "icon-terminal-glyph" : props.tone === "shortcuts" || props.tone === "general" ? "icon-shortcuts-glyph" : "icon-glyph");
   return (
     <View
       class={`w-5 h-5 rounded-[5px] items-center justify-center overflow-hidden ${fill() ? "" : APP_ICON_FLAT[props.tone]}`}

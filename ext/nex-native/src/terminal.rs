@@ -79,6 +79,11 @@ pub struct NexTerminalProps {
     /// panes, a find in progress).
     #[prop(default = 0.0)]
     pub dim: Prop<f64>,
+    /// How opaque the terminal's own background is, 0–1 (default 1). Below
+    /// 1 what is behind the view (a window's glass) shows through the cells
+    /// that keep the default background; coloured cells stay opaque.
+    #[prop(default = 1.0)]
+    pub background_opacity: Prop<f64>,
     /// Highlights every match of this text (ASCII letters match either case).
     pub search: Prop<Option<SharedString>>,
     /// Kept for compatibility: libghostty matches the text as written.
@@ -1256,7 +1261,7 @@ pub fn NexTerminal(props: NexTerminalProps, cx: Scope<NexTerminalEvent>) -> impl
         .overflow_hidden()
         .cursor(Cursor::Text)
         .focusable(false)
-        .bg(move || draw::hsla(theme.get().bg(), 1.0))
+        .bg(move || draw::hsla(theme.get().bg(), props.background_opacity.get().clamp(0.0, 1.0) as f32))
         .on_layout(on_layout)
         .on_press_down(move |e: &PressEvent| down.press_down(e))
         .on_mouse_move(move |e: &MouseEvent| mv.mouse_move(e))

@@ -1,8 +1,8 @@
 // Settings ▸ Interface, and its Tabs and Panes pages.
 
 import { View } from "nsh";
-import { setSetting, settings, type CloseConfirm, type ColorScheme, type FadeInactive, type PaneStyle, type ToastPosition, type Visibility } from "../state/settings";
-import { Caption, Card, DisclosureRow, PopupSelect, Row, SchemeArt, Section, Segmented, ShellTile, Stepper, Switch, Tile, Value } from "../ui";
+import { setSetting, settings, type CloseConfirm, type ColorScheme, type FadeInactive, type InterfaceStyle, type PaneStyle, type ToastPosition, type Visibility } from "../state/settings";
+import { Caption, Card, DisclosureRow, InterfaceStyleArt, PopupSelect, Row, SchemeArt, Section, Segmented, ShellTile, Stepper, Switch, Tile, Value } from "../ui";
 import { goTo } from "./SettingsWindow";
 
 const VISIBILITY = [
@@ -17,21 +17,46 @@ export function InterfacePage() {
     <View testID="page-interface">
       <Section title="Appearance">
         <Card>
-          <View class="pt-2.5 pb-2 gap-1">
-            <View class="px-1">
-              <Caption text="Color scheme" />
+          {/* Rex: Color scheme, a divider, then Interface style. */}
+          <View class="pt-2.5 pb-2 flex-row">
+            <View class="gap-1">
+              <View class="px-1">
+                <Caption text="Color scheme" />
+              </View>
+              <View class="flex-row" role="radiogroup" accessibilityLabel="Color scheme">
+                {(["auto", "light", "dark"] as ColorScheme[]).map((c) => (
+                  <Tile
+                    testID={`scheme-${c}`}
+                    selected={s().colorScheme === c}
+                    label={c === "auto" ? "Auto" : c === "light" ? "Light" : "Dark"}
+                    width={74}
+                    height={66}
+                    onPress={() => setSetting("colorScheme", c)}
+                  >
+                    <SchemeArt scheme={c} />
+                  </Tile>
+                ))}
+              </View>
             </View>
-            <View class="flex-row">
-              {(["auto", "light", "dark"] as ColorScheme[]).map((c) => (
-                <Tile
-                  testID={`scheme-${c}`}
-                  selected={s().colorScheme === c}
-                  label={c === "auto" ? "Auto" : c === "light" ? "Light" : "Dark"}
-                  onPress={() => setSetting("colorScheme", c)}
-                >
-                  <SchemeArt scheme={c} />
-                </Tile>
-              ))}
+            <View class="w-px bg-separator mx-2 my-6" />
+            <View class="gap-1">
+              <View class="px-1">
+                <Caption text="Interface style" />
+              </View>
+              <View class="flex-row" role="radiogroup" accessibilityLabel="Interface style">
+                {(["classic", "glass"] as InterfaceStyle[]).map((v) => (
+                  <Tile
+                    testID={`style-${v}`}
+                    selected={s().interfaceStyle === v}
+                    label={v === "classic" ? "Classic" : "Glass"}
+                    width={74}
+                    height={66}
+                    onPress={() => setSetting("interfaceStyle", v)}
+                  >
+                    <InterfaceStyleArt style={v} />
+                  </Tile>
+                ))}
+              </View>
             </View>
           </View>
           <Row label="Tint with theme" control={<Switch label="Tint with theme" checked={s().tintWithTheme} onChange={(v) => setSetting("tintWithTheme", v)} />} />

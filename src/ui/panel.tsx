@@ -1,5 +1,6 @@
 // Rex's popover chrome, shared by the Session Switcher, the Command
 // Palette, the Activity popover and the Find bar: an opaque #1c1d20 panel
+// (Liquid Glass under the Glass interface style)
 // with a three-step border (inner highlight, step, outer hairline), 12 pt
 // corners, 6 pt padding, a 30 pt search field and 28 pt rows whose
 // selection is a #0055bf capsule.
@@ -8,7 +9,8 @@ import { createMotion, keymap, motions, Text, View, type JSX } from "nsh";
 import { Input } from "nsh/base";
 import type { InputRef } from "nsh";
 import { Icon, type IconTone } from "./icon";
-import { duration, motion, shadow } from "./tokens";
+import { color, duration, motion, shadow } from "./tokens";
+import { glassAlpha, glassControl, glassOn, translucent } from "./glass";
 export { Keycap } from "./marks";
 import type { IconName } from "./icons";
 
@@ -28,15 +30,22 @@ export function PanelFrame(props: {
   return (
     <View
       testID={props.testID}
-      class={`rounded-(--radius-panel) border border-panel-border-outer ${props.class ?? ""}`}
+      class={`rounded-(--radius-panel) ${glassOn() ? "" : "border border-panel-border-outer"} ${props.class ?? ""}`}
       style={{
         width: props.width,
-        boxShadow: shadow.panel,
+        boxShadow: glassOn() ? shadow.glass : shadow.panel,
         ...m.style,
         ...props.style,
       }}
     >
-      <View class="rounded-[11px] border border-panel-border bg-panel p-1.5 overflow-hidden">{props.children}</View>
+      {/* Classic: Rex's opaque panel. Glass: Liquid Glass with a wash of
+          the panel colour, so rows stay legible over a busy terminal. */}
+      <View
+        class={`rounded-[11px] border p-1.5 overflow-hidden ${glassOn() ? "border-glass-highlight" : "border-panel-border bg-panel"}`}
+        style={glassOn() ? { ...glassControl(false), backgroundColor: translucent(color("panel"), glassAlpha.panel) } : undefined}
+      >
+        {props.children}
+      </View>
     </View>
   );
 }
@@ -57,7 +66,8 @@ export function PanelSearch(props: {
 }) {
   return (
     <View
-      class={`h-[30px] flex-row items-center gap-2 px-2.5 ${props.alt ? "bg-panel-field-alt" : "bg-panel-field"} ${props.capsule ? "rounded-full" : "rounded-[8px]"}`}
+      class={`h-[30px] flex-row items-center gap-2 px-2.5 ${glassOn() ? "" : props.alt ? "bg-panel-field-alt" : "bg-panel-field"} ${props.capsule || glassOn() ? "rounded-full" : "rounded-[8px]"}`}
+      style={glassOn() ? { backgroundColor: translucent(color(props.alt ? "panel-field-alt" : "panel-field"), 0.55) } : undefined}
     >
       <Icon name={props.icon ?? "search"} size={14} tone="panel-glyph" />
       <Input

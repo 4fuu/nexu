@@ -1,0 +1,149 @@
+// Settings ▸ General: where Nex's own updates stand (Rex's update card: the
+// app's mark with a status badge, a title, "Last checked … ago", and the
+// one action that fits: Check Now, Install, Restart to Update), and how
+// updates arrive.
+
+import { cleanup, signal, Text, View } from "nsh";
+import { Nex } from "nex-native";
+import { setSetting, settings } from "../state/settings";
+import {
+  checkForUpdates,
+  installedVersion,
+  installUpdate,
+  lastCheckedLabel,
+  updateState,
+  type UpdateState,
+} from "../state/updates";
+import { AppMark, Button, Card, ProgressBar, Row, Section, Switch, type AppMarkBadge } from "../ui";
+
+function badgeOf(st: UpdateState): AppMarkBadge {
+  switch (st.kind) {
+    case "upToDate":
+    case "idle":
+      return "upToDate";
+    case "available":
+    case "ready":
+      return "available";
+    case "error":
+      return "error";
+    case "checking":
+    case "downloading":
+      return "busy";
+    default:
+      return null;
+  }
+}
+
+function UpdateCard() {
+  // "Last checked 3 minutes ago" moves on while the page is open.
+  const now = signal(Date.now());
+  const tick = setInterval(() => now.set(Date.now()), 30_000);
+  cleanup(() => clearInterval(tick));
+
+  const st = updateState;
+  const title = () => {
+    const s = st();
+    switch (s.kind) {
+      case "unavailable":
+        return `Nex ${Nex.version()}`;
+      case "checking":
+        return "Checking for updates…";
+      case "available":
+        return `Nex ${s.update.version} is available`;
+      case "downloading":
+        return `Downloading Nex ${s.update.version}…`;
+      case "ready":
+        return `Nex ${s.update.version} is ready`;
+      case "error":
+        return "Couldn't check for updates";
+      default:
+        return "Nex is up to date";
+    }
+  };
+  const subtitle = () => {
+    const s = st();
+    switch (s.kind) {
+      case "unavailable":
+        return "A development build: installed builds update themselves.";
+      case "available":
+        return s.update.notes?.split("\n").find((l) => l.trim())?.replace(/^#+\s*/, "") ?? `You have ${installedVersion() ?? Nex.version()}.`;
+      case "ready":
+        return s.onQuit ? "Installs when Nex quits. Sessions keep running." : "Restart to install it. Sessions keep running.";
+      case "error":
+        return s.message;
+      case "downloading":
+        return s.progress != null ? `${Math.round(s.progress * 100)}%` : "Starting…";
+      default:
+        return lastCheckedLabel(now());
+    }
+  };
+  const action = () => {
+    const s = st();
+    if (s.kind === "ready") return <Button testID="update-restart" variant="primary" label="Restart to Update" onPress={() => void installUpdate()} />;
+    if (s.kind === "available" && s.update.canInstall) return <Button testID="update-install" variant="primary" label="Install Update" onPress={() => void installUpdate()} />;
+    if (s.kind === "downloading") return null;
+    return (
+      <Button
+        testID="update-check"
+        label={s.kind === "error" ? "Try Again" : "Check Now"}
+        disabled={s.kind === "checking" || s.kind === "unavailable"}
+        onPress={() => void checkForUpdates()}
+      />
+    );
+  };
+
+  return (
+    <View class="flex-row items-center gap-3 py-3" testID="update-card">
+      <AppMark badge={badgeOf(st())} />
+      <View class="flex-1 gap-0.5">
+        <Text role="header" class="text-[13px] font-semibold text-foreground">
+          {title()}
+        </Text>
+        <Text class="text-[11px] text-fg-muted line-clamp-2">{subtitle()}</Text>
+        {st().kind === "downloading" ? (
+          <ProgressBar class="mt-1 max-w-[220px]" value={Math.round(((st() as { progress: number | null }).progress ?? 0) * 100)} />
+        ) : null}
+      </View>
+      {action()}
+    </View>
+  );
+}
+
+export function GeneralPage() {
+  const s = settings;
+  return (
+    <View testID="page-general">
+      <Section>
+        <Card>
+          <UpdateCard />
+          <Row
+            label="Download updates automatically"
+            description="Downloads new versions in the background."
+            control={
+              <Switch
+                testID="auto-download-updates"
+                label="Download updates automatically"
+                checked={s().autoDownloadUpdates}
+                onChange={(v) => setSetting("autoDownloadUpdates", v)}
+              />
+            }
+          />
+          <Row
+            label="Install updates when Nex quits"
+            description="Your sessions keep running in the server."
+            disabled={!s().autoDownloadUpdates}
+            control={
+              <Switch
+                testID="auto-install-updates"
+                label="Install updates when Nex quits"
+                checked={s().autoInstallUpdates}
+                disabled={!s().autoDownloadUpdates}
+                onChange={(v) => setSetting("autoInstallUpdates", v)}
+              />
+            }
+          />
+        </Card>
+      </Section>
+    </View>
+  );
+}
