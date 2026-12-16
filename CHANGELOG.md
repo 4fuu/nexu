@@ -8,6 +8,8 @@
   place of borders; light panes are less white. A window that is not the active one turns opaque.
 - Glass on macOS: the Command Palette, popovers, dialogs and the find bar show what is behind them, with one hairline
   edge and a lighter shadow.
+- Closing a pane, tab or session no longer asks, unless a program is running in it, in front or in the background
+  (Settings ▸ Interface ▸ Closing can still ask always, or never).
 - Shortcuts work on Windows: it starts on the Default keymap (Ctrl+Shift+…), as Windows keeps most Super keys for
   itself; Omarchy's keys now come on top of Default's instead of replacing them. The palette, switcher, activity,
   find bar and dialogs take their keys even while a terminal has the keyboard.
