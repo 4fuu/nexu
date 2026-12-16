@@ -22,6 +22,9 @@ pub struct Metrics {
     pub italic: String,
     pub bold_italic: String,
     pub cell_w: f32,
+    /// The font's own advance per character; `cell_w` differs from it by
+    /// the character spacing setting.
+    pub advance: f32,
     pub line_h: f32,
     /// The baseline, from the row's top.
     pub baseline: f32,
@@ -85,6 +88,28 @@ impl Pen {
     }
 }
 
+/// Marks that join the character before them instead of taking a cell:
+/// combining diacritics, joiners and variation selectors.
+fn zero_width(c: char) -> bool {
+    matches!(c as u32,
+        0x0300..=0x036F | 0x0483..=0x0489 | 0x0591..=0x05BD | 0x0610..=0x061A | 0x064B..=0x065F
+        | 0x1AB0..=0x1AFF | 0x1DC0..=0x1DFF | 0x200B..=0x200F | 0x20D0..=0x20FF
+        | 0xFE00..=0xFE0F | 0xFE20..=0xFE2F | 0xE0100..=0xE01EF)
+}
+
+/// `text` split into one string per cell (a character and the marks that
+/// join it), or `None` when that does not give `cells` of them.
+fn cell_clusters(text: &str, cells: u16) -> Option<Vec<String>> {
+    let mut out: Vec<String> = Vec::with_capacity(cells as usize);
+    for c in text.chars() {
+        match out.last_mut() {
+            Some(last) if zero_width(c) => last.push(c),
+            _ => out.push(c.to_string()),
+        }
+    }
+    (out.len() == cells as usize).then_some(out)
+}
+
 /// Draws `paint` with `m`.
 pub fn draw(paint: &RowPaint, m: &Metrics) -> Painter {
     let mut pen = Pen { p: Painter::new(), fill: None };
@@ -122,6 +147,18 @@ pub fn draw(paint: &RowPaint, m: &Metrics) -> Painter {
         }
         pen.fill(color(r.fg, r.alpha));
         let x = if r.centred { r.col as f32 * cw + r.cells as f32 * cw / 2.0 } else { r.col as f32 * cw };
+        // With character spacing the grid is wider or narrower than the
+        // font's own advance, so a run drawn whole would drift off its
+        // cells: each character goes to its own cell instead.
+        if !r.centred && (cw - m.advance).abs() > 0.01 {
+            if let Some(clusters) = cell_clusters(&r.text, r.cells) {
+                for (i, c) in clusters.iter().enumerate() {
+                    let cx = (r.col as usize + i) as f32 * cw;
+                    pen.with(|p| p.fill_text(c, px(cx), px(m.baseline)));
+                }
+                continue;
+            }
+        }
         pen.with(|p| p.fill_text(&r.text, px(x), px(m.baseline)));
     }
     let thin = (m.font_size / 12.0).max(1.0).round();
@@ -442,6 +479,7 @@ mod tests {
             italic: "italic 14px monospace".into(),
             bold_italic: "italic bold 14px monospace".into(),
             cell_w: 8.4,
+            advance: 8.4,
             line_h: 18.0,
             baseline: 14.0,
             font_size: 14.0,
@@ -500,5 +538,36 @@ mod tests {
         assert_eq!(new, old);
         // Fewer operations for the same picture.
         assert!(draw(&paint, &m).finish().ops.len() < reference::draw(&paint, &m).finish().ops.len());
+    }
+
+    #[test]
+    fn character_spacing_puts_each_character_on_its_cell() {
+        use nsh_core::canvas::Num;
+        let fg = Rgb { r: 200, g: 200, b: 200 };
+        let paint = RowPaint {
+            cols: 20,
+            bgs: Vec::new(),
+            texts: vec![TextRun { col: 2, cells: 3, text: "ae\u{301}b".into(), fg, bold: false, italic: false, centred: false, alpha: 1.0 }],
+            decorations: Vec::new(),
+            boxes: Vec::new(),
+        };
+        let texts = |m: &Metrics| -> Vec<(String, f32)> {
+            draw(&paint, m)
+                .finish()
+                .ops
+                .into_iter()
+                .filter_map(|op| match op {
+                    CanvasOp::FillText { text, x: Num::Const(x), .. } => Some((text.to_string(), x)),
+                    _ => None,
+                })
+                .collect()
+        };
+        // At the font's own advance the run is drawn whole.
+        assert_eq!(texts(&metrics()), vec![("ae\u{301}b".to_string(), 2.0 * 8.4)]);
+        // Wider cells: one draw per cell, the accent kept with its letter.
+        let wide = Metrics { cell_w: 9.0, ..metrics() };
+        assert_eq!(texts(&wide), vec![("a".to_string(), 18.0), ("e\u{301}".to_string(), 27.0), ("b".to_string(), 36.0)]);
+        // A run whose characters do not match its cells stays whole.
+        assert_eq!(cell_clusters("abc", 2), None);
     }
 }

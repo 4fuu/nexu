@@ -85,7 +85,7 @@ function SidebarRow(props: { page: PageDef }) {
       role="tab"
       accessibilityLabel={props.page.title}
       accessibilityState={{ selected: selected() }}
-      class={`h-8 flex-row items-center gap-2 px-1.5 rounded-[8px] ${selected() ? "bg-sidebar-primary" : "hover:bg-tab-hover"}`}
+      class={`h-8 flex-row items-center gap-2 px-1.5 rounded-[8px] ${selected() ? "bg-sidebar-primary" : glassOn() ? "hover:bg-glass-hover" : "hover:bg-tab-hover"}`}
       onPress={() => goTo(props.page.id)}
     >
       <AppIcon icon={props.page.icon} tone={props.page.tone} />

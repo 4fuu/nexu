@@ -3,7 +3,8 @@
 // runs). Closing the window detaches; programs keep running in `nexd`.
 
 import { startShellSync } from "./src/state/shell";
-import { cleanup, effect, keymap, mount, untracked, View } from "nsh";
+import { cleanup, computed, effect, keymap, mount, platform, untracked, View } from "nsh";
+import { Nex } from "nex-native";
 import { Window, type WindowRef } from "nsh/desktop";
 import { currentSession, currentSessionId, reconcileSession, sessions, startRex, status, tabOfPane } from "./src/nex/client";
 import * as A from "./src/nex/actions";
@@ -17,6 +18,18 @@ import { overlay, windowFocused } from "./src/state/ui";
 import { color, glassGround, glassOn, windowMaterial } from "./src/ui";
 import { Toolbar } from "./src/workspace/Toolbar";
 import { PaneArea } from "./src/workspace/Panes";
+import { SessionSidebar } from "./src/workspace/Sidebar";
+
+/** The width of Windows' and Linux's window buttons at the window's top
+ * right, which the top-right pane's header leaves free with the sidebar
+ * open (its header is then the window's top edge). */
+const CAPTION_WIDTH = 140;
+
+/** Whether the sidebar layout is on. A boolean of its own: the layout
+ * switch must not follow every setting (`settings()` is a new object each
+ * time one changes), or any change would rebuild the workspace, its
+ * terminals and the onboarding's step with it. */
+const sidebarOpen = computed(() => settings().sidebarVisible);
 import { CommandPalette } from "./src/overlays/CommandPalette";
 import { SessionSwitcher } from "./src/overlays/SessionSwitcher";
 import { ActivityPopover } from "./src/overlays/ActivityPopover";
@@ -59,6 +72,18 @@ function bindShortcuts() {
           // A keystroke the platform keeps for itself is left unbound.
         }
       }
+      // Windows' shell takes most Win+key combinations before the window
+      // sees them: the app takes its Super shortcuts (Omarchy's) with a
+      // keyboard hook while one of its windows is in front. Win+Space stays
+      // the system's: it switches the input method.
+      if (platform.os === "windows") {
+        const isSuper = (k: string) => /(^|\+)(super|win|cmd)\+/i.test(k);
+        const superKeys = Object.keys(table).filter((k) => isSuper(k) && !/\+space$/i.test(k));
+        if (superKeys.length > 0) {
+          const stop = Nex.captureSuperKeys(superKeys, (k: string) => table[k]?.({ keystroke: k }));
+          cleanup(() => void stop.then((s) => s()));
+        }
+      }
     });
   });
 }
@@ -89,13 +114,27 @@ function Workspace() {
       style={glassOn() ? glassGround(color("chrome")) : undefined}
       testID="workspace"
     >
-      <Toolbar />
-      <View class="flex-1 flex-row" style={{ paddingLeft: 8, paddingRight: 8, paddingBottom: 8 }}>
-        <View class="flex-1">
-          <PaneArea />
-          <Onboarding />
+      {sidebarOpen() ? (
+        // Rex's sidebar layout: the sidebar the window's full height, the
+        // panes from the window's top beside it, no toolbar above them.
+        <View class="flex-1 flex-row">
+          <SessionSidebar />
+          <View class="flex-1" style={{ paddingTop: 8, paddingRight: 8, paddingBottom: 8 }}>
+            <PaneArea captionInset={platform.os === "macos" ? 0 : CAPTION_WIDTH} />
+            <Onboarding />
+          </View>
         </View>
-      </View>
+      ) : (
+        <>
+          <Toolbar />
+          <View class="flex-1 flex-row" style={{ paddingLeft: 8, paddingRight: 8, paddingBottom: 8 }}>
+            <View class="flex-1">
+              <PaneArea captionInset={0} />
+              <Onboarding />
+            </View>
+          </View>
+        </>
+      )}
       <If when={overlay()?.kind === "palette"}>
         <CommandPalette />
       </If>
@@ -139,8 +178,11 @@ function App() {
         id="main"
         ref={(r) => (win = r)}
         title={title()}
-        titleBar={{ style: "hidden", height: 46 }}
+        // With the sidebar the panes' headers are the top edge (8 + 32 pt).
+        titleBar={{ style: "hidden", height: sidebarOpen() ? 40 : 46 }}
         minSize={{ width: 520, height: 320 }}
+        // Where the user left it: its place, size and mode, kept under its id.
+        restoreBounds
         transparent={windowMaterial().transparent}
         backdrop={windowMaterial().backdrop}
         onFocusChange={(e) => windowFocused.set(e.focused)}

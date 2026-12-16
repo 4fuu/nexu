@@ -12,6 +12,7 @@ mod keys;
 mod paint;
 mod stats;
 mod store;
+mod superkeys;
 mod terminal;
 
 use nsh_core::JsonValue;
@@ -79,6 +80,31 @@ impl Nex {
     /// `cd <path>`, a script's keys).
     pub fn send_text(pane: f64, text: String) {
         store::store_if_ready(|s| s.input(pane as u64, text.into_bytes()));
+    }
+
+    /// Takes the Super (Windows key) shortcuts in `keystrokes`
+    /// (`["super+enter", "super+shift+left"]`) on Windows while a window of
+    /// the app is in front, before the shell does, and calls `listener` with
+    /// the keystroke as given at each press. Later calls replace the list;
+    /// the returned function stops it. Elsewhere it takes nothing (the
+    /// keymap's bindings reach the app there).
+    pub fn capture_super_keys(keystrokes: JsonValue, #[args(keystroke)] listener: Callback<String>, _cx: &mut ModuleCx) -> Stop {
+        let keys: Vec<String> = serde_json::from_value(keystrokes).unwrap_or_default();
+        superkeys::set_taken(&keys);
+        #[cfg(windows)]
+        {
+            use futures_util::StreamExt;
+            let (tx, mut rx) = futures_channel::mpsc::unbounded::<String>();
+            superkeys::start(tx);
+            spawn(async move {
+                while let Some(k) = rx.next().await {
+                    listener.post(k);
+                }
+            });
+        }
+        #[cfg(not(windows))]
+        let _ = listener;
+        Stop::new(|| superkeys::set_taken(&[]))
     }
 
     /// This build's version.

@@ -33,7 +33,7 @@ Rex NSH reproduces the Rex app's design (source: `docs/design/rex-spec-part1.md`
 
 Toolbar 46 · tab pill 30 × 240 (capsule) · pane inset 8, radius 10, header 32 · popover radius 12, padding 6, field 30, rows 28 · palette 331 wide, 75 from the top · switcher anchored under the session pill · activity 301 wide, rows 44 · Settings: sidebar 214, rows 32; content 560; card radius 10, rows 39 (46 with a description) · toggles 36 × 20 · segmented 28 · buttons 22–30 capsules · shortcut chips 160 × 24.
 
-Type: system UI font (Segoe UI Variable on Windows, SF Pro on macOS) at 13 body / 11 captions / 15 bold page titles; terminal text in the terminal font (Cascadia Mono on Windows, SF Mono on macOS) at 14 (13 on macOS) with a 1.25 line.
+Type: system UI font (Segoe UI Variable on Windows, SF Pro on macOS) at 13 body / 11 captions / 15 bold page titles; terminal text in the terminal font (Meslo LG S, shipped with the app, on macOS; Cascadia Mono on Windows until NSH's canvas draws bundled fonts there) at 14 (13 on macOS) with a 1.25 line.
 
 ## Components
 
@@ -76,4 +76,4 @@ Durations come from `motion` and pass through `duration()` (Snappy ×1, Natural 
 2. Controls come from `src/ui`; never restyle a control in a feature.
 3. Show only what works: a setting the app does not honor is not shown.
 4. Keyboard first: every action has a command (`src/state/commands.ts`), a default shortcut where Rex has one (⌘ on macOS, Ctrl+Shift elsewhere so Ctrl+letters reach programs), and appears in the Command Palette.
-5. Closing names what ends and defaults to Keep Running.
+5. Closing names what ends and defaults to Cancel (Escape and Enter): the program keeps running.

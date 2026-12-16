@@ -1,19 +1,32 @@
-// The terminal's font when none is chosen: the best monospace each system
-// ships (Cascadia Mono on Windows 11, SF Mono on macOS), then the classics.
-// Fonts are not bundled: the terminal draws on a canvas, which on Windows
-// only finds installed families, while text measuring also finds the app's
-// registered ones, so a bundled family would measure as monospace and draw
-// as a proportional fallback.
+// The terminal's font when none is chosen. Meslo LG S ships with the app
+// (André Berg's open take on Apple's Menlo; Apache License 2.0,
+// assets/fonts/MesloLG-LICENSE.txt); importing a font file registers it
+// before the first frame.
+//
+// It leads where the terminal's canvas draws app-registered fonts: macOS,
+// which registers them for the whole process. On Windows NSH's canvas takes
+// them only from #5661 on (after 0.9.0), and Linux is not checked yet, so
+// there the installed families lead until then: a family the canvas cannot
+// find would measure as monospace and draw as a proportional fallback.
 
 import { platform } from "nsh";
+import meslo from "../../assets/fonts/MesloLGS-Regular.ttf";
+import "../../assets/fonts/MesloLGS-Bold.ttf";
+import "../../assets/fonts/MesloLGS-Italic.ttf";
+import "../../assets/fonts/MesloLGS-BoldItalic.ttf";
+
+/** The bundled family ("Meslo LG S"). */
+export const BUNDLED_FONT: string = meslo || "Meslo LG S";
+
+/** Whether the canvas draws registered fonts, so the bundled one can lead. */
+// TODO: add Windows with the NSH release that has #5661.
+const CANVAS_DRAWS_BUNDLED_FONTS = platform.os === "macos";
+
+const installed: string[] =
+  platform.os === "windows" ? ["Cascadia Mono", "Consolas"] : platform.os === "macos" ? ["SF Mono", "Menlo"] : ["DejaVu Sans Mono", "Liberation Mono"];
 
 /** The default family list, best first. */
-export const TERMINAL_FONTS: string[] =
-  platform.os === "windows"
-    ? ["Cascadia Mono", "Cascadia Code", "Consolas"]
-    : platform.os === "macos"
-      ? ["SF Mono", "Menlo"]
-      : ["JetBrains Mono", "Cascadia Mono", "DejaVu Sans Mono", "Liberation Mono", "Noto Sans Mono"];
+export const TERMINAL_FONTS: string[] = CANVAS_DRAWS_BUNDLED_FONTS ? [BUNDLED_FONT, ...installed] : [...installed, BUNDLED_FONT];
 
 /** The name Settings shows for the default family. */
 export const TERMINAL_FONT: string = TERMINAL_FONTS[0];

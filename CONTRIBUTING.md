@@ -52,6 +52,11 @@ Environment: `NEX_HOME` (where the server writes its endpoint), `NEX_NO_DAEMON` 
 
 On Windows MSVC, libghostty-vt's prebuilt library links with `rust-lld` (`.cargo/config.toml`); no Zig is needed.
 
+On Windows, Nex runs shells through the current ConPTY (Microsoft's `conpty.dll` and `OpenConsole.exe`), not the one
+Windows ships, which mangles a prompt's OSC 133 marks (Nushell then scrolls the screen a line per key typed).
+`scripts/fetch-conpty.sh <dir>` puts it beside a program: the release does it for `Nex.exe`; do it once for the
+development host (`.nsh/rust/target/debug`) and beside `nexd.exe` when you install it.
+
 ## Rules
 
 - Build interfaces from `src/ui`; a missing look becomes a `ui` variant first. File names in `src/ui` are lowercase.

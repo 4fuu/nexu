@@ -812,6 +812,7 @@ mod bench {
             italic: "italic 14px monospace".into(),
             bold_italic: "italic bold 14px monospace".into(),
             cell_w: 8.4,
+            advance: 8.4,
             line_h: 18.0,
             baseline: 14.0,
             font_size: 14.0,

@@ -15,11 +15,12 @@ import { bindingsOf, commandsById, openFind } from "../state/commands";
 import { requestClosePane } from "../state/closing";
 import { BASE_LINE, blinkPeriod, settings } from "../state/settings";
 import { showToast } from "../state/toasts";
-import { find, openPalette, overlay, registerTerminal, selectedPanes, settingsOpen, terminalRef, unregisterTerminal, windowFocused } from "../state/ui";
+import { dialogsOpen, find, openPalette, overlay, registerTerminal, selectedPanes, settingsOpen, terminalRef, unregisterTerminal, windowFocused } from "../state/ui";
 import { ActivityWord, color, glassAlpha, glassOn, Icon, IconButton, shortcutLabel, terminalFamilies, translucent } from "../ui";
 import { FindBar } from "../overlays/FindBar";
 import { computeRects, dragShares, withShares, type DividerRect } from "./layout";
-import { paneTitle } from "./titles";
+import { paneTitle, paneTitleParts } from "./titles";
+import { TitleLabel } from "./TitleLabel";
 
 const HEADER = 32;
 
@@ -55,7 +56,7 @@ function terminalMenu(pane: number, hasSelection: boolean, at?: { x: number; y: 
   );
 }
 
-function PaneCard(props: { id: number; tab: TabInfo; x: number; y: number; w: number; h: number; visible: boolean }) {
+function PaneCard(props: { id: number; tab: TabInfo; x: number; y: number; w: number; h: number; visible: boolean; headerInset?: number }) {
   let ref: NexTerminalRef | undefined;
   const info = () => paneInfo(props.id);
   const focused = () => props.tab.focused === props.id;
@@ -76,6 +77,9 @@ function PaneCard(props: { id: number; tab: TabInfo; x: number; y: number; w: nu
     if (content && multi() && !focused() && !zoomed()) d = 0.28;
     if (settings().fadeForInactiveWindows && !windowFocused()) d = Math.max(d, 0.18);
     if (find()?.pane === props.id) d = Math.max(d, 0.35);
+    // Behind a dialog the terminals recede: the dialog is see-through, and
+    // their text would otherwise read through it.
+    if (dialogsOpen() > 0) d = Math.max(d, 0.7);
     return d;
   };
   // While Find is open the pane's ground darkens, so the bar and the
@@ -115,26 +119,29 @@ function PaneCard(props: { id: number; tab: TabInfo; x: number; y: number; w: nu
       {headerShown() ? (
         <View
           class="flex-row items-center pl-3 pr-1.5 gap-1.5"
-          style={{ height: HEADER, opacity: !focused() && multi() && settings().fadeInactive.startsWith("surface") ? 0.6 : 1 }}
+          style={{ height: HEADER, marginRight: props.headerInset ?? 0, opacity: !focused() && multi() && settings().fadeInactive.startsWith("surface") ? 0.6 : 1 }}
           onPress={() => A.focusPane(props.id)}
           onContextMenu={() => terminalMenu(props.id, !!selectedPanes()[props.id])}
         >
           <Icon name="terminal" size={13} tone="foreground" />
-          <Text class="line-clamp-1 flex-1 text-[13px] text-foreground">
-            {paneTitle(info())}
-          </Text>
+          <TitleLabel class="flex-1" parts={paneTitleParts(info())} />
           {activity() !== "Idle" ? <ActivityWord activity={activity()} message={info()?.activity_message} /> : null}
           {info()?.progress != null ? <Text class="text-[11px] text-fg-muted">{`${info()!.progress}%`}</Text> : null}
-          <IconButton variant="pane" icon="splitRight" label={labelWith("Split Right", "pane.splitRight")} onPress={() => A.split(props.id, "Right")} />
-          <IconButton variant="pane" icon="splitDown" label={labelWith("Split Down", "pane.splitDown")} onPress={() => A.split(props.id, "Down")} />
-          <IconButton
-            variant="pane"
-            icon={zoomed() ? "unzoom" : "zoom"}
-            label={labelWith(zoomed() ? "Unzoom Pane" : "Zoom Pane", "pane.zoom")}
-            disabled={!multi()}
-            onPress={() => A.zoom(props.id)}
-          />
-          <IconButton testID="pane-close" variant="pane" icon="close" label={labelWith("Close Pane", "pane.close")} disabled={!multi()} onPress={() => requestClosePane(props.id)} />
+          {/* Rex: the pane's buttons show on the focused pane, and on a hovered one. */}
+          {focused() || hovered() ? (
+            <>
+              <IconButton variant="pane" icon="splitRight" label={labelWith("Split Right", "pane.splitRight")} onPress={() => A.split(props.id, "Right")} />
+              <IconButton variant="pane" icon="splitDown" label={labelWith("Split Down", "pane.splitDown")} onPress={() => A.split(props.id, "Down")} />
+              <IconButton
+                variant="pane"
+                icon={zoomed() ? "unzoom" : "zoom"}
+                label={labelWith(zoomed() ? "Unzoom Pane" : "Zoom Pane", "pane.zoom")}
+                disabled={!multi()}
+                onPress={() => A.zoom(props.id)}
+              />
+              <IconButton testID="pane-close" variant="pane" icon="close" label={labelWith("Close Pane", "pane.close")} disabled={!multi()} onPress={() => requestClosePane(props.id)} />
+            </>
+          ) : null}
         </View>
       ) : null}
       <NexTerminal
@@ -212,7 +219,7 @@ function Divider(props: { d: DividerRect; onDragStart: (d: DividerRect, at: numb
   );
 }
 
-export function PaneArea() {
+export function PaneArea(props: { captionInset: number }) {
   const size = signal({ w: 0, h: 0 });
   const drag = signal<{ d: DividerRect; start: number; shares: number[] } | null>(null);
   const tab = currentTab;
@@ -280,6 +287,9 @@ export function PaneArea() {
               w={z() ? size().w : (r()?.w ?? 0)}
               h={z() ? size().h : (r()?.h ?? 0)}
               visible={visible() && !!r()}
+              // The pane at the top right keeps its header clear of the
+              // window's buttons.
+              headerInset={(z() ? true : (r()?.y ?? 1) === 0 && (r()?.x ?? 0) + (r()?.w ?? 0) >= size().w - 1) ? props.captionInset : 0}
             />
           );
         }}

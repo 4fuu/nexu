@@ -9,7 +9,7 @@ const OUT = "C:/Users/jason/AppData/Local/Temp/claude/3c916c082e1098b8/8ab65080-
 const desktop = {
   width: 1302,
   height: 760,
-  storage: { "nex.settings.v1": JSON.stringify({ onboarded: true }) },
+  storage: { "nex.settings.v1": JSON.stringify({ onboarded: true, sidebarVisible: false, revision: 4 }) },
 };
 
 test("surfaces", async () => {
@@ -33,11 +33,10 @@ test("surfaces", async () => {
   await app.screenshot(`${OUT}/04-palette-filter.png`);
   await app.press("id:palette-backdrop", { position: { x: 10, y: 700 } });
 
-  await app.press("id:session-pill");
+  await app.keyboard.press("ctrl+shift+k");
   await app.wait(600);
   await app.screenshot(`${OUT}/05-switcher.png`);
-  await app.press("id:switcher-input");
-  await app.press("id:session-pill");
+  await app.keyboard.press("escape");
 
   await app.press("id:toolbar-activity");
   await app.wait(600);

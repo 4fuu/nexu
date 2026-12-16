@@ -50,6 +50,10 @@ export const settingsPage = signal<string>("general");
 export const diagnosticsOpen = signal(false);
 
 /** Panes awaiting close confirmation. */
+/** How many dialogs are open: the terminals fade behind them, so a
+ * translucent dialog stays legible over busy output. */
+export const dialogsOpen = signal(0);
+
 export const confirmClose = signal<{ title: string; body: string; confirm: string; run: () => void } | null>(null);
 
 /** Terminal refs by pane id, so commands reach the focused terminal. */

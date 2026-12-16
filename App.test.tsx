@@ -12,8 +12,9 @@ const desktop = {
   width: 1302,
   height: 760,
   platform: "windows" as const,
-  // Rex's own keys, which the labels below name (Windows starts on Omarchy's).
-  storage: { "nex.settings.v1": JSON.stringify({ onboarded: true, keymap: "default" }) },
+  // Rex's own keys, which the labels below name; the toolbar layout (the
+  // tab strip above the panes), which most tests drive.
+  storage: { "nex.settings.v1": JSON.stringify({ onboarded: true, keymap: "default", sidebarVisible: false, revision: 4 }) },
 };
 
 async function start() {
@@ -69,20 +70,38 @@ test("renaming a tab from the palette", async () => {
 
 test("the session switcher creates a named session and switches to it", async () => {
   const app = await start();
-  await app.press("id:session-pill");
+  await app.keyboard.press("ctrl+shift+k");
   await app.waitFor("id:session-switcher");
   await app.type("id:switcher-input", "lunar-basin");
   await app.submit("id:switcher-input");
-  // The title bar shows only the stack glyph; the session name is its accessible label.
-  await app.waitUntil(() => app.count("label:Session lunar-basin") === 1, { timeout: 10000 });
+  // The sessions' button names the current session to assistive technologies.
+  await app.waitUntil(() => app.count("label:Sessions: lunar-basin") === 1, { timeout: 10000 });
+});
+
+test("the sidebar shows by default: sessions with their tabs; it hides and comes back", async () => {
+  const app = await open("./App.tsx", { ...desktop, storage: { "nex.settings.v1": JSON.stringify({ onboarded: true, keymap: "default" }) } });
+  await app.waitFor("id:session-sidebar", { timeout: 20000 });
+  await app.waitFor("id:sidebar-tab-0", { timeout: 20000 });
+  // The tabs live in the sidebar: no tab strip above the panes.
+  expect(app.shows("id:tab-0")).toBe(false);
+  await app.press("id:toolbar-new-tab");
+  await app.waitFor("id:sidebar-tab-1", { timeout: 10000 });
+  await app.press("id:sidebar-new-session");
+  await app.waitFor("id:sidebar-session-1", { timeout: 10000 });
+  // Its toggle hides it; the toolbar's stack button brings it back.
+  await app.press("id:session-pill");
+  await app.waitFor("id:tab-0", { timeout: 10000 });
+  expect(app.shows("id:session-sidebar")).toBe(false);
+  await app.press("id:session-pill");
+  await app.waitFor("id:session-sidebar");
 });
 
 test("splitting from the pane header adds a pane; zoom and close become available", async () => {
   const app = await start();
   await app.press("label:Split Right (Ctrl+Shift+D)");
-  // Two panes: each header has its own Zoom and Close, enabled now.
-  // Two panes: each header has its own Close, enabled now.
-  await app.waitUntil(() => app.count("id:pane-close") === 2, { timeout: 10000 });
+  // Two panes; the focused one (the new one) shows its buttons, Close
+  // enabled now that there is another pane.
+  await app.waitUntil(() => app.count("id:pane-area") === 1 && app.count("id:pane-close") === 1, { timeout: 10000 });
 });
 
 test("Settings opens on its own window and changes the pane style", async () => {

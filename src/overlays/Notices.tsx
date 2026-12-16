@@ -80,7 +80,7 @@ export function Toasts(props: { onShowPane: (pane: number) => void }) {
   );
 }
 
-/** "Close this tab?" with Keep Running as the default (Enter, Escape). */
+/** "Close this tab?" with Cancel as the default (Enter, Escape). */
 export function ConfirmClose() {
   return (
     <If when={confirmClose()}>
@@ -90,11 +90,11 @@ export function ConfirmClose() {
           title={c().title}
           body={c().body}
           icon="warning"
-          cancel={{ label: "Keep Running", variant: "primary", testID: "confirm-keep", run: () => confirmClose.set(null) }}
+          cancel={{ label: "Cancel", testID: "confirm-keep", run: () => confirmClose.set(null) }}
           actions={[
             {
               label: c().confirm,
-              variant: "destructive",
+              variant: "danger",
               testID: "confirm-close-action",
               run: () => {
                 const run = c().run;

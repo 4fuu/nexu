@@ -214,7 +214,7 @@ export const defaultSettings: Settings = {
   terminalAnchoring: "top",
   shortcuts: {},
   onboarded: false,
-  sidebarVisible: false,
+  sidebarVisible: true,
   // Linux (where Omarchy's Hyprland lives) starts on Omarchy's keys; macOS
   // and Windows on Rex's (Windows keeps Win+arrows, Win+1…9, Win+Space and
   // Win+Tab for itself, so Super keys rarely reach an app there).
@@ -222,7 +222,7 @@ export const defaultSettings: Settings = {
   autoDownloadUpdates: true,
   autoInstallUpdates: true,
   lastUpdateCheck: null,
-  revision: 3,
+  revision: 4,
 };
 
 const KEY = "nex.settings.v1";
@@ -263,7 +263,10 @@ export async function loadSettings(): Promise<void> {
         if (stored.fontSize === 12) delete stored.fontSize;
         if (platform.os === "windows" && stored.keymap === "omarchy") delete stored.keymap;
       }
-      stored.revision = 3;
+      // Before revision 4 the session sidebar did not exist: the saved
+      // `sidebarVisible: false` was the old default, so it opens now.
+      if ((stored.revision ?? 1) < 4) delete stored.sidebarVisible;
+      stored.revision = 4;
       settings.set(merge(defaultSettings, stored));
     }
   } catch {

@@ -50,6 +50,7 @@ jobs:
           key: release-${{ matrix.asset }}
           workspaces: |
             crates/nex-core
+            crates/nexd
             ext/nex-native
 
       - uses: native-shell/setup-nsh@v1
@@ -69,13 +70,19 @@ jobs:
           args=(--build "$(( major * 10000 + minor * 100 + patch ))" --app-version "$version")
           out="$RUNNER_TEMP/out"
           mkdir -p dist
+          # The session server: beside the app, sessions outlive it.
+          cargo build --release --manifest-path crates/nexd/Cargo.toml
           case "${{ matrix.platform }}" in
             windows)
               nsh package --target windows -o "$out" "${args[@]}"
+              cp crates/nexd/target/release/nexd.exe "$out/Nex/"
+              # The current ConPTY beside Nex.exe and nexd.exe (see the script).
+              scripts/fetch-conpty.sh "$out/Nex" x64
               (cd "$out" && 7z a -tzip "$GITHUB_WORKSPACE/dist/$ASSET" Nex > /dev/null)
               ;;
             macos)
               nsh package --target macos --arch aarch64 -o "$out" "${args[@]}"
+              cp crates/nexd/target/release/nexd "$out/Nex.app/Contents/MacOS/"
               COPYFILE_DISABLE=1 tar -czf "dist/$ASSET" -C "$out" Nex.app
               ;;
           esac

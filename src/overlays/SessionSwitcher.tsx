@@ -82,7 +82,6 @@ export function SessionSwitcher() {
         <PanelFrame width={size.switcherWidth} testID="session-switcher">
           <View onPress={() => {}}>
             <PanelSearch
-              header
               testID="switcher-input"
               placeholder="Filter or create…"
               value={query()}

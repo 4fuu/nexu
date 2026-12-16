@@ -249,6 +249,8 @@ struct View_ {
     blink_on: Signal<bool>,
     drag: Rc<Cell<Option<DragKind>>>,
     sink_sent: Rc<RefCell<String>>,
+    /// The hidden input's text as last reported, sent or not.
+    sink_latest: Rc<RefCell<String>>,
     composing: Rc<Cell<bool>>,
     wheel_acc: Rc<Cell<f32>>,
     last_cell: Rc<Cell<(u16, u16)>>,
@@ -538,7 +540,9 @@ impl View_ {
 
     fn wheel(&self, e: &WheelEvent) {
         let m = self.metrics.get_untracked();
-        let lines = match e.delta {
+        // NSH's wheel `y` is positive toward the end (down), as the DOM's;
+        // below, positive is toward the top (wheel up, button four).
+        let lines = -match e.delta {
             WheelDelta::Lines(p) => p.y * 3.0,
             WheelDelta::Points(p) => p.y.0 / m.line_h,
         };
@@ -721,6 +725,8 @@ impl View_ {
     }
 
     fn sink_changed(&self, text: &str) {
+        *self.sink_latest.borrow_mut() = text.to_owned();
+        // While composing, the text is the input method's until it ends.
         if self.composing.get() {
             return;
         }
@@ -751,8 +757,18 @@ impl View_ {
     }
 
     fn sink_composed(&self, c: &Composition) {
+        let ended = self.composing.get() && !c.composing;
         self.composing.set(c.composing);
         self.composition.set(c.composing.then(|| c.text.clone()));
+        // The commit's change comes before the composition's end, while it
+        // is still composing, so it was held: send it now. Without this, a
+        // commit the input method makes as it is switched off (the letters
+        // typed so far) stayed in the hidden input and went out with the
+        // next commit. A cancelled composition changes no text: nothing goes.
+        if ended {
+            let text = self.sink_latest.borrow().clone();
+            self.sink_changed(&text);
+        }
     }
 }
 
@@ -844,16 +860,21 @@ pub fn NexTerminal(props: NexTerminalProps, cx: Scope<NexTerminalEvent>) -> impl
         let size = props.font_size.get().clamp(6.0, 72.0) as f32;
         let font = format!("{size}px {family}");
         let tm = text_metrics(&font, "0000000000");
-        let cell_w = (tm.width.0 / 10.0 + props.letter_spacing.get() as f32).max(1.0);
+        let advance = tm.width.0 / 10.0;
+        let cell_w = (advance + props.letter_spacing.get() as f32).max(1.0);
         let line_h = (size * props.line_height.get().clamp(0.8, 3.0) as f32).round().max(1.0);
         let (ascent, descent) = (tm.ascent.0, tm.descent.0);
         let baseline = ((line_h - (ascent + descent)) / 2.0 + ascent).round();
         Metrics {
-            bold: format!("bold {font}"),
+            // Bold is semibold (600): a monospace's 700 fills its counters at
+            // terminal sizes, more so with the grayscale antialiasing a
+            // canvas gets, and bold text then reads as a smudge.
+            bold: format!("600 {font}"),
             italic: format!("italic {font}"),
-            bold_italic: format!("italic bold {font}"),
+            bold_italic: format!("italic 600 {font}"),
             font,
             cell_w,
+            advance,
             line_h,
             baseline,
             font_size: size,
@@ -880,6 +901,7 @@ pub fn NexTerminal(props: NexTerminalProps, cx: Scope<NexTerminalEvent>) -> impl
         blink_on: signal(true),
         drag: Rc::new(Cell::new(None)),
         sink_sent: Rc::new(RefCell::new(String::new())),
+        sink_latest: Rc::new(RefCell::new(String::new())),
         composing: Rc::new(Cell::new(false)),
         wheel_acc: Rc::new(Cell::new(0.0)),
         last_cell: Rc::new(Cell::new((u16::MAX, u16::MAX))),

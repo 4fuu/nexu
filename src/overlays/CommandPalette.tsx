@@ -354,14 +354,13 @@ export function CommandPalette() {
       testID="palette-backdrop"
       onLayout={(e) => {
         const h = e?.bounds?.size?.height;
-        if (h) room.set(h - 75 - 42 - 6 - 34 - 24);
+        if (h) room.set(h - 75 - 30 - 6 - 34 - 24);
       }}
     >
       <View class="absolute left-0 right-0 items-center" style={{ top: 75 }}>
         <PanelFrame width={331} testID="command-palette">
           <View onPress={() => {}}>
             <PanelSearch
-              header
               testID="palette-input"
               placeholder={placeholder()}
               value={query()}

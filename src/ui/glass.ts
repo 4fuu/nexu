@@ -4,9 +4,9 @@
 //
 // - macOS 26 and later: Liquid Glass (`glassEffect`) over a transparent
 //   window.
-// - Windows 11: the window's Acrylic backdrop (the desktop behind it,
-//   blurred by the compositor), switched on and off as the style changes;
-//   popovers blur what the window draws behind them (`backdropFilter`).
+// - Windows 11: Acrylic, the desktop behind blurred by the compositor, as
+//   an accent: the window and its panes keep nearly all of their colour,
+//   and what is behind only tints them.
 // - Elsewhere: the same tints over an opaque window.
 //
 // Colours stay theme tokens: glass only lowers their opacity.
@@ -20,20 +20,27 @@ export const glassOn = computed(() => settings().interfaceStyle === "glass");
 const mac = platform.os === "macos";
 const windows = platform.os === "windows";
 
-/** How much of each surface's own colour stays over the glass. The system
- * glass of macOS carries its own frost; Acrylic is clearer, so Windows keeps
- * a little more of each colour. */
+/** How much of each surface's own colour stays over the glass. */
 export const glassAlpha = {
-  /** The window ground around the panes: a wash of the theme. */
-  ground: mac ? 0.38 : 0.32,
-  /** A pane's terminal ground: enough to keep text legible. */
-  pane: mac ? 0.62 : 0.55,
-  /** Popovers and dialogs over glass. Off macOS the window's own blur does
-   * not reach the terminals' canvases under a popover, so their text would
-   * show through crisp: the panel keeps nearly all of its colour there. */
-  panel: mac ? 0.32 : 0.95,
-  /** Popovers and dialogs in Classic: the window only just showing. */
-  panelClassic: 0.97,
+  /** The window ground around the panes: a wash of the theme over the
+   * material. On Windows the same as the panes': Acrylic's own grey makes a
+   * thinner wash read lighter than the panes, so the window and its panes
+   * would look like two materials; at one opacity they are one sheet of
+   * glass, the panes told apart by the theme's step and their hairline. */
+  ground: mac ? 0.8 : 0.84,
+  /** A pane's terminal ground: the material glowing through, calm under
+   * the text. */
+  pane: mac ? 0.96 : 0.76,
+  /** Popovers over glass. Off macOS there is no blur to lean on (see
+   * `frosted`), so they keep nearly all of their colour. */
+  panel: mac ? 0.72 : 1,
+  /** Popovers in Classic. */
+  panelClassic: mac ? 0.97 : 1,
+  /** Dialogs, over terminals that recede behind them. */
+  dialog: mac ? 0.72 : 0.92,
+  dialogClassic: 0.92,
+  /** The selected tab: a lighter pill inside the tab strip's glass. */
+  tab: 0.55,
 } as const;
 
 /** `#rrggbb` (or `#rrggbbaa`) at opacity `a`; other forms come back as they are. */
@@ -45,10 +52,10 @@ export function translucent(c: string, a: number): string {
   return `rgba(${(v >> 16) & 255}, ${(v >> 8) & 255}, ${v & 255}, ${+(base * a).toFixed(3)})`;
 }
 
-/** The main window's attributes. Whether a window can show what is behind
- * it is fixed when it opens (before the settings load), and the style can
- * change while it is open, so the window always can: transparent on macOS,
- * on Acrylic on Windows. Classic paints an opaque ground over it. */
+/** The main window's attributes. Whether a window can show its material is
+ * fixed when it opens (before the settings load), and the style can change
+ * while it is open, so the window always has it: transparent on macOS, on
+ * Acrylic on Windows. Classic paints an opaque ground over it. */
 export function windowMaterial(): { transparent: boolean; backdrop: "none" | "popover" } {
   return { transparent: mac, backdrop: windows ? "popover" : "none" };
 }
@@ -75,14 +82,19 @@ export function glassControl(interactive = true) {
   };
 }
 
-/** A popover's or dialog's frosted fill: what is behind it blurred, under a
- * wash of the panel colour (clearer under Glass than in Classic). */
-export function frosted(panel: string) {
+/** A popover's, toast's or dialog's fill. On macOS: Liquid Glass under
+ * Glass, a frosted blur in Classic, under a wash of the panel colour.
+ * Elsewhere the panel colour alone, all but opaque: Windows' backdrop
+ * blur does not reach the terminals' canvases and, on a partial redraw,
+ * reads the view's own last frame, leaving a ghost of its text. */
+export function frosted(panel: string, kind: "popover" | "dialog" = "popover") {
   const glass = glassOn();
+  const alpha = kind === "dialog" ? (glass ? glassAlpha.dialog : glassAlpha.dialogClassic) : glass ? glassAlpha.panel : glassAlpha.panelClassic;
+  if (!mac) return { backgroundColor: translucent(panel, alpha) };
   return {
     ...(glass ? { glassEffect: "regular" as const } : {}),
     backdropFilter: glass ? "blur(28px) saturate(1.7)" : "blur(24px) saturate(1.4)",
-    backgroundColor: translucent(panel, glass ? glassAlpha.panel : glassAlpha.panelClassic),
+    backgroundColor: translucent(panel, alpha),
   };
 }
 

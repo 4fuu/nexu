@@ -9,14 +9,14 @@ test("tinted theme", async () => {
   const app = await open("../App.tsx", {
     width: 1302,
     height: 760,
-    storage: { "nex.settings.v1": JSON.stringify({ onboarded: true, darkTheme: "abyssal-trench", colorScheme: "dark" }) },
+    storage: { "nex.settings.v1": JSON.stringify({ onboarded: true, darkTheme: "abyssal-trench", colorScheme: "dark", sidebarVisible: false, revision: 4 }) },
   });
   await app.waitFor("id:tab-0", { timeout: 30000 });
   await app.wait(2000);
-  await app.press("id:session-pill");
+  await app.keyboard.press("ctrl+shift+k");
   await app.wait(600);
   await app.screenshot(`${OUT}/12-tinted-switcher.png`);
-  await app.press("id:session-pill");
+  await app.keyboard.press("escape");
   await app.press("id:toolbar-palette");
   await app.wait(600);
   await app.screenshot(`${OUT}/13-tinted-palette.png`);

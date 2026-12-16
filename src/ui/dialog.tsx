@@ -1,19 +1,20 @@
-// Modal surfaces: a centred dialog over a scrim (confirmations), in Rex's
-// panel chrome. Escape and the scrim cancel; the default action is the
-// safe one.
+// Modal surfaces: a centred dialog over a scrim (confirmations). Escape,
+// Enter and the scrim cancel: the safe action is the default.
 //
-// Layout, as Rex's alerts and sheet footers: the icon in a soft round well
-// beside the title and message, then a right-aligned row of 30 pt capsules.
-// The safe action is the blue default (white label); the others sit
-// beside it as quieter capsules (a destructive one red on dark red).
+// Layout: the message (an icon in its tone beside the title, the body
+// under it), then a footer bar under a hairline, a shade darker, with the
+// actions on the right: Cancel quiet (a faint fill, a hairline and its Esc
+// key), the action that ends something solid red with a white label.
 
-import { cleanup, keymap, Text, View, type JSX } from "nsh";
+import { cleanup, keymap, platform, Text, View, type JSX } from "nsh";
 import { Button, type ButtonVariant } from "./button";
 import { Icon } from "./icon";
 import type { IconName } from "./icons";
+import { Keycap } from "./marks";
 import { PanelFrame } from "./panel";
 import { color, type ColorToken } from "./tokens";
-import { translucent } from "./glass";
+import { glassOn, translucent } from "./glass";
+import { dialogsOpen } from "../state/ui";
 
 export interface DialogAction {
   label: string;
@@ -34,36 +35,73 @@ export function Dialog(props: {
   testID?: string;
   children?: JSX.Element;
 }) {
+  dialogsOpen.update((n) => n + 1);
+  cleanup(() => dialogsOpen.update((n) => n - 1));
   // Over the focused view too: the terminal under the dialog keeps the
   // keyboard and binds Escape and Return itself.
   cleanup(keymap.bind({ escape: () => props.cancel.run(), enter: () => props.cancel.run() }, { when: "always", overFocused: true }));
-  const tone = () => props.iconTone ?? "status-blocked";
+  if (glassOn() && platform.os === "macos") {
+    // Liquid Glass alert (macOS 26, as Rex draws it): one rounded glass card,
+    // the symbol above a left-aligned title and message, and the buttons
+    // sharing the full width as capsules.
+    return (
+      <View
+        class="absolute inset-0 items-center justify-center"
+        style={{ backgroundColor: translucent(color("scrim"), 0.35) }}
+        onPress={() => props.cancel.run()}
+      >
+        <PanelFrame width={props.width ?? 300} radius={22} testID={props.testID} elevation="dialog">
+          <View class="p-3.5 gap-3" onPress={() => {}} role="alert">
+            {props.icon ? <Icon name={props.icon} size={28} tone={props.iconTone ?? "status-blocked"} /> : null}
+            <View class="gap-1">
+              <Text role="header" class="text-[13px] font-bold text-foreground">
+                {props.title}
+              </Text>
+              {props.body ? <Text class="text-[12px] text-fg-secondary">{props.body}</Text> : null}
+              {props.children}
+            </View>
+            <View class="flex-row gap-2 pt-1">
+              {props.actions.map((a) => (
+                <Button testID={a.testID} label={a.label} variant={a.variant ?? "danger"} size="lg" grow onPress={a.run} />
+              ))}
+              <Button testID={props.cancel.testID} label={props.cancel.label} variant={props.cancel.variant ?? "quiet"} size="lg" grow onPress={props.cancel.run} />
+            </View>
+          </View>
+        </PanelFrame>
+      </View>
+    );
+  }
   return (
     <View class="absolute inset-0 items-center justify-center bg-scrim" onPress={() => props.cancel.run()}>
       <PanelFrame width={props.width ?? 380} testID={props.testID} elevation="dialog">
-        <View class="px-2.5 pt-2.5 pb-1.5 gap-4" onPress={() => {}} role="alert">
-          <View class="flex-row gap-3 items-start">
+        {/* The frame pads 6 pt; the footer bleeds to its edges. */}
+        <View onPress={() => {}} role="alert">
+          <View class="flex-row gap-2.5 items-start px-2.5 pt-2.5 pb-3.5">
             {props.icon ? (
-              <View
-                class="w-[34px] h-[34px] rounded-full items-center justify-center"
-                style={{ backgroundColor: translucent(color(tone()), 0.16) }}
-              >
-                <Icon name={props.icon} size={18} tone={tone()} />
+              <View class="pt-px">
+                <Icon name={props.icon} size={17} tone={props.iconTone ?? "status-blocked"} />
               </View>
             ) : null}
-            <View class="flex-1 gap-1 pt-0.5">
+            <View class="flex-1 gap-1">
               <Text role="header" class="text-[14px] font-semibold text-foreground">
                 {props.title}
               </Text>
-              {props.body ? <Text class="text-[12px] leading-[17px] text-fg-secondary">{props.body}</Text> : null}
+              {props.body ? <Text class="text-[12.5px] leading-[18px] text-fg-secondary">{props.body}</Text> : null}
               {props.children}
             </View>
           </View>
-          <View class="flex-row justify-end gap-2">
+          <View class="-mx-1.5 -mb-1.5 px-3 py-2.5 flex-row justify-end items-center gap-2 border-t border-panel-separator bg-dialog-footer">
+            <Button
+              testID={props.cancel.testID}
+              label={props.cancel.label}
+              variant={props.cancel.variant ?? "quiet"}
+              size="dialog"
+              onPress={props.cancel.run}
+              trailing={<Keycap label="Esc" muted />}
+            />
             {props.actions.map((a) => (
-              <Button testID={a.testID} label={a.label} variant={a.variant ?? "secondary"} size="lg" onPress={a.run} />
+              <Button testID={a.testID} label={a.label} variant={a.variant ?? "danger"} size="dialog" onPress={a.run} />
             ))}
-            <Button testID={props.cancel.testID} label={props.cancel.label} variant={props.cancel.variant ?? "primary"} size="lg" onPress={props.cancel.run} />
           </View>
         </View>
       </PanelFrame>

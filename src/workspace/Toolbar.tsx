@@ -17,8 +17,9 @@ import { requestCloseTab } from "../state/closing";
 import { setSetting, settings } from "../state/settings";
 import { newTabWithShell, shellChoices } from "../state/shell";
 import { openPalette, overlay } from "../state/ui";
-import { color, colorTransition, glassOn, glassPill, Icon, IconButton, ProgressBar, ShellTile, StatusDot, shortcutLabel } from "../ui";
-import { tabActivity, tabBell, tabProgress, tabTitle } from "./titles";
+import { color, colorTransition, glassAlpha, glassControl, glassOn, translucent, Icon, IconButton, ProgressBar, ShellTile, StatusDot, shortcutLabel } from "../ui";
+import { tabActivity, tabBell, tabProgress, tabTitle, tabTitleParts } from "./titles";
+import { TitleLabel } from "./TitleLabel";
 
 function hint(commandId: string): string {
   const c = commandsById.get(commandId);
@@ -27,19 +28,22 @@ function hint(commandId: string): string {
   return c ? (s ? `${c.title.replace("...", "")} (${s})` : c.title) : "";
 }
 
+/** The sessions' button: it shows and hides the session sidebar (the
+ * Session Switcher stays on its key and in the palette). */
 function SessionPill() {
-  const open = computed(() => overlay()?.kind === "switcher");
+  const open = computed(() => settings().sidebarVisible);
   return (
     <View
       testID="session-pill"
       role="button"
-      accessibilityLabel={`Session ${currentSession()?.name ?? ""}`}
-      tooltip={`${currentSession()?.name ?? "Nex"} — ${hint("session.change")}`}
+      accessibilityLabel={`Sessions: ${currentSession()?.name ?? ""}`}
+      accessibilityState={{ selected: open() }}
+      tooltip={hint("view.toggleSidebar")}
       class={`h-[30px] w-[30px] items-center justify-center rounded-full ${
         open() ? "bg-session-pill" : "hover:bg-session-pill"
       }`}
       style={colorTransition()}
-      onPress={() => overlay.set(open() ? null : { kind: "switcher" })}
+      onPress={() => setSetting("sidebarVisible", !open())}
     >
       {/* Rex shows the session as a bare stack glyph; its name lives in the tooltip and the switcher. */}
       <Icon name="stack" size={16} tone={open() ? "foreground" : "toolbar-icon"} />
@@ -99,9 +103,9 @@ function TabPill(props: { tab: TabInfo; index: number }) {
           ? glassOn()
             ? "border-glass-rim"
             : "bg-tab border-tab-border"
-          : "border-transparent hover:bg-tab-hover"
+          : `border-transparent ${glassOn() ? "hover:bg-glass-hover" : "hover:bg-tab-hover"}`
       } ${fill() ? "flex-1 min-w-[120px] max-w-[320px]" : "w-[240px]"}`}
-      style={{ flexShrink: 1, minWidth: 44, ...colorTransition(), ...(active() && glassOn() ? glassPill(color("tab")) : {}) }}
+      style={{ flexShrink: 1, minWidth: 44, ...colorTransition(), ...(active() && glassOn() ? { backgroundColor: translucent(color("tab"), glassAlpha.tab) } : {}) }}
       onMouseEnter={() => hovered.set(true)}
       onMouseLeave={() => hovered.set(false)}
       onPress={(e: any) => {
@@ -112,9 +116,7 @@ function TabPill(props: { tab: TabInfo; index: number }) {
     >
       <TabIcon tab={props.tab} />
       {settings().showTabNumbers ? <Text class="text-[11px] text-fg-muted">{props.index + 1}</Text> : null}
-      <Text class={`line-clamp-1 flex-1 text-[13px] ${active() ? "text-tab-foreground" : "text-tab-foreground-inactive"}`}>
-        {title()}
-      </Text>
+      <TitleLabel class="flex-1" parts={tabTitleParts(props.tab)} mainClass={active() ? "text-tab-foreground" : "text-tab-foreground-inactive"} />
       {props.tab.muted ? <Icon name="bellOff" size={12} tone="fg-muted" /> : null}
       {/* Rex: the selected tab ends in its menu (•••); a hovered tab offers Close. */}
       {hovered() ? (
@@ -143,10 +145,18 @@ export function Toolbar() {
     <TitleBar class={`h-[46px] ${hidden() ? "hidden" : ""}`}>
       <View class="flex-1 h-full flex-row items-center gap-2.5" style={{ paddingLeft: mac ? 6 : 10, paddingRight: 8 }}>
         <SessionPill />
-        <View class="flex-1 flex-row items-center gap-1.5 overflow-hidden px-1 -mx-1 py-1 -my-1">
-          <Each of={tabs()} key={(t) => t.id}>
-            {(tab, i) => <TabPill tab={tab()} index={i()} />}
-          </Each>
+        {/* Under glass, Rex holds every tab in one glass capsule; the selected
+            tab is a lighter pill inside it rather than a glass of its own. */}
+        <View class="flex-1 flex-row items-center overflow-hidden px-1 -mx-1 py-1 -my-1">
+          <View
+            testID="tab-strip"
+            class={`flex-row items-center gap-1.5 overflow-hidden ${glassOn() ? "rounded-full p-[3px]" : ""}`}
+            style={{ flexShrink: 1, ...(glassOn() ? (mac ? glassControl(false) : { backgroundColor: translucent(color("tab"), 0.3) }) : {}) }}
+          >
+            <Each of={tabs()} key={(t) => t.id}>
+              {(tab, i) => <TabPill tab={tab()} index={i()} />}
+            </Each>
+          </View>
         </View>
         {/* Rex keeps these plain glyphs; only the pressed one gets its circle. */}
         <View class="flex-row items-center gap-0.5">
@@ -160,10 +170,17 @@ export function Toolbar() {
           />
           <IconButton variant="toolbar" testID="toolbar-palette" icon="command" label={hint("app.commandPalette")} pressed={overlay()?.kind === "palette"} onPress={() => openPalette()} />
           <View class="flex-row items-center" onContextMenu={shellChoices().length > 0 ? () => shellMenu() : undefined}>
-            <IconButton variant="toolbar" testID="toolbar-new-tab" icon="plus" label={hint("tab.new")} onPress={() => A.newTab()} />
-            {/* Windows: open a tab with another shell, as Windows Terminal's ⌄. */}
+            {/* Windows: the ⌄ beside + opens a tab with another shell, as
+                Windows Terminal's. */}
+            <IconButton
+              variant="toolbar"
+              testID="toolbar-new-tab"
+              icon="plus"
+              label={hint("tab.new")}
+              onPress={() => A.newTab()}
+            />
             {shellChoices().length > 1 ? (
-              <IconButton variant="plain" testID="toolbar-new-tab-shell" icon="chevronDown" label="New Tab with Shell" onPress={() => shellMenu()} />
+              <IconButton variant="menu" testID="toolbar-new-tab-shell" icon="chevronDown" label="New Tab with Shell" onPress={() => shellMenu()} />
             ) : null}
           </View>
         </View>

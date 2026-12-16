@@ -50,6 +50,26 @@ export function paneTitle(p: PaneInfo | undefined): string {
   return dir ? `${p.program} — ${dir}` : p.program;
 }
 
+/** A title in two parts, as Rex shows it: the name (a given one, the
+ * program's own title, else the program) and, after it in a muted tone,
+ * where it is ("zsh" "~/work/nex"). */
+export interface TitleParts {
+  main: string;
+  detail: string;
+}
+
+export function paneTitleParts(p: PaneInfo | undefined): TitleParts {
+  if (!p) return { main: "", detail: "" };
+  if (p.name) return { main: p.name, detail: "" };
+  if (meaningful(p)) return { main: p.title, detail: "" };
+  return { main: p.program, detail: p.cwd ? shortPath(p.cwd) : "" };
+}
+
+export function tabTitleParts(tab: TabInfo): TitleParts {
+  if (tab.name) return { main: tab.name, detail: "" };
+  return paneTitleParts(paneInfo(tab.focused));
+}
+
 export function tabTitle(tab: TabInfo): string {
   if (tab.name) return tab.name;
   return paneTitle(paneInfo(tab.focused));

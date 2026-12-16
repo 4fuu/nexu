@@ -24,6 +24,8 @@ export function PanelFrame(props: {
   enter?: "zoomIn" | "fadeInDown" | "fadeInUp" | "none";
   /** Its lift: a popover's (default) or a dialog's, a little higher. */
   elevation?: "popover" | "dialog";
+  /** Corner radius in points; Rex's panel radius when omitted. */
+  radius?: number;
 }) {
   const m = createMotion();
   const enter = props.enter ?? "zoomIn";
@@ -35,6 +37,7 @@ export function PanelFrame(props: {
       class={`rounded-(--radius-panel) ${props.class ?? ""}`}
       style={{
         width: props.width,
+        ...(props.radius != null ? { borderRadius: props.radius } : {}),
         boxShadow: glassOn() ? shadow.glass : props.elevation === "dialog" ? shadow.dialog : shadow.panel,
         ...m.style,
         ...props.style,
@@ -45,7 +48,11 @@ export function PanelFrame(props: {
           one hairline rim lit at the top. */}
       <View
         class={`rounded-(--radius-panel) border p-1.5 overflow-hidden ${glassOn() ? "border-glass-rim" : "border-panel-border"}`}
-        style={{ ...frosted(color("panel")), borderTopColor: color(glassOn() ? "glass-highlight" : "panel-border") }}
+        style={{
+          ...frosted(color("panel"), props.elevation === "dialog" ? "dialog" : "popover"),
+          borderTopColor: color(glassOn() ? "glass-highlight" : "panel-border"),
+          ...(props.radius != null ? { borderRadius: props.radius } : {}),
+        }}
       >
         {props.children}
       </View>
@@ -89,7 +96,7 @@ export function PanelSearch(props: {
   );
   if (props.header) {
     return (
-      <View class="-mx-1.5 -mt-1.5 h-[42px] flex-row items-center gap-2.5 px-3.5 border-b border-panel-separator">
+      <View class="-mx-1.5 -mt-1.5 h-[42px] flex-row items-center gap-2 px-4 border-b border-panel-separator">
         <Icon name={props.icon ?? "search"} size={15} tone="panel-glyph" />
         {input("text-[14px]")}
         {props.trailing}
@@ -98,7 +105,7 @@ export function PanelSearch(props: {
   }
   return (
     <View
-      class={`h-[30px] flex-row items-center gap-2 px-2.5 ${glassOn() ? "" : props.alt ? "bg-panel-field-alt" : "bg-panel-field"} ${props.capsule ? "rounded-full" : "rounded-[7px]"}`}
+      class={`h-[30px] flex-row items-center gap-2 px-2.5 ${glassOn() ? "" : props.alt ? "bg-panel-field-alt" : "bg-panel-field"} ${props.capsule ? "rounded-full" : "rounded-[8px]"}`}
       style={glassOn() ? { backgroundColor: translucent(color(props.alt ? "panel-field-alt" : "panel-field"), 0.55) } : undefined}
     >
       <Icon name={props.icon ?? "search"} size={14} tone="panel-glyph" />
@@ -118,6 +125,9 @@ export function PanelRow(props: {
   iconTone?: IconTone;
   check?: boolean;
   checkColumn?: boolean;
+  /** The check after the label (before the shortcut), the icon column kept
+   * for icons, so labels line up with icon rows (the Session Switcher). */
+  trailingCheck?: boolean;
   shortcut?: string | null;
   chevron?: boolean;
   trailingReturn?: boolean;
@@ -157,6 +167,7 @@ export function PanelRow(props: {
         class={`flex-1 text-[13px] ${props.bold ? "font-semibold" : "font-medium"} ${sel() ? "text-selection-row-foreground" : "text-foreground"}`}
         selected={sel()}
       />
+      {props.trailingCheck ? <Icon name="check" size={14} strokeWidth={2.5} tone={sel() ? "selection-row-foreground" : "fg-secondary"} /> : null}
       {props.detail ? (
         <Text class={`line-clamp-1 text-[11px] max-w-[45%] ${sel() ? "text-shortcut-selected" : "text-shortcut"}`}>
           {props.detail}

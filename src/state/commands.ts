@@ -275,11 +275,15 @@ export const KEYMAPS: { id: Keymap; name: string }[] = [
   { id: "omarchy", name: "Omarchy" },
 ];
 
-/** Omarchy's tiling keys mapped to panes and tabs: a pane is a window, a tab
- * a workspace (basecamp/omarchy default/hypr/bindings/tiling-v2.conf). */
+/** Omarchy's keys mapped to panes and tabs: a pane is a window, a tab a
+ * workspace (omacom/omarchy: default/hypr/bindings/tiling-v2.conf,
+ * clipboard.conf, utilities.conf; config/hypr/bindings.conf). A split
+ * starts in the focused pane's directory, as Omarchy's Super+Enter opens a
+ * terminal in the focused one's. */
 export const OMARCHY: Record<string, string[]> = {
+  // Windows → panes.
   "pane.splitBestFit": ["super+enter"],
-  "pane.close": ["super+w"],
+  "pane.close": ["super+w", "super+q"],
   "pane.focusLeft": ["super+left"],
   "pane.focusRight": ["super+right"],
   "pane.focusUp": ["super+up"],
@@ -293,12 +297,24 @@ export const OMARCHY: Record<string, string[]> = {
   "pane.growWidth": ["super+="],
   "pane.shrinkHeight": ["super+shift+-"],
   "pane.growHeight": ["super+shift+="],
+  // Pop the window out (Super+O) → the pane to a tab of its own.
+  "pane.toNewTab": ["super+o"],
+  // Cycle the workspace's layout (Super+L) → balance the splits.
+  "pane.balance": ["super+l"],
+  // Full screen and full width (Super+Ctrl+F, Super+Alt+F) → the window's.
+  "window.toggleFullScreen": ["super+ctrl+f", "super+alt+f"],
+  // Workspaces → tabs: 1–9, and 0 (workspace 10) for the last.
   "tab.next": ["super+tab"],
   "tab.previous": ["super+shift+tab"],
+  ...Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`tab.goTo${i + 1}`, i === 8 ? ["super+9", "super+0"] : [`super+${i + 1}`]])),
+  ...Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`pane.toTab${i + 1}`, [`super+shift+${i + 1}`]])),
+  // Universal clipboard.
+  "pane.copy": ["super+c"],
+  "pane.paste": ["super+v"],
+  // The launcher → the Command Palette; the keybindings list → Settings ▸
+  // Shortcuts.
   "app.commandPalette": ["super+space"],
   "app.changeShortcut": ["super+k"],
-  ...Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`tab.goTo${i + 1}`, [`super+${i + 1}`]])),
-  ...Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`pane.toTab${i + 1}`, [`super+shift+${i + 1}`]])),
 };
 
 export const commandsById = new Map(commands.map((c) => [c.id, c]));

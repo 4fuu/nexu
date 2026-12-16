@@ -7,6 +7,17 @@ import { Button as BaseButton } from "nsh/base";
 import { Icon, type IconTone } from "./icon";
 import type { IconName } from "./icons";
 import { colorTransition } from "./tokens";
+import { glassOn } from "./glass";
+
+/** Hover and press fills: the solid tokens in Classic; under Glass a
+ * see-through wash of the foreground, so the glass shows through them. */
+export function liveFills(classes: string): string {
+  if (!glassOn()) return classes;
+  return classes
+    .replace("hover:bg-tab-hover", "hover:bg-glass-hover")
+    .replace("active:bg-toolbar-pressed", "active:bg-glass-pressed")
+    .replace(/(^| )bg-toolbar-pressed/, "$1bg-glass-pressed");
+}
 
 export type ButtonVariant =
   /** Grey capsule: Choose…, Import, Add… */
@@ -18,9 +29,13 @@ export type ButtonVariant =
   /** Accent text on a tinted capsule: Cancel in sheets, Follow. */
   | "tinted"
   /** Accent text only: + New, Show Details. */
-  | "link";
+  | "link"
+  /** A quiet neutral button: a faint fill and a hairline (Cancel in dialogs). */
+  | "quiet"
+  /** Solid red, white label: the action that ends something, in dialogs. */
+  | "danger";
 
-export type ButtonSize = "sm" | "md" | "lg";
+export type ButtonSize = "sm" | "md" | "lg" | "dialog";
 
 const VARIANT: Record<ButtonVariant, { box: string; text: string; icon: IconTone }> = {
   secondary: { box: "bg-button hover:bg-segment-selected active:bg-segment-track", text: "text-foreground", icon: "foreground" },
@@ -28,12 +43,16 @@ const VARIANT: Record<ButtonVariant, { box: string; text: string; icon: IconTone
   destructive: { box: "bg-destructive-bg hover:opacity-90 active:opacity-80", text: "text-destructive", icon: "destructive" },
   tinted: { box: "bg-button-tinted hover:bg-button-tinted-hover active:opacity-85", text: "text-link font-medium", icon: "link" },
   link: { box: "", text: "text-link hover:opacity-80", icon: "link" },
+  quiet: { box: "bg-button-quiet border border-button-quiet-border hover:bg-button-quiet-hover active:opacity-85", text: "text-foreground font-medium", icon: "foreground" },
+  danger: { box: "bg-danger hover:bg-danger-hover active:opacity-90", text: "text-danger-foreground font-medium", icon: "danger-foreground" },
 };
 
-const SIZE: Record<ButtonSize, { h: string; px: string; text: string }> = {
-  sm: { h: "h-[22px]", px: "px-2.5", text: "text-[12px]" },
-  md: { h: "h-6", px: "px-3", text: "text-[13px]" },
-  lg: { h: "h-[30px] min-w-[84px]", px: "px-4", text: "text-[13px] font-medium" },
+const SIZE: Record<ButtonSize, { h: string; px: string; text: string; shape: string }> = {
+  sm: { h: "h-[22px]", px: "px-2.5", text: "text-[12px]", shape: "rounded-full" },
+  md: { h: "h-6", px: "px-3", text: "text-[13px]", shape: "rounded-full" },
+  lg: { h: "h-[30px] min-w-[84px]", px: "px-4", text: "text-[13px] font-medium", shape: "rounded-full" },
+  /** Dialog footers: 28 pt, softly squared, as the dialog's own corners. */
+  dialog: { h: "h-[28px] min-w-[76px]", px: "px-3", text: "text-[13px]", shape: "rounded-[7px]" },
 };
 
 export function Button(props: {
@@ -46,6 +65,8 @@ export function Button(props: {
   testID?: string;
   tooltip?: string;
   grow?: boolean;
+  /** After the label: a key hint (a dialog's Esc). */
+  trailing?: JSX.Element;
 }) {
   const v = () => VARIANT[props.variant ?? "secondary"];
   const s = () => SIZE[props.size ?? "md"];
@@ -56,13 +77,14 @@ export function Button(props: {
       disabled={props.disabled}
       onPress={props.onPress}
       tooltip={props.tooltip}
-      class={`flex-row items-center justify-center gap-1.5 rounded-full ${s().h} ${props.variant === "link" ? "" : s().px} ${v().box} ${
+      class={`flex-row items-center justify-center gap-1.5 ${s().shape} ${s().h} ${props.variant === "link" ? "" : s().px} ${v().box} ${
         props.disabled ? "opacity-45" : ""
       } ${props.grow ? "flex-1" : ""} focus-visible:outline-2 focus-visible:outline-ring`}
       style={colorTransition()}
     >
       {props.icon ? <Icon name={props.icon} size={13} tone={v().icon} /> : null}
       <Text class={`${s().text} ${v().text}`}>{props.label}</Text>
+      {props.trailing}
     </BaseButton>
   );
 }
@@ -75,7 +97,9 @@ export type IconButtonVariant =
   /** In popovers and fields: 24 pt circle. */
   | "plain"
   /** A filled 36 × 24 capsule (copy buttons in Settings). */
-  | "capsule";
+  | "capsule"
+  /** A toolbar button's menu (the ⌄ beside +). */
+  | "menu";
 
 // `box` is the frame, kept when disabled so rows of buttons keep their
 // pitch; `live` is the feedback a disabled button drops.
@@ -84,6 +108,8 @@ const ICON_VARIANT: Record<IconButtonVariant, { box: string; live: string; size:
   pane: { box: "w-6 h-6 rounded-[6px]", live: "hover:bg-tab-hover active:bg-toolbar-pressed", size: 14, tone: "pane-icon", pressedTone: "pane-icon-hover" },
   plain: { box: "w-6 h-6 rounded-full", live: "hover:bg-panel-field active:bg-panel-border", size: 14, tone: "fg-muted", pressedTone: "foreground" },
   capsule: { box: "w-9 h-6 rounded-full bg-button", live: "hover:bg-segment-selected", size: 13, tone: "foreground", pressedTone: "foreground" },
+  /** A toolbar button's menu (the ⌄ beside +): narrow, softly squared. */
+  menu: { box: "w-4 h-6 rounded-[5px]", live: "hover:bg-tab-hover active:bg-toolbar-pressed", size: 12, tone: "toolbar-icon", pressedTone: "foreground" },
 };
 
 export function IconButton(props: {
@@ -106,7 +132,7 @@ export function IconButton(props: {
       disabled={props.disabled}
       selected={props.pressed}
       onPress={props.onPress}
-      class={`items-center justify-center ${v().box} ${props.disabled ? "" : v().live} ${props.pressed ? "bg-toolbar-pressed" : ""}`}
+      class={liveFills(`items-center justify-center ${v().box} ${props.disabled ? "" : v().live} ${props.pressed ? "bg-toolbar-pressed" : ""}`)}
       style={colorTransition()}
     >
       <Icon
