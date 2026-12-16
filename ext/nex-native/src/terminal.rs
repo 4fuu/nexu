@@ -820,11 +820,11 @@ fn css_family(list: &str) -> String {
 
 fn default_family() -> &'static str {
     if cfg!(windows) {
-        "Cascadia Mono, Consolas, Segoe UI Symbol, monospace"
+        "Cascadia Mono, Cascadia Code, Consolas, monospace"
     } else if cfg!(target_os = "macos") {
-        "Menlo, SF Mono, monospace"
+        "SF Mono, Menlo, monospace"
     } else {
-        "DejaVu Sans Mono, monospace"
+        "JetBrains Mono, DejaVu Sans Mono, monospace"
     }
 }
 

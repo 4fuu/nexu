@@ -114,11 +114,15 @@ export function popTransition() {
   } as const;
 }
 
-/** The popover shadow. */
+/** Shadows: soft, layered, never a dark halo. A tight contact shadow sets
+ * the edge, a wide ambient one lifts the surface; under glass they are
+ * lighter still, so the glass edge does the separating. */
 export const shadow = {
-  panel: "0 12px 32px rgba(0,0,0,0.45), 0 2px 6px rgba(0,0,0,0.3)",
-  toast: "0 8px 24px rgba(0,0,0,0.4)",
-  /** Under Liquid Glass: soft, so the glass edge does the separating. */
-  glass: "0 10px 30px rgba(0,0,0,0.18), 0 1px 3px rgba(0,0,0,0.12)",
-  knob: "0 1px 2px rgba(0,0,0,0.35)",
+  panel: "0 0 1px rgba(0,0,0,0.28), 0 4px 10px rgba(0,0,0,0.14), 0 14px 36px rgba(0,0,0,0.22)",
+  /** Dialogs: lifted a little higher than popovers. */
+  dialog: "0 0 1px rgba(0,0,0,0.3), 0 6px 14px rgba(0,0,0,0.14), 0 22px 56px rgba(0,0,0,0.26)",
+  toast: "0 0 1px rgba(0,0,0,0.24), 0 3px 8px rgba(0,0,0,0.12), 0 10px 28px rgba(0,0,0,0.18)",
+  /** Under glass: soft, so the glass edge does the separating. */
+  glass: "0 0 1px rgba(0,0,0,0.18), 0 4px 12px rgba(0,0,0,0.1), 0 16px 40px rgba(0,0,0,0.16)",
+  knob: "0 1px 2px rgba(0,0,0,0.3), 0 0 1px rgba(0,0,0,0.2)",
 } as const;

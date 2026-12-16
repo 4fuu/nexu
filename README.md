@@ -29,6 +29,8 @@ when the window closes, a keyboard-first command palette, and a calm, compact in
   notifications (OSC 9 / 777). They show on tabs and pane headers, in the Activity popover, and as notifications.
 - **Themes.** Rex's Merino Light and Dark and a set of built-in themes, a theme editor, Ghostty and iTerm2 theme files
   imported, and the window tinted with the theme.
+- **Shells on Windows.** PowerShell 7, Windows PowerShell, Nushell or Command Prompt as the default, and a tab with
+  any of them from the ⌄ beside + or New Tab with Shell… in the palette. macOS and Linux start your login shell.
 - **Safe closing.** Closing a pane, tab or session says what will end, and keeps it running unless you say otherwise.
 
 ## Shortcuts
@@ -51,8 +53,9 @@ programs. Every shortcut can be changed in Settings → Shortcuts.
 ### Keymaps: Default and Omarchy
 
 Nex has two keymaps, chosen in Settings → Shortcuts → Keymap. **Default** is Rex's keys, above. **Omarchy** uses
-[Omarchy](https://omarchy.org)'s Super keys, with panes for its windows and tabs for its workspaces; everything Omarchy
-has no key for keeps its Default key. Windows and Linux start on Omarchy, macOS on Default.
+[Omarchy](https://omarchy.org)'s Super keys, with panes for its windows and tabs for its workspaces, on top of the Default
+keys, which keep working. Linux starts on Omarchy; macOS and Windows on Default (Windows keeps most Super keys for
+itself).
 
 | Action | Keys |
 |---|---|

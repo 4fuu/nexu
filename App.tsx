@@ -14,7 +14,7 @@ import { startUpdates } from "./src/state/updates";
 import { loadSettings, settings } from "./src/state/settings";
 import { toasts } from "./src/state/toasts";
 import { overlay, windowFocused } from "./src/state/ui";
-import { color, glassAlpha, glassOn, translucent } from "./src/ui";
+import { color, glassGround, glassOn, windowMaterial } from "./src/ui";
 import { Toolbar } from "./src/workspace/Toolbar";
 import { PaneArea } from "./src/workspace/Panes";
 import { CommandPalette } from "./src/overlays/CommandPalette";
@@ -84,18 +84,9 @@ function Workspace() {
   return (
     <View
       class={`flex-1 ${glassOn() ? "" : "bg-chrome"}`}
-      // Glass: the whole window is one sheet of Liquid Glass (what is behind
-      // the window shows through, blurred), lightly tinted with the chrome.
-      style={
-        glassOn()
-          ? {
-              glassEffect: "regular",
-              glassTintColor: translucent(color("chrome"), glassAlpha.ground),
-              backdropFilter: "blur(30px) saturate(1.4)",
-              backgroundColor: "transparent",
-            }
-          : undefined
-      }
+      // Glass: the whole window is one sheet of glass (what is behind the
+      // window shows through, blurred), lightly tinted with the chrome.
+      style={glassOn() ? glassGround(color("chrome")) : undefined}
       testID="workspace"
     >
       <Toolbar />
@@ -150,8 +141,8 @@ function App() {
         title={title()}
         titleBar={{ style: "hidden", height: 46 }}
         minSize={{ width: 520, height: 320 }}
-        transparent={glassOn()}
-        backdrop="none"
+        transparent={windowMaterial().transparent}
+        backdrop={windowMaterial().backdrop}
         onFocusChange={(e) => windowFocused.set(e.focused)}
       >
         <Workspace />

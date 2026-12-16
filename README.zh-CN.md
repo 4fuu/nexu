@@ -24,6 +24,8 @@ Nex 基于 [Native Shell](https://nsh.dev) 构建，内部使用 Ghostty 的终�
 - **活动状态。** 程序与编码代理可以上报工作中、等待中、出错、完成（OSC 7501）、进度（OSC 9;4）和通知（OSC 9 / 777），
   显示在标签页、面板标题和活动弹窗上，也会发出通知。
 - **主题。** Rex 的 Merino Light / Dark 与多款内置主题，主题编辑器，导入 Ghostty 与 iTerm2 主题文件，窗口随主题着色。
+- **Windows 上的 Shell。** 可将 PowerShell 7、Windows PowerShell、Nushell 或命令提示符设为默认 Shell，并通过工具栏 + 旁的 ⌄
+  或命令面板的 New Tab with Shell… 用任意一个打开标签页。macOS 与 Linux 使用登录 Shell。
 - **安全关闭。** 关闭面板、标签页或会话前会说明将结束什么，默认保持运行。
 
 ## 快捷键
@@ -46,8 +48,8 @@ macOS 上沿用 Rex 的快捷键。Windows 与 Linux 上 ⌘ 对应 Ctrl+Shift�
 ### 两套键位：Default 与 Omarchy
 
 Nex 有两套键位，在“设置 → 快捷键 → 键位”中选择。**Default** 是上面 Rex 的快捷键。**Omarchy** 使用
-[Omarchy](https://omarchy.org) 的 Super 快捷键：窗口对应面板，工作区对应标签页；Omarchy 没有定义的操作沿用 Default 的快捷键。
-Windows 与 Linux 默认使用 Omarchy，macOS 默认使用 Default。
+[Omarchy](https://omarchy.org) 的 Super 快捷键：窗口对应面板，工作区对应标签页；Default 的快捷键同时保留可用。
+Linux 默认使用 Omarchy，macOS 与 Windows 默认使用 Default（Windows 自己占用了大部分 Super 快捷键）。
 
 | 操作 | 按键 |
 |---|---|

@@ -17,7 +17,9 @@ export type PalettePage =
   | { kind: "renamePane"; pane: number }
   | { kind: "goToDirectory"; pane: number; insert: boolean }
   | { kind: "theme" }
-  | { kind: "moveToTab"; pane: number };
+  | { kind: "moveToTab"; pane: number }
+  | { kind: "newTabShell" }
+  | { kind: "defaultShell" };
 
 export const overlay = signal<Overlay>(null);
 

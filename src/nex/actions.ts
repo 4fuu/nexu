@@ -40,7 +40,7 @@ export async function closeSession(session: number) {
   }
 }
 
-export async function newTab(opts: { session?: number; cwd?: string | null; after?: number | null } = {}) {
+export async function newTab(opts: { session?: number; cwd?: string | null; after?: number | null; command?: string[] | null } = {}) {
   const session = opts.session ?? currentSession()?.id;
   if (session == null) {
     await newSession();
@@ -48,7 +48,7 @@ export async function newTab(opts: { session?: number; cwd?: string | null; afte
   }
   // New tabs start where the focused pane is.
   const cwd = opts.cwd !== undefined ? opts.cwd : (paneInfo(focusedPaneId())?.cwd ?? null);
-  await send({ NewTab: { session, cwd, after: opts.after ?? currentTab()?.id ?? null, command: null } });
+  await send({ NewTab: { session, cwd, after: opts.after ?? currentTab()?.id ?? null, command: opts.command ?? null } });
 }
 
 export async function closeTab(tab: number) {

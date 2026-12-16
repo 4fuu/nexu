@@ -10,7 +10,7 @@ import { Input } from "nsh/base";
 import type { InputRef } from "nsh";
 import { Icon, type IconTone } from "./icon";
 import { color, duration, motion, shadow } from "./tokens";
-import { glassAlpha, glassControl, glassOn, translucent } from "./glass";
+import { frosted, glassOn, translucent } from "./glass";
 export { Keycap } from "./marks";
 import type { IconName } from "./icons";
 
@@ -20,10 +20,10 @@ export function PanelFrame(props: {
   style?: any;
   children?: JSX.Element;
   testID?: string;
-  /** Corner radius in points; Rex's panel radius when omitted. */
-  radius?: number;
   /** How it appears: a quick zoom by default (Animation style decides how quick). */
   enter?: "zoomIn" | "fadeInDown" | "fadeInUp" | "none";
+  /** Its lift: a popover's (default) or a dialog's, a little higher. */
+  elevation?: "popover" | "dialog";
 }) {
   const m = createMotion();
   const enter = props.enter ?? "zoomIn";
@@ -32,23 +32,20 @@ export function PanelFrame(props: {
   return (
     <View
       testID={props.testID}
-      class={`rounded-(--radius-panel) ${glassOn() ? "" : "border border-panel-border-outer"} ${props.class ?? ""}`}
+      class={`rounded-(--radius-panel) ${props.class ?? ""}`}
       style={{
         width: props.width,
-        ...(props.radius != null ? { borderRadius: props.radius } : {}),
-        boxShadow: glassOn() ? shadow.glass : shadow.panel,
+        boxShadow: glassOn() ? shadow.glass : props.elevation === "dialog" ? shadow.dialog : shadow.panel,
         ...m.style,
         ...props.style,
       }}
     >
-      {/* Classic: Rex's opaque panel. Glass: Liquid Glass with a wash of
-          the panel colour, so rows stay legible over a busy terminal. */}
+      {/* Frosted in both styles: what is behind blurs under a wash of the
+          panel colour (nearly opaque in Classic, clearer under Glass), with
+          one hairline rim lit at the top. */}
       <View
-        class={`rounded-[11px] border p-1.5 overflow-hidden ${glassOn() ? "border-glass-highlight" : "border-panel-border bg-panel"}`}
-        style={{
-          ...(glassOn() ? { ...glassControl(false), backgroundColor: translucent(color("panel"), glassAlpha.panel) } : {}),
-          ...(props.radius != null ? { borderRadius: props.radius - 1 } : {}),
-        }}
+        class={`rounded-(--radius-panel) border p-1.5 overflow-hidden ${glassOn() ? "border-glass-rim" : "border-panel-border"}`}
+        style={{ ...frosted(color("panel")), borderTopColor: color(glassOn() ? "glass-highlight" : "panel-border") }}
       >
         {props.children}
       </View>
@@ -67,35 +64,50 @@ export function PanelSearch(props: {
   ref?: (r: InputRef) => void;
   capsule?: boolean;
   alt?: boolean;
+  /** The panel's own header (palette, switcher): no field of its own, the
+   * full width of the panel, a hairline under it, as the footer has one
+   * over it; the glass or panel shows through. */
+  header?: boolean;
   testID?: string;
   trailing?: JSX.Element;
 }) {
+  const input = (size: string) => (
+    <Input
+      ref={props.ref}
+      testID={props.testID}
+      class={`flex-1 ${size} text-foreground`}
+      style={{ backgroundColor: "transparent", borderWidth: 0, padding: 0 }}
+      placeholder={props.placeholder}
+      value={props.value}
+      autoFocus={props.autoFocus ?? true}
+      autoCorrect={false}
+      autoCapitalize="none"
+      submitBehavior="submit"
+      onChange={(e) => props.onChange(e.value)}
+      onSubmit={() => props.onSubmit?.()}
+    />
+  );
+  if (props.header) {
+    return (
+      <View class="-mx-1.5 -mt-1.5 h-[42px] flex-row items-center gap-2.5 px-3.5 border-b border-panel-separator">
+        <Icon name={props.icon ?? "search"} size={15} tone="panel-glyph" />
+        {input("text-[14px]")}
+        {props.trailing}
+      </View>
+    );
+  }
   return (
     <View
-      class={`h-[30px] flex-row items-center gap-2 px-2.5 ${glassOn() ? "" : props.alt ? "bg-panel-field-alt" : "bg-panel-field"} ${props.capsule || glassOn() ? "rounded-full" : "rounded-[8px]"}`}
+      class={`h-[30px] flex-row items-center gap-2 px-2.5 ${glassOn() ? "" : props.alt ? "bg-panel-field-alt" : "bg-panel-field"} ${props.capsule ? "rounded-full" : "rounded-[7px]"}`}
       style={glassOn() ? { backgroundColor: translucent(color(props.alt ? "panel-field-alt" : "panel-field"), 0.55) } : undefined}
     >
       <Icon name={props.icon ?? "search"} size={14} tone="panel-glyph" />
-      <Input
-        ref={props.ref}
-        testID={props.testID}
-        class="flex-1 text-[13px] text-foreground"
-        style={{ backgroundColor: "transparent", borderWidth: 0, padding: 0 }}
-        placeholder={props.placeholder}
-        value={props.value}
-        autoFocus={props.autoFocus ?? true}
-        autoCorrect={false}
-        autoCapitalize="none"
-        submitBehavior="submit"
-        onChange={(e) => props.onChange(e.value)}
-        onSubmit={() => props.onSubmit?.()}
-      />
+      {input("text-[13px]")}
       {props.trailing}
     </View>
   );
 }
 
-/** One row of a panel list. */
 export function PanelRow(props: {
   selected?: boolean;
   label: string;

@@ -13,10 +13,10 @@ import { terminalTheme, appearance } from "../state/appearance";
 import { shaded } from "../state/themes";
 import { bindingsOf, commandsById, openFind } from "../state/commands";
 import { requestClosePane } from "../state/closing";
-import { blinkPeriod, settings } from "../state/settings";
+import { BASE_LINE, blinkPeriod, settings } from "../state/settings";
 import { showToast } from "../state/toasts";
 import { find, openPalette, overlay, registerTerminal, selectedPanes, settingsOpen, terminalRef, unregisterTerminal, windowFocused } from "../state/ui";
-import { ActivityWord, color, glassAlpha, glassOn, Icon, IconButton, shortcutLabel, translucent } from "../ui";
+import { ActivityWord, color, glassAlpha, glassOn, Icon, IconButton, shortcutLabel, terminalFamilies, translucent } from "../ui";
 import { FindBar } from "../overlays/FindBar";
 import { computeRects, dragShares, withShares, type DividerRect } from "./layout";
 import { paneTitle } from "./titles";
@@ -85,7 +85,7 @@ function PaneCard(props: { id: number; tab: TabInfo; x: number; y: number; w: nu
     return find()?.pane === props.id ? { ...t, background: shaded(t.background) } : t;
   };
   const activity = () => info()?.activity ?? "Idle";
-  const lineHeight = () => 1.17 * (1 + settings().lineHeight / 100);
+  const lineHeight = () => BASE_LINE * (1 + settings().lineHeight / 100);
 
   return (
     <View
@@ -145,7 +145,7 @@ function PaneCard(props: { id: number; tab: TabInfo; x: number; y: number; w: nu
         class="flex-1"
         pane={props.id}
         theme={paneTheme()}
-        fontFamily={[settings().fontFamily, ...settings().fallbackFonts].filter(Boolean).join(", ") || null}
+        fontFamily={terminalFamilies(settings().fontFamily, settings().fallbackFonts)}
         fontSize={settings().fontSize}
         lineHeight={lineHeight()}
         letterSpacing={settings().characterSpacing}

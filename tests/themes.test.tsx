@@ -170,7 +170,7 @@ test("uniqueName numbers repeats", () => {
 });
 
 test("New, edit a colour, Save & Apply: saved, persisted and in use", async () => {
-  const app = await open("./tests/ThemesHarness.tsx", { platform: "macos", width: 900, height: 900 });
+  const app = await open("./ThemesHarness.tsx", { platform: "macos", width: 900, height: 900 });
   await app.press("id:theme-new-dark");
   await app.waitFor("id:theme-editor");
   expect(app.value("id:theme-name")).toBe("Untitled Dark Theme");
@@ -189,7 +189,7 @@ test("New, edit a colour, Save & Apply: saved, persisted and in use", async () =
 });
 
 test("Cancel discards a new theme", async () => {
-  const app = await open("./tests/ThemesHarness.tsx", { platform: "macos", width: 900, height: 900 });
+  const app = await open("./ThemesHarness.tsx", { platform: "macos", width: 900, height: 900 });
   await app.press("id:theme-new-light");
   await app.waitFor("id:theme-editor");
   expect(app.shows("text:Light Theme")).toBe(true);
@@ -201,7 +201,7 @@ test("Cancel discards a new theme", async () => {
 
 test("saved themes load at startup, and Import adds a picked file", async () => {
   const stored = { version: 1, themes: [{ id: "custom-1", ...JSON.parse(themeToJson(seedTheme("light", "custom-1", "Morning"))) }] };
-  const app = await open("./tests/ThemesHarness.tsx", { platform: "macos", width: 900, height: 900, storage: { "nex.themes.v1": JSON.stringify(stored) } });
+  const app = await open("./ThemesHarness.tsx", { platform: "macos", width: 900, height: 900, storage: { "nex.themes.v1": JSON.stringify(stored) } });
   await app.waitFor("text:Morning");
   app.onPick(() => [{ name: "Tomorrow Night", data: new TextEncoder().encode(GHOSTTY) }]);
   await app.press("id:theme-import");

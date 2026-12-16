@@ -9,10 +9,11 @@ import * as A from "../nex/actions";
 import { currentSession, currentSessionId, currentTab, focusedPaneId, paneInfo, sessions } from "../nex/client";
 import { layoutPanes } from "../nex/types";
 import { closeOverlay, diagnosticsOpen, find, openPalette, overlay, settingsOpen, settingsPage, terminalRef } from "./ui";
-import { setSetting, settings } from "./settings";
+import { DEFAULT_FONT_SIZE, setSetting, settings } from "./settings";
 import { showToast } from "./toasts";
 import { canInstallUpdate, checkForUpdates, installUpdate } from "./updates";
 import { requestClosePane, requestCloseSession, requestCloseTab } from "./closing";
+import { shellChoices } from "./shell";
 
 export type CommandGroup = "Window" | "App" | "Session" | "Tab" | "Pane" | "Find" | "View" | "Edit";
 
@@ -57,7 +58,7 @@ async function pasteClipboard() {
 
 function fontSize(delta: number | null) {
   const s = settings().fontSize;
-  setSetting("fontSize", delta == null ? 12 : Math.max(6, Math.min(48, s + delta)));
+  setSetting("fontSize", delta == null ? DEFAULT_FONT_SIZE : Math.max(6, Math.min(48, s + delta)));
 }
 
 export const commands: Command[] = [
@@ -74,6 +75,7 @@ export const commands: Command[] = [
   { id: "app.checkForUpdates", title: "Check for Updates...", group: "App", palette: true, keywords: "update upgrade version", run: () => void checkForUpdates() },
   { id: "app.installUpdate", title: "Install Update and Relaunch", group: "App", mac: ["cmd+shift+u"], palette: true, enabled: () => canInstallUpdate(), run: () => void installUpdate() },
   { id: "app.dismissNotice", title: "Dismiss Notice", group: "App", mac: ["cmd+shift+."], palette: false, run: () => dismissNotices() },
+  { id: "app.defaultShell", title: "Choose Default Shell...", group: "App", palette: true, page: true, keywords: "powershell pwsh nushell nu cmd", enabled: () => shellChoices().length > 0, run: () => openPalette({ kind: "defaultShell" }) },
   { id: "app.changeShortcut", title: "Change Shortcut...", group: "App", palette: true, run: () => openSettings("shortcuts") },
   // Session
   { id: "session.new", title: "New Session", group: "Session", mac: ["cmd+shift+n"], other: ["ctrl+shift+n"], palette: true, run: () => A.newSession() },
@@ -85,6 +87,7 @@ export const commands: Command[] = [
   // Tab
   { id: "tab.new", title: "New Tab", group: "Tab", mac: ["cmd+t"], other: ["ctrl+shift+t"], palette: true, run: () => A.newTab() },
   { id: "tab.close", title: "Close Tab", group: "Tab", mac: ["cmd+alt+w"], other: ["ctrl+alt+shift+w"], palette: true, enabled: () => !!currentTab(), run: () => requestCloseTab(currentTab()!.id) },
+  { id: "tab.newWithShell", title: "New Tab with Shell...", group: "Tab", palette: true, page: true, keywords: "powershell pwsh nushell nu cmd profile", enabled: () => shellChoices().length > 0, run: () => openPalette({ kind: "newTabShell" }) },
   { id: "tab.closeOthers", title: "Close Other Tabs", group: "Tab", palette: true, enabled: () => (currentSession()?.tabs.length ?? 0) > 1, run: () => closeOtherTabs() },
   { id: "tab.rename", title: "Rename Tab", group: "Tab", palette: true, page: true, enabled: () => !!currentTab(), run: () => openPalette({ kind: "renameTab", tab: currentTab()!.id }) },
   { id: "tab.next", title: "Show Next Tab", group: "Tab", mac: ["cmd+shift+]", "ctrl+tab"], other: ["ctrl+tab", "ctrl+shift+]"], palette: true, run: () => A.adjacentTab(1) },
@@ -255,12 +258,13 @@ export function bindingsOf(c: Command): string[] {
   return keymapBindings(c, settings().keymap);
 }
 
-/** A command's keystrokes in a keymap: Default is Rex's; Omarchy uses
+/** A command's keystrokes in a keymap: Default is Rex's; Omarchy adds
  * Omarchy's keys for what it covers (windows → panes, workspaces → tabs)
- * and Default's for the rest. */
+ * in front of Default's, which keep working (a Super key the desktop keeps
+ * for itself never reaches the app). */
 export function keymapBindings(c: Command, keymap: Keymap): string[] {
   const base = (isMac() ? c.mac : c.other) ?? [];
-  if (keymap === "omarchy" && OMARCHY[c.id]) return OMARCHY[c.id];
+  if (keymap === "omarchy" && OMARCHY[c.id]) return [...OMARCHY[c.id], ...base.filter((k) => !OMARCHY[c.id].includes(k))];
   return base;
 }
 

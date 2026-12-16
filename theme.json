@@ -11,7 +11,7 @@
       "toolbar-height": "46px",
       "pane-inset": "8px",
       "font-sans": "Segoe UI Variable Text, Segoe UI, SF Pro Text, system-ui, sans-serif",
-      "font-mono": "Cascadia Mono, Consolas, Menlo, SF Mono, monospace"
+      "font-mono": "Cascadia Mono, Consolas, SF Mono, Menlo, monospace"
     },
     "dark": {
       "background": "#0b0f13",
@@ -21,7 +21,7 @@
       "popover": "#1c1d20",
       "popover-foreground": "#e1eaf1",
       "primary": "#006ffe",
-      "primary-foreground": "#0b0f13",
+      "primary-foreground": "#ffffff",
       "secondary": "#22262a",
       "secondary-foreground": "#e1eaf1",
       "muted": "#191d22",
@@ -92,6 +92,8 @@
       "field-border": "#2b2d30",
       "search-field": "#202328",
       "button": "#22262a",
+      "button-tinted": "#0b2340",
+      "button-tinted-hover": "#0f2c50",
       "nav-pill": "#292e33",
       "nav-pill-border": "#50565a",
       "segment-track": "#24282c",
@@ -142,7 +144,7 @@
       "icon-developer-hi": "#c3d2dc",
       "icon-developer-lo": "#7590a8",
       "icon-glyph": "#ffffff",
-      "scrim": "#00000080",
+      "scrim": "#0000004d",
       "shadow": "#00000099"
     },
     "light": {
@@ -224,6 +226,8 @@
       "field-border": "#ebebeb",
       "search-field": "#e6e7e9",
       "button": "#e6e7e9",
+      "button-tinted": "#d3dff7",
+      "button-tinted-hover": "#c6d6f5",
       "nav-pill": "#e6e7e9",
       "nav-pill-border": "#d6d8db",
       "segment-track": "#e6e7e9",
@@ -274,7 +278,7 @@
       "icon-developer-hi": "#c3d2dc",
       "icon-developer-lo": "#7590a8",
       "icon-glyph": "#ffffff",
-      "scrim": "#00000033",
+      "scrim": "#00000024",
       "shadow": "#00000033"
     }
   }

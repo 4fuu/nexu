@@ -6,7 +6,7 @@
 import { cleanup, keymap, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import { find, terminalRef } from "../state/ui";
-import { color, glassAlpha, glassControl, glassOn, IconButton, shadow, translucent } from "../ui";
+import { color, frosted, glassOn, IconButton, shadow } from "../ui";
 
 export function FindBar(props: { pane: number }) {
   const query = () => find()?.query ?? "";
@@ -21,7 +21,7 @@ export function FindBar(props: { pane: number }) {
       escape: () => close(),
       "shift+enter": () => step(true),
     },
-    { when: "always" },
+    { when: "always", overFocused: true },
   );
   cleanup(off);
   const counter = () => {
@@ -33,12 +33,12 @@ export function FindBar(props: { pane: number }) {
   return (
     <View
       testID="find-bar"
-      class="absolute right-[10px] rounded-full border border-panel-border-outer"
-      style={{ top: 32 + 10, width: 300, height: 38, boxShadow: shadow.toast }}
+      class="absolute right-[10px] rounded-full"
+      style={{ top: 32 + 10, width: 300, height: 38, boxShadow: glassOn() ? shadow.glass : shadow.toast }}
     >
       <View
-        class={`flex-1 flex-row items-center rounded-full border pl-3 pr-1.5 gap-1 ${glassOn() ? "border-glass-highlight" : "border-panel-border bg-panel"}`}
-        style={glassOn() ? { ...glassControl(false), backgroundColor: translucent(color("panel"), glassAlpha.panel) } : undefined}
+        class={`flex-1 flex-row items-center rounded-full border pl-3 pr-1.5 gap-1 ${glassOn() ? "border-glass-rim" : "border-panel-border"}`}
+        style={{ ...frosted(color("panel")), borderTopColor: color(glassOn() ? "glass-highlight" : "panel-border") }}
       >
         <Input
           testID="find-input"

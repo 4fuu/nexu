@@ -14,9 +14,10 @@ import type { TabInfo } from "../nex/types";
 import { layoutPanes } from "../nex/types";
 import { bindingsOf, commandsById } from "../state/commands";
 import { requestCloseTab } from "../state/closing";
-import { settings } from "../state/settings";
+import { setSetting, settings } from "../state/settings";
+import { newTabWithShell, shellChoices } from "../state/shell";
 import { openPalette, overlay } from "../state/ui";
-import { color, colorTransition, glassAlpha, glassControl, glassOn, translucent, Icon, IconButton, ProgressBar, ShellTile, StatusDot, shortcutLabel } from "../ui";
+import { color, colorTransition, glassOn, glassPill, Icon, IconButton, ProgressBar, ShellTile, StatusDot, shortcutLabel } from "../ui";
 import { tabActivity, tabBell, tabProgress, tabTitle } from "./titles";
 
 function hint(commandId: string): string {
@@ -100,7 +101,7 @@ function TabPill(props: { tab: TabInfo; index: number }) {
             : "bg-tab border-tab-border"
           : "border-transparent hover:bg-tab-hover"
       } ${fill() ? "flex-1 min-w-[120px] max-w-[320px]" : "w-[240px]"}`}
-      style={{ flexShrink: 1, minWidth: 44, ...colorTransition(), ...(active() && glassOn() ? { backgroundColor: translucent(color("tab"), glassAlpha.tab) } : {}) }}
+      style={{ flexShrink: 1, minWidth: 44, ...colorTransition(), ...(active() && glassOn() ? glassPill(color("tab")) : {}) }}
       onMouseEnter={() => hovered.set(true)}
       onMouseLeave={() => hovered.set(false)}
       onPress={(e: any) => {
@@ -142,18 +143,10 @@ export function Toolbar() {
     <TitleBar class={`h-[46px] ${hidden() ? "hidden" : ""}`}>
       <View class="flex-1 h-full flex-row items-center gap-2.5" style={{ paddingLeft: mac ? 6 : 10, paddingRight: 8 }}>
         <SessionPill />
-        {/* Under glass, Rex holds every tab in one glass capsule; the selected
-            tab is a lighter pill inside it rather than a glass of its own. */}
-        <View class="flex-1 flex-row items-center overflow-hidden px-1 -mx-1 py-1 -my-1">
-          <View
-            testID="tab-strip"
-            class={`flex-row items-center gap-1.5 overflow-hidden ${glassOn() ? "rounded-full p-[3px]" : ""}`}
-            style={{ flexShrink: 1, ...(glassOn() ? glassControl(false) : {}) }}
-          >
-            <Each of={tabs()} key={(t) => t.id}>
-              {(tab, i) => <TabPill tab={tab()} index={i()} />}
-            </Each>
-          </View>
+        <View class="flex-1 flex-row items-center gap-1.5 overflow-hidden px-1 -mx-1 py-1 -my-1">
+          <Each of={tabs()} key={(t) => t.id}>
+            {(tab, i) => <TabPill tab={tab()} index={i()} />}
+          </Each>
         </View>
         {/* Rex keeps these plain glyphs; only the pressed one gets its circle. */}
         <View class="flex-row items-center gap-0.5">
@@ -166,11 +159,38 @@ export function Toolbar() {
             onPress={() => overlay.set(overlay()?.kind === "activity" ? null : { kind: "activity" })}
           />
           <IconButton variant="toolbar" testID="toolbar-palette" icon="command" label={hint("app.commandPalette")} pressed={overlay()?.kind === "palette"} onPress={() => openPalette()} />
-          <IconButton variant="toolbar" testID="toolbar-new-tab" icon="plus" label={hint("tab.new")} onPress={() => A.newTab()} />
+          <View class="flex-row items-center" onContextMenu={shellChoices().length > 0 ? () => shellMenu() : undefined}>
+            <IconButton variant="toolbar" testID="toolbar-new-tab" icon="plus" label={hint("tab.new")} onPress={() => A.newTab()} />
+            {/* Windows: open a tab with another shell, as Windows Terminal's ⌄. */}
+            {shellChoices().length > 1 ? (
+              <IconButton variant="plain" testID="toolbar-new-tab-shell" icon="chevronDown" label="New Tab with Shell" onPress={() => shellMenu()} />
+            ) : null}
+          </View>
         </View>
       </View>
     </TitleBar>
   );
+}
+
+/** The shells a new tab can start, the default first-marked, then the
+ * default shell's own choice. */
+function shellMenu() {
+  const current = settings().shell;
+  const isDefault = (id: string) => current === id || (current === "auto" && shellChoices()[0]?.id === id);
+  void Menu.popup([
+    ...shellChoices().map((c) => ({
+      label: isDefault(c.id) ? `${c.name} (Default)` : c.name,
+      onSelect: () => newTabWithShell(c.id),
+    })),
+    { type: "separator" as const },
+    {
+      label: "Default Shell",
+      submenu: [
+        { label: `Automatic (${shellChoices()[0]?.name ?? "PowerShell"})`, checked: current === "auto", onSelect: () => setSetting("shell", "auto") },
+        ...shellChoices().map((c) => ({ label: c.name, checked: current === c.id, onSelect: () => setSetting("shell", c.id) })),
+      ],
+    },
+  ]);
 }
 
 export { paneInfo, layoutPanes };

@@ -48,7 +48,7 @@ async function walk(app: App) {
 
   await app.waitFor("text:You're all set");
   expect(app.shows("label:Ctrl+Shift+P")).toBe(true);
-  await app.press("role:button[← Return to Shortcuts]");
+  await app.press("role:button[Return to Shortcuts]");
   await app.waitFor("text:Drive Nex from the keyboard");
   await app.press("role:button[Continue]");
   await app.waitFor("text:You're all set");

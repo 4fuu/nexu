@@ -3,11 +3,11 @@
 // detail area (back/forward, the page title, 560 pt of grouped cards).
 // Only settings this app honors are shown.
 
-import { computed, platform, Scroll, signal, Text, View } from "nsh";
+import { cleanup, computed, effect, platform, Scroll, signal, Text, View } from "nsh";
 import { TitleBar } from "nsh/base";
-import { Window } from "nsh/desktop";
+import { Window, type WindowRef } from "nsh/desktop";
 import { settingsOpen, settingsPage } from "../state/ui";
-import { AppIcon, IconButton, NavPill, SearchField, type IconName } from "../ui";
+import { AppIcon, color, glassOn, glassSurface, IconButton, NavPill, SearchField, secondaryWindowMaterial, type IconName } from "../ui";
 import { InterfacePage, PanesPage, TabsPage } from "./InterfacePages";
 import { ThemesPage } from "./ThemesPage";
 import { AdvancedFontPage, TerminalPage } from "./TerminalPage";
@@ -102,7 +102,10 @@ function Sidebar() {
     return PAGES.filter((p) => `${p.title} ${p.keywords ?? ""}`.toLowerCase().includes(q));
   });
   return (
-    <View class="w-[214px] bg-sidebar px-2 gap-3.5" style={{ paddingTop: platform.os === "macos" ? 52 : 14 }}>
+    <View
+      class={`w-[214px] px-2 gap-3.5 ${glassOn() ? "" : "bg-sidebar"}`}
+      style={{ paddingTop: platform.os === "macos" ? 52 : 14, ...(glassOn() ? glassSurface(color("sidebar"), 0.35) : {}) }}
+    >
       <SearchField sidebar placeholder="Search Settings" value={query()} onChange={(v) => query.set(v)} testID="settings-search" />
       <If
         when={matches()}
@@ -169,20 +172,57 @@ function DetailTitleBar(props: { title: string }) {
   );
 }
 
+/** Keeps the window whole on its display: centred over the main window,
+ * it would hang off the screen when the main window is short or near an
+ * edge, so it is moved (and shortened if need be) inside the display's
+ * usable area. */
+function fitOnScreen(w: WindowRef) {
+  const st = w.state();
+  const area = st?.display?.visibleBounds;
+  if (!st || !area) return;
+  const margin = 12;
+  const b = st.bounds;
+  const width = Math.min(b.size.width, area.size.width - margin * 2);
+  const height = Math.min(b.size.height, area.size.height - margin * 2);
+  const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), hi);
+  const x = clamp(b.origin.x, area.origin.x + margin, area.origin.x + area.size.width - width - margin);
+  const y = clamp(b.origin.y, area.origin.y + margin, area.origin.y + area.size.height - height - margin);
+  if (x !== b.origin.x || y !== b.origin.y || width !== b.size.width || height !== b.size.height) {
+    w.setBounds({ origin: { x, y }, size: { width, height } });
+  }
+}
+
 export function SettingsWindow() {
+  let win: WindowRef | undefined;
+  // Once it has opened (and the platform has placed it), keep it on screen.
+  effect(() => {
+    if (!settingsOpen()) return;
+    const t = setTimeout(() => win && fitOnScreen(win), 50);
+    cleanup(() => clearTimeout(t));
+  });
   const title = () => PAGES.find((p) => p.id === settingsPage())?.title ?? "Settings";
   return (
     <Window
       id="settings"
       open={settingsOpen()}
+      ref={(r) => (win = r)}
       onOpenChange={(e) => settingsOpen.set(e.open)}
       title={`Settings - ${title()}`}
       titleBar={{ style: "hidden", height: 52 }}
-      defaultSize={{ width: 816, height: 850 }}
+      // Over the middle of the main window, sized to fit beside it.
+      parent="main"
+      defaultPosition="parentCenter"
+      defaultSize={{ width: 816, height: 760 }}
       minSize={{ width: 720, height: 520 }}
+      transparent={secondaryWindowMaterial().transparent}
+      backdrop={secondaryWindowMaterial().backdrop}
       closeOnEscape
     >
-      <View class="flex-1 flex-row bg-settings-detail" testID="settings-window">
+      <View
+        class={`flex-1 flex-row ${glassOn() ? "" : "bg-settings-detail"}`}
+        style={glassOn() ? glassSurface(color("settings-detail"), 0.72) : undefined}
+        testID="settings-window"
+      >
         <Sidebar />
         <View class="flex-1">
           <DetailTitleBar title={title()} />

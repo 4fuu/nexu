@@ -44,7 +44,7 @@ export function ActivityPopover() {
         enter: () => flat()[selected()] && show(flat()[selected()]),
         escape: closeOverlay,
       },
-      { when: "always", repeat: true },
+      { when: "always", repeat: true, overFocused: true },
     ),
   );
 

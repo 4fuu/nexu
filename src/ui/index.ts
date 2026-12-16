@@ -22,5 +22,6 @@ export { DataGrid, SkeletonRows, type GridColumn } from "./table";
 export { SeriesChart, type ChartSeries } from "./chart";
 export { NavPill } from "./nav-pill";
 export { FontPicker } from "./font-picker";
-export { glassOn, glassAlpha, translucent, glassControl } from "./glass";
+export { glassOn, glassAlpha, translucent, glassControl, glassGround, glassPill, frosted, windowMaterial, secondaryWindowMaterial, glassSurface } from "./glass";
 export { AppMark, type AppMarkBadge } from "./app-mark";
+export { TERMINAL_FONT, terminalFamilies } from "./fonts";

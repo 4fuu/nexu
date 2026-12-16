@@ -74,7 +74,7 @@ export function SessionSwitcher() {
       }
     };
   }
-  cleanup(keymap.bind(bindings, { when: "always", repeat: true }));
+  cleanup(keymap.bind(bindings, { when: "always", repeat: true, overFocused: true }));
 
   return (
     <View class="absolute inset-0" onPress={closeOverlay}>
@@ -82,6 +82,7 @@ export function SessionSwitcher() {
         <PanelFrame width={size.switcherWidth} testID="session-switcher">
           <View onPress={() => {}}>
             <PanelSearch
+              header
               testID="switcher-input"
               placeholder="Filter or create…"
               value={query()}

@@ -133,6 +133,14 @@ export interface Settings {
   revision: number;
 }
 
+/** The terminal's font size when nothing is chosen: 13 pt on macOS (its
+ * points are larger), 14 elsewhere. */
+export const DEFAULT_FONT_SIZE = platform.os === "macos" ? 13 : 14;
+
+/** The terminal's line at 100 % line height, as a multiple of the font size:
+ * room enough between rows for descenders and underlines. */
+export const BASE_LINE = 1.25;
+
 export const defaultSettings: Settings = {
   colorScheme: "auto",
   // Liquid Glass where the system draws it (macOS); Classic elsewhere.
@@ -165,7 +173,7 @@ export const defaultSettings: Settings = {
   darkTheme: "merino-dark",
   fontFamily: "",
   fontStyle: "regular",
-  fontSize: 12,
+  fontSize: DEFAULT_FONT_SIZE,
   lineHeight: 0,
   characterSpacing: 0,
   ligatures: true,
@@ -207,12 +215,14 @@ export const defaultSettings: Settings = {
   shortcuts: {},
   onboarded: false,
   sidebarVisible: false,
-  // Windows and Linux start on Omarchy's keys; macOS on Rex's.
-  keymap: platform.os === "macos" ? "default" : "omarchy",
+  // Linux (where Omarchy's Hyprland lives) starts on Omarchy's keys; macOS
+  // and Windows on Rex's (Windows keeps Win+arrows, Win+1…9, Win+Space and
+  // Win+Tab for itself, so Super keys rarely reach an app there).
+  keymap: platform.os === "linux" ? "omarchy" : "default",
   autoDownloadUpdates: true,
   autoInstallUpdates: true,
   lastUpdateCheck: null,
-  revision: 2,
+  revision: 3,
 };
 
 const KEY = "nex.settings.v1";
@@ -246,7 +256,14 @@ export async function loadSettings(): Promise<void> {
       // Before revision 2 the interface style was not offered: the saved
       // value is the old default, not a choice, so the new default wins.
       if ((stored.revision ?? 1) < 2) delete stored.interfaceStyle;
-      stored.revision = 2;
+      // Before revision 3 every setting was saved, chosen or not: the old
+      // defaults (12 pt text; Omarchy's keys on Windows, which Windows
+      // keeps for itself) give way to the new ones.
+      if ((stored.revision ?? 1) < 3) {
+        if (stored.fontSize === 12) delete stored.fontSize;
+        if (platform.os === "windows" && stored.keymap === "omarchy") delete stored.keymap;
+      }
+      stored.revision = 3;
       settings.set(merge(defaultSettings, stored));
     }
   } catch {

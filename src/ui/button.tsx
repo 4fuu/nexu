@@ -11,7 +11,7 @@ import { colorTransition } from "./tokens";
 export type ButtonVariant =
   /** Grey capsule: Choose…, Import, Add… */
   | "secondary"
-  /** Accent capsule with a dark label: Pair, Save & Apply. */
+  /** Accent capsule with a white label: Pair, Save & Apply. */
   | "primary"
   /** Red on dark red: Stop Server…, Close Tab. */
   | "destructive"
@@ -26,14 +26,14 @@ const VARIANT: Record<ButtonVariant, { box: string; text: string; icon: IconTone
   secondary: { box: "bg-button hover:bg-segment-selected active:bg-segment-track", text: "text-foreground", icon: "foreground" },
   primary: { box: "bg-primary hover:opacity-90 active:opacity-80", text: "text-primary-foreground font-semibold", icon: "primary-foreground" },
   destructive: { box: "bg-destructive-bg hover:opacity-90 active:opacity-80", text: "text-destructive", icon: "destructive" },
-  tinted: { box: "bg-toolbar-pressed hover:bg-tab-hover active:bg-segment-track", text: "text-link", icon: "link" },
+  tinted: { box: "bg-button-tinted hover:bg-button-tinted-hover active:opacity-85", text: "text-link font-medium", icon: "link" },
   link: { box: "", text: "text-link hover:opacity-80", icon: "link" },
 };
 
 const SIZE: Record<ButtonSize, { h: string; px: string; text: string }> = {
   sm: { h: "h-[22px]", px: "px-2.5", text: "text-[12px]" },
   md: { h: "h-6", px: "px-3", text: "text-[13px]" },
-  lg: { h: "h-[30px]", px: "px-4", text: "text-[13px] font-medium" },
+  lg: { h: "h-[30px] min-w-[84px]", px: "px-4", text: "text-[13px] font-medium" },
 };
 
 export function Button(props: {

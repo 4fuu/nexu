@@ -6,14 +6,13 @@
 
 import { platform, Text, View } from "nsh";
 import { terminalTheme } from "../state/appearance";
-import { setSetting, settings, type CursorBlink, type CursorStyle, type LinkHandling } from "../state/settings";
-import { Card, ControlStrip, DisclosureRow, FontPicker, IconButton, PopupSelect, Row, Section, Stepper, StripCell, Switch } from "../ui";
+import { BASE_LINE, setSetting, settings, type CursorBlink, type CursorStyle, type LinkHandling } from "../state/settings";
+import { Card, ControlStrip, DisclosureRow, FontPicker, IconButton, PopupSelect, Row, Section, Stepper, StripCell, Switch, TERMINAL_FONT, terminalFamilies } from "../ui";
 import { shellChoices } from "../state/shell";
 import { goTo } from "./SettingsWindow";
 
-/** The family the terminal falls back to when none is set (theme.json's
- * `font-mono`, first installed). */
-const DEFAULT_FAMILY = platform.os === "macos" ? "Menlo" : platform.os === "windows" ? "Cascadia Mono" : "monospace";
+/** The family the terminal draws with when none is set: the bundled one. */
+const DEFAULT_FAMILY = TERMINAL_FONT;
 
 /** Monospaced families offered by Choose…; any other installed family can
  * be typed into its search field. */
@@ -25,7 +24,7 @@ const FAMILIES = (
       : ["DejaVu Sans Mono", "Liberation Mono", "Noto Sans Mono", "Ubuntu Mono", "JetBrains Mono", "Fira Code", "Hack", "IBM Plex Mono", "Iosevka", "Source Code Pro"]
 ).sort((a, b) => a.localeCompare(b));
 
-const family = () => [settings().fontFamily, ...settings().fallbackFonts].filter(Boolean).join(", ") || undefined;
+const family = () => terminalFamilies(settings().fontFamily, settings().fallbackFonts);
 
 /** A well in the terminal's own font and theme, inset in its card. */
 function Well(props: { children?: any }) {
@@ -44,7 +43,7 @@ function Mono(props: { children?: any; class?: string; color?: string; style?: a
       style={{
         fontFamily: family(),
         fontSize: settings().fontSize,
-        lineHeight: Math.round(settings().fontSize * 1.17 * (1 + settings().lineHeight / 100)),
+        lineHeight: Math.round(settings().fontSize * BASE_LINE * (1 + settings().lineHeight / 100)),
         letterSpacing: settings().characterSpacing,
         color: props.color ?? terminalTheme().foreground,
         ...props.style,
@@ -77,7 +76,7 @@ function FontPreview() {
 function CursorPreview() {
   const t = terminalTheme;
   const cell = () => Math.round(settings().fontSize * 0.6);
-  const line = () => Math.round(settings().fontSize * 1.17);
+  const line = () => Math.round(settings().fontSize * BASE_LINE);
   const shape = () => {
     const s = settings().cursorStyle;
     return s === "bar" ? { width: 2, height: line() } : s === "underline" ? { width: cell(), height: 2 } : { width: cell(), height: line() };
@@ -110,23 +109,26 @@ export function TerminalPage() {
   const s = settings;
   return (
     <View testID="page-terminal">
-      <Section footnote="New panes start this shell.">
-        <Card>
-          <Row
-            first
-            label="Shell"
-            control={
-              <PopupSelect
-                label="Shell"
-                testID="terminal-shell"
-                value={s().shell}
-                options={[{ value: "auto", label: "Automatic" }, ...shellChoices().map((c) => ({ value: c.id, label: c.name }))]}
-                onChange={(v) => setSetting("shell", v)}
-              />
-            }
-          />
-        </Card>
-      </Section>
+      {/* Windows only: macOS and Linux start the login shell. */}
+      {shellChoices().length > 0 ? (
+        <Section footnote="New tabs and panes start this shell. Open a tab with another one from the ⌄ beside + in the toolbar, or New Tab with Shell… in the Command Palette.">
+          <Card>
+            <Row
+              first
+              label="Default shell"
+              control={
+                <PopupSelect
+                  label="Default shell"
+                  testID="terminal-shell"
+                  value={s().shell}
+                  options={[{ value: "auto", label: `Automatic (${shellChoices()[0].name})` }, ...shellChoices().map((c) => ({ value: c.id, label: c.name }))]}
+                  onChange={(v) => setSetting("shell", v)}
+                />
+              }
+            />
+          </Card>
+        </Section>
+      ) : null}
       <Section title="Typography">
         <Card class="pb-1">
           <Row

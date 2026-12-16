@@ -15,7 +15,8 @@ import type { DirEntry } from "../nex/types";
 import { activeTheme, appearance, customThemes, previewTheme } from "../state/appearance";
 import { bindingsOf, openSettings, paletteCommands, type Command } from "../state/commands";
 import { fuzzyFilter } from "../state/fuzzy";
-import { setSetting } from "../state/settings";
+import { setSetting, settings } from "../state/settings";
+import { newTabWithShell, shellChoices } from "../state/shell";
 import { builtInThemes } from "../state/themes";
 import { closeOverlay, overlay, terminalRef, type PalettePage } from "../state/ui";
 import { Icon } from "../ui";
@@ -42,6 +43,8 @@ const PAGE_TITLE: Record<string, string> = {
   commands: "Search commands, sessions, and tabs…",
   theme: "Select Theme…",
   moveToTab: "Move to tab…",
+  newTabShell: "Open a tab with…",
+  defaultShell: "New panes start…",
 };
 
 export function CommandPalette() {
@@ -118,6 +121,31 @@ export function CommandPalette() {
         return dirRows(p.pane, p.insert, q);
       case "theme":
         return themeRows(q);
+      case "newTabShell":
+        return fuzzyFilter(q, shellChoices(), (c) => c.name).map(({ item, match }) => ({
+          key: `shell-${item.id}`,
+          label: item.name,
+          matches: match.indices,
+          icon: "terminal" as const,
+          detail: item.id === settings().shell || (settings().shell === "auto" && item === shellChoices()[0]) ? "Default" : undefined,
+          run: () => {
+            closeOverlay();
+            newTabWithShell(item.id);
+          },
+        }));
+      case "defaultShell": {
+        const choices = [{ id: "auto", name: `Automatic (${shellChoices()[0]?.name ?? "PowerShell"})` }, ...shellChoices()];
+        return fuzzyFilter(q, choices, (c) => c.name).map(({ item, match }) => ({
+          key: `default-${item.id}`,
+          label: item.name,
+          matches: match.indices,
+          check: settings().shell === item.id,
+          run: () => {
+            setSetting("shell", item.id);
+            closeOverlay();
+          },
+        }));
+      }
       case "moveToTab": {
         const s = currentSession();
         const tabs = (s?.tabs ?? []).filter((t) => !t.layout || true);
@@ -277,6 +305,8 @@ export function CommandPalette() {
     if (p.kind !== "commands") overlay.set({ kind: "palette" });
     else closeOverlay();
   };
+  // Over the focused view: the terminal binds these keys itself while it
+  // has the keyboard, and its bindings would otherwise win.
   const off = keymap.bind(
     {
       up: () => move(-1),
@@ -291,7 +321,7 @@ export function CommandPalette() {
         if (c) openSettings("shortcuts");
       },
     },
-    { when: "always", repeat: true },
+    { when: "always", repeat: true, overFocused: true },
   );
   cleanup(off);
   effect(() => {
@@ -324,13 +354,14 @@ export function CommandPalette() {
       testID="palette-backdrop"
       onLayout={(e) => {
         const h = e?.bounds?.size?.height;
-        if (h) room.set(h - 75 - 30 - 10 - 34 - 24);
+        if (h) room.set(h - 75 - 42 - 6 - 34 - 24);
       }}
     >
       <View class="absolute left-0 right-0 items-center" style={{ top: 75 }}>
         <PanelFrame width={331} testID="command-palette">
           <View onPress={() => {}}>
             <PanelSearch
+              header
               testID="palette-input"
               placeholder={placeholder()}
               value={query()}
@@ -347,7 +378,7 @@ export function CommandPalette() {
                 ) : null
               }
             />
-            <View class="mt-2.5" style={{ height: rows().length === 0 ? 28 : listHeight(), overflow: "hidden" }}>
+            <View class="mt-1.5" style={{ height: rows().length === 0 ? 28 : listHeight(), overflow: "hidden" }}>
               {rows().length === 0 ? (
                 <EmptyRow text={page().kind === "renameSession" ? "Type a new name" : "No matches"} />
               ) : (
@@ -372,17 +403,21 @@ export function CommandPalette() {
 import { Scroll } from "nsh";
 
 function ScrollList(props: { rows: Row[]; selected: number; onSelect: (i: number) => void; onRun: (i: number) => void }) {
-  let scroll: any;
+  // Each row's view, by its key, to reveal the selected one.
+  const views = new Map<string, any>();
   effect(() => {
     const i = props.selected;
-    // Keep the selected row in view.
-    scroll?.scrollTo?.({ y: Math.max(0, i * 28 - 6 * 28), animated: false });
+    // Scroll only when the selection leaves the list, and only as far as it
+    // must: moving down past the last visible row pages the list on one row
+    // at a time, as lists do (the row's group header shows with the first).
+    const key = props.rows[i]?.key;
+    untracked(() => (key != null ? views.get(key) : null)?.reveal?.({ vertical: "nearest", animated: false }));
   });
   return (
-    <Scroll ref={(r: any) => (scroll = r)} class="flex-1">
+    <Scroll class="flex-1">
       <Each of={props.rows} key={(r) => r.key}>
         {(r, i) => (
-          <View>
+          <View ref={(v: any) => views.set(r().key, v)}>
             {r().header ? <PanelHeader title={r().header!} /> : null}
             <PanelRow
               testID={`palette-row-${r().key}`}
