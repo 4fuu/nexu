@@ -1,0 +1,68 @@
+import { readFileSync } from 'node:fs';
+import { expect, test } from '@playwright/test';
+
+const site = 'https://huacnlee.github.io/nex';
+
+test('both languages load without errors, link to each other and name their own address', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+  page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
+  page.on('response', response => { if (response.status() >= 400) errors.push(response.url()); });
+  await page.goto('./');
+  await expect(page.locator('.hero-text p').last()).toHaveText('Nex is an open-source clone of Rex, built to try out what NSH can do.');
+  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', `${site}/`);
+  expect((await page.request.get('/nex/og.png')).ok()).toBe(true);
+  await page.getByRole('link', { name: '中文' }).click();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'zh-CN');
+  await expect(page.locator('.hero-text p').last()).toHaveText('Nex 是一个 Rex 的开源克隆版本，用于实验 NSH 的能力。');
+  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', `${site}/zh-CN/`);
+  expect(errors).toEqual([]);
+});
+
+test('the site serves the repository installers', async ({ page }) => {
+  for (const file of ['install.sh', 'install.ps1']) {
+    const response = await page.request.get(`/nex/${file}`);
+    expect(response.ok()).toBe(true);
+    const body = await response.text();
+    expect(body).toBe(readFileSync(new URL(`../../${file}`, import.meta.url), 'utf8'));
+    // Pages serves .ps1 without a charset, so Windows PowerShell would misread other bytes.
+    if (file.endsWith('.ps1')) expect(body).toMatch(/^[\x00-\x7f]*$/);
+  }
+});
+
+test('the install commands are the published ones, a tab per system', async ({ page }) => {
+  await page.goto('./');
+  await page.getByRole('tab', { name: 'macOS' }).click();
+  await expect(page.locator('#command-macos')).toHaveText(`curl -fsSL ${site}/install.sh | sh`);
+  await page.getByRole('tab', { name: 'macOS' }).press('ArrowRight');
+  await expect(page.getByRole('tab', { name: 'Windows' })).toBeFocused();
+  await expect(page.locator('#command-windows')).toHaveText(`irm ${site}/install.ps1 | iex`);
+  await expect(page.locator('#command-macos')).toBeHidden();
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.getByRole('button', { name: 'Copy' }).click();
+  await expect(page.getByRole('button', { name: 'Copied' })).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`irm ${site}/install.ps1 | iex`);
+  // Linux has no package, so nothing to copy either.
+  await page.getByRole('tab', { name: 'Linux' }).click();
+  await expect(page.locator('#panel-linux')).toHaveText('There is no Linux package yet.');
+  await expect(page.locator('#copy')).toBeHidden();
+});
+
+test('the screenshots load at their declared sizes', async ({ page }) => {
+  await page.goto('./');
+  for (const image of await page.locator('.shot img').all()) {
+    await image.scrollIntoViewIfNeeded();
+    await expect.poll(() => image.evaluate((e: HTMLImageElement) => `${e.naturalWidth}x${e.naturalHeight}`))
+      .toBe(`${await image.getAttribute('width')}x${await image.getAttribute('height')}`);
+  }
+});
+
+test('the theme is remembered, and nothing overflows a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.goto('./zh-CN/');
+  const before = await page.locator('html').getAttribute('data-theme');
+  await page.locator('#theme-toggle').click();
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', before === 'dark' ? 'light' : 'dark');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+});

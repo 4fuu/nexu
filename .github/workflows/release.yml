@@ -134,7 +134,13 @@ jobs:
             --base-url "https://github.com/${{ github.repository }}/releases/download/$GITHUB_REF_NAME" \
             -o dist
           rm -f "$key"
-          ls -l dist
+
+      # What install.sh and install.ps1 check their download against.
+      - name: Checksums
+        run: |
+          cd dist
+          sha256sum nex-* > SHA256SUMS
+          cat SHA256SUMS
 
       - name: Publish the release
         env:
