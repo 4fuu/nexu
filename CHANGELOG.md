@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Pasting an image works in programs that paste images themselves (Claude Code): with no text on the clipboard,
+  Paste sends them Ctrl+V to read it, as Windows Terminal does.
 - The first launch shows Nex's mark breathing over "Starting a shell…", with dots stepping in turn.
 - Pop-up menus in Settings are as wide as their longest item: "Automatic (Windows PowerShell)" no longer wraps
   over the next one.
