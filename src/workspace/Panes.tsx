@@ -16,8 +16,8 @@ import { measureTabTargets, setPaneDragHandlers, tabDropKey, tabTargetAt } from 
 import { requestClosePane } from "../state/closing";
 import { BASE_LINE, blinkPeriod, settings } from "../state/settings";
 import { showToast } from "../state/toasts";
-import { dialogsOpen, find, openPalette, overlay, registerTerminal, selectedPanes, settingsOpen, terminalRef, unregisterTerminal, windowFocused, windowMaximized } from "../state/ui";
-import { ActivityWord, AppMark, color, colorTransition, duration, motion, popTransition, glassAlpha, glassOn, Icon, IconButton, shortcutLabel, terminalFamilies, shadow, translucent, WindowControls, paneGlassEdge } from "../ui";
+import { dialogsOpen, find, openPalette, overlay, registerTerminal, selectedPanes, settingsOpen, terminalRef, unregisterTerminal, windowFocused, windowMaximized, hoveredPane } from "../state/ui";
+import { ActivityWord, color, colorTransition, duration, motion, glassAlpha, glassOn, Icon, IconButton, shortcutLabel, terminalFamilies, shadow, translucent, WindowControls, AppMark, popTransition, paneGlassEdge } from "../ui";
 import { FindBar } from "../overlays/FindBar";
 import { computeRects, dragShares, withShares, type DividerRect } from "./layout";
 import { paneTitle, paneTitleParts } from "./titles";
@@ -97,6 +97,16 @@ function PaneCard(props: {
   const overTerminal = signal(false);
   const overPane = signal(false);
   const hovered = () => overTerminal() || overPane();
+  effect(() => {
+    const h = hovered();
+    untracked(() => {
+      if (h) hoveredPane.set(props.id);
+      else if (hoveredPane() === props.id) hoveredPane.set(null);
+    });
+  });
+  cleanup(() => {
+    if (hoveredPane() === props.id) hoveredPane.set(null);
+  });
   const headerShown = () => {
     // The pane holding the window's buttons keeps its header.
     if (props.windowControls || (props.leadingInset ?? 0) > 0) return true;

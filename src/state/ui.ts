@@ -72,6 +72,10 @@ export function terminalRef(pane: number | null | undefined): NexTerminalRef | u
   return pane == null ? undefined : terminals.get(pane);
 }
 
+/** The pane under the pointer, if any: Super+Enter splits it rather than
+ * the focused one. */
+export const hoveredPane = signal<number | null>(null);
+
 /** Panes with text selected. */
 export const selectedPanes = signal<Record<number, boolean>>({});
 
