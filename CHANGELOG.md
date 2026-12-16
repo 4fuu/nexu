@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A light theme tints the window in its own hue, a step darker than the panes, instead of a grey: an inactive
+  window's title bar no longer clashes with the panes under it.
 - Compact panes: hiding the sidebar gives the panes the whole window instead of bringing a tab bar in at the top;
   the keys switch tabs.
 - Split Best Fit (Omarchy's Super+Enter) splits the pane under the pointer, and the focused one when there is none.
