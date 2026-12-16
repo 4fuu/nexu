@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Nex has its own icon: a green pixel prompt and cursor on a dark screen in a gray case, in the taskbar, the Dock, Settings ▸
+  General and the first launch. Settings ▸ General ▸ App Icon picks one of ten colorways.
 - A light theme tints the window in its own hue, a step darker than the panes, instead of a grey: an inactive
   window's title bar no longer clashes with the panes under it.
 - Compact panes: hiding the sidebar gives the panes the whole window instead of bringing a tab bar in at the top;

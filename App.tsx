@@ -13,6 +13,7 @@ import { commands, keysOf, setFullScreenToggle, setNoticeDismiss } from "./src/s
 import { startNotifications } from "./src/state/notify";
 import { startUpdates } from "./src/state/updates";
 import { loadSettings, settings } from "./src/state/settings";
+import { startAppIcon } from "./src/state/appIcon";
 import { demoMode, startDemo } from "./src/state/demo";
 import { toasts } from "./src/state/toasts";
 import { mainWindow, overlay, ownWindowControls, windowFocused } from "./src/state/ui";
@@ -222,6 +223,7 @@ function App() {
   startDemo();
   startShellSync();
   startUpdates();
+  startAppIcon();
   // Full screen and back to the mode it had (maximized or not).
   let beforeFullScreen: "normal" | "maximized" = "normal";
   setFullScreenToggle(() => {
