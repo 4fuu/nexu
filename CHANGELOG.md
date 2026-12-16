@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Pop-up menus in Settings are as wide as their longest item: "Automatic (Windows PowerShell)" no longer wraps
+  over the next one.
 - Onboarding: choose the keymap (Default or Omarchy) and Omarchy's Super key, with the shortcuts shown following the
   choice; the page takes the pane style as it is picked, and its buttons are neutral instead of blue.
 - Glass on macOS: the panes let the window's material through, in light and dark, as they do on Windows; before they
