@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Toolbar layout (Settings ▸ Interface ▸ Toolbar), as Rex's: the tabs in a bar above or below the panes, or in the
+  sidebar on the left or the right. Toggle Toolbar Layout switches between the bar above and the sidebar.
 - Pasting an image works in programs that paste images themselves (Claude Code): with no text on the clipboard,
   Paste sends them Ctrl+V to read it, as Windows Terminal does.
 - The first launch shows Nex's mark breathing over "Starting a shell…", with dots stepping in turn.
