@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The app's icon is as large as the others in the macOS Dock, in every colorway: its margin was applied twice.
+
 ## 0.1.0
 
 The first release of Nex, an open-source clone of Rex, the terminal.
