@@ -25,3 +25,4 @@ export { FontPicker } from "./font-picker";
 export { glassOn, glassAlpha, translucent, glassControl, glassGround, glassPill, frosted, windowMaterial, secondaryWindowMaterial, glassSurface } from "./glass";
 export { AppMark, type AppMarkBadge } from "./app-mark";
 export { TERMINAL_FONT, terminalFamilies } from "./fonts";
+export { WindowControls } from "./window-controls";

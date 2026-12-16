@@ -10,19 +10,28 @@ import * as A from "../nex/actions";
 import { currentSession, currentTab, focusedPaneId, paneInfo } from "../nex/client";
 import { layoutPanes, type TabInfo } from "../nex/types";
 import { terminalTheme, appearance } from "../state/appearance";
-import { shaded } from "../state/themes";
+import { mix, shaded } from "../state/themes";
 import { bindingsOf, commandsById, openFind } from "../state/commands";
 import { requestClosePane } from "../state/closing";
 import { BASE_LINE, blinkPeriod, settings } from "../state/settings";
 import { showToast } from "../state/toasts";
-import { dialogsOpen, find, openPalette, overlay, registerTerminal, selectedPanes, settingsOpen, terminalRef, unregisterTerminal, windowFocused } from "../state/ui";
-import { ActivityWord, color, glassAlpha, glassOn, Icon, IconButton, shortcutLabel, terminalFamilies, translucent } from "../ui";
+import { dialogsOpen, find, openPalette, overlay, registerTerminal, selectedPanes, settingsOpen, terminalRef, unregisterTerminal, windowFocused, windowMaximized } from "../state/ui";
+import { ActivityWord, color, glassAlpha, glassOn, Icon, IconButton, shortcutLabel, terminalFamilies, translucent, WindowControls } from "../ui";
 import { FindBar } from "../overlays/FindBar";
 import { computeRects, dragShares, withShares, type DividerRect } from "./layout";
 import { paneTitle, paneTitleParts } from "./titles";
 import { TitleLabel } from "./TitleLabel";
 
 const HEADER = 32;
+
+/** Whether a `#rrggbb` ground is dark (its relative luminance). */
+function darkGround(c: string): boolean {
+  const m = /^#([0-9a-f]{6})/i.exec(c.trim());
+  if (!m) return true;
+  const v = parseInt(m[1], 16);
+  const [r, g, b] = [(v >> 16) & 255, (v >> 8) & 255, v & 255];
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b < 128;
+}
 
 function shortcutOf(id: string): string | undefined {
   const c = commandsById.get(id);
@@ -56,7 +65,7 @@ function terminalMenu(pane: number, hasSelection: boolean, at?: { x: number; y: 
   );
 }
 
-function PaneCard(props: { id: number; tab: TabInfo; x: number; y: number; w: number; h: number; visible: boolean; headerInset?: number }) {
+function PaneCard(props: { id: number; tab: TabInfo; x: number; y: number; w: number; h: number; visible: boolean; windowControls?: boolean }) {
   let ref: NexTerminalRef | undefined;
   const info = () => paneInfo(props.id);
   const focused = () => props.tab.focused === props.id;
@@ -65,9 +74,12 @@ function PaneCard(props: { id: number; tab: TabInfo; x: number; y: number; w: nu
   const compact = () => settings().paneStyle === "compact";
   const hovered = signal(false);
   const headerShown = () => {
+    // The pane holding the window's buttons keeps its header.
+    if (props.windowControls) return true;
     const b = settings().paneHeaderBehavior;
     if (b === "hidden") return false;
-    if (b === "showOnHover") return hovered();
+    // Rex: the focused pane keeps its header; the others show it on hover.
+    if (b === "showOnHover") return focused() || hovered();
     return true;
   };
   const dim = () => {
@@ -84,9 +96,16 @@ function PaneCard(props: { id: number; tab: TabInfo; x: number; y: number; w: nu
   };
   // While Find is open the pane's ground darkens, so the bar and the
   // matches stand out (Rex: #0f1217 → #080a0c).
+  // Rex: the focused pane stands out as a whole on the theme's own ground
+  // (the darkest in a dark theme, the lightest in a light one); the others
+  // sit a step toward the text colour (with several panes and Fade inactive
+  // panes ▸ surface).
+  const faded = () => !focused() && multi() && settings().fadeInactive.startsWith("surface");
   const paneTheme = () => {
     const t = terminalTheme();
-    return find()?.pane === props.id ? { ...t, background: shaded(t.background) } : t;
+    if (find()?.pane === props.id) return { ...t, background: shaded(t.background) };
+    if (faded()) return { ...t, background: mix(t.background, t.foreground, darkGround(t.background) ? 0.05 : 0.035) };
+    return t;
   };
   const activity = () => info()?.activity ?? "Idle";
   const lineHeight = () => BASE_LINE * (1 + settings().lineHeight / 100);
@@ -118,8 +137,8 @@ function PaneCard(props: { id: number; tab: TabInfo; x: number; y: number; w: nu
     >
       {headerShown() ? (
         <View
-          class="flex-row items-center pl-3 pr-1.5 gap-1.5"
-          style={{ height: HEADER, marginRight: props.headerInset ?? 0, opacity: !focused() && multi() && settings().fadeInactive.startsWith("surface") ? 0.6 : 1 }}
+          class={`flex-row items-center pl-3 gap-1.5 ${props.windowControls ? "" : "pr-1.5"}`}
+          style={{ height: HEADER, opacity: !focused() && multi() && settings().fadeInactive.startsWith("surface") ? 0.6 : 1 }}
           onPress={() => A.focusPane(props.id)}
           onContextMenu={() => terminalMenu(props.id, !!selectedPanes()[props.id])}
         >
@@ -142,6 +161,7 @@ function PaneCard(props: { id: number; tab: TabInfo; x: number; y: number; w: nu
               <IconButton testID="pane-close" variant="pane" icon="close" label={labelWith("Close Pane", "pane.close")} disabled={!multi()} onPress={() => requestClosePane(props.id)} />
             </>
           ) : null}
+          {props.windowControls ? <WindowControls class="self-start ml-1" maximized={windowMaximized()} height={HEADER} /> : null}
         </View>
       ) : null}
       <NexTerminal
@@ -219,7 +239,7 @@ function Divider(props: { d: DividerRect; onDragStart: (d: DividerRect, at: numb
   );
 }
 
-export function PaneArea(props: { captionInset: number }) {
+export function PaneArea(props: { windowControls: boolean }) {
   const size = signal({ w: 0, h: 0 });
   const drag = signal<{ d: DividerRect; start: number; shares: number[] } | null>(null);
   const tab = currentTab;
@@ -287,9 +307,9 @@ export function PaneArea(props: { captionInset: number }) {
               w={z() ? size().w : (r()?.w ?? 0)}
               h={z() ? size().h : (r()?.h ?? 0)}
               visible={visible() && !!r()}
-              // The pane at the top right keeps its header clear of the
-              // window's buttons.
-              headerInset={(z() ? true : (r()?.y ?? 1) === 0 && (r()?.x ?? 0) + (r()?.w ?? 0) >= size().w - 1) ? props.captionInset : 0}
+              // The pane at the top right holds the window's buttons in its
+              // header (the sidebar layout, off macOS).
+              windowControls={props.windowControls && (z() ? true : (r()?.y ?? 1) === 0 && (r()?.x ?? 0) + (r()?.w ?? 0) >= size().w - 1)}
             />
           );
         }}

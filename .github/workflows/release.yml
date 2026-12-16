@@ -79,11 +79,14 @@ jobs:
               # The current ConPTY beside Nex.exe and nexd.exe (see the script).
               scripts/fetch-conpty.sh "$out/Nex" x64
               (cd "$out" && 7z a -tzip "$GITHUB_WORKSPACE/dist/$ASSET" Nex > /dev/null)
+              # The updater's archive: named with its version (update-manifest).
+              cp "dist/$ASSET" "dist/Nex-$version-windows-x86_64.zip"
               ;;
             macos)
               nsh package --target macos --arch aarch64 -o "$out" "${args[@]}"
               cp crates/nexd/target/release/nexd "$out/Nex.app/Contents/MacOS/"
               COPYFILE_DISABLE=1 tar -czf "dist/$ASSET" -C "$out" Nex.app
+              cp "dist/$ASSET" "dist/Nex-$version-macos-aarch64.tar.gz"
               ;;
           esac
           ls -l "$out" dist
@@ -91,7 +94,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.asset }}
-          path: dist/${{ matrix.asset }}
+          path: |
+            dist/${{ matrix.asset }}
+            dist/Nex-*
           if-no-files-found: error
 
   release:
@@ -106,6 +111,31 @@ jobs:
         with:
           path: dist
           merge-multiple: true
+      - uses: native-shell/setup-nsh@v1
+        with:
+          version: nightly
+
+      # The updater's manifest (latest.json), signed with the key whose
+      # public half is nsh.json's updater.publicKey: installed apps check it
+      # at releases/latest/download/latest.json and refuse it unsigned.
+      - name: Update manifest
+        env:
+          NEX_UPDATE_KEY: ${{ secrets.NEX_UPDATE_KEY }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          awk -v h="## $version" '$0 == h { on = 1; next } /^## / { on = 0 } on' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          # The manifest's version is nsh.json's: the tag's, as the packages were built.
+          python3 -c 'import json,sys; p="nsh.json"; d=json.load(open(p)); d["version"]=sys.argv[1]; json.dump(d,open(p,"w"),indent=2)' "$version"
+          key="$RUNNER_TEMP/nex-update.secret"
+          printf '%s' "$NEX_UPDATE_KEY" > "$key"
+          nsh update-manifest dist/Nex-"$version"-* \
+            --key "$key" \
+            --notes "$RUNNER_TEMP/notes.md" \
+            --base-url "https://github.com/${{ github.repository }}/releases/download/$GITHUB_REF_NAME" \
+            -o dist
+          rm -f "$key"
+          ls -l dist
+
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -113,4 +143,4 @@ jobs:
           version="${GITHUB_REF_NAME#v}"
           gh release create "$GITHUB_REF_NAME" dist/* \
             --title "Nex $version" \
-            --notes-file <(awk -v h="## $version" '$0 == h { on = 1; next } /^## / { on = 0 } on' CHANGELOG.md)
+            --notes-file "$RUNNER_TEMP/notes.md"

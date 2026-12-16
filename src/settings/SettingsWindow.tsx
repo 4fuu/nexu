@@ -1,4 +1,4 @@
-// Settings (⌘,): a window of its own, 816 × 850, Rex's layout: a 214 pt
+// Settings (⌘,): a window of its own, 740 × 570 as Rex's, Rex's layout: a 214 pt
 // sidebar (search, then the categories) and the
 // detail area (back/forward, the page title, 560 pt of grouped cards).
 // Only settings this app honors are shown.
@@ -212,8 +212,9 @@ export function SettingsWindow() {
       // Over the middle of the main window, sized to fit beside it.
       parent="main"
       defaultPosition="parentCenter"
-      defaultSize={{ width: 816, height: 760 }}
-      minSize={{ width: 720, height: 520 }}
+      // Rex's: 740 × 570 pt (its sidebar 214).
+      defaultSize={{ width: 740, height: 570 }}
+      minSize={{ width: 640, height: 440 }}
       transparent={secondaryWindowMaterial().transparent}
       backdrop={secondaryWindowMaterial().backdrop}
       closeOnEscape

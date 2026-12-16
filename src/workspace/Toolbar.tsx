@@ -16,8 +16,8 @@ import { bindingsOf, commandsById } from "../state/commands";
 import { requestCloseTab } from "../state/closing";
 import { setSetting, settings } from "../state/settings";
 import { newTabWithShell, shellChoices } from "../state/shell";
-import { openPalette, overlay } from "../state/ui";
-import { color, colorTransition, glassAlpha, glassControl, glassOn, translucent, Icon, IconButton, ProgressBar, ShellTile, StatusDot, shortcutLabel } from "../ui";
+import { openPalette, overlay, ownWindowControls, windowMaximized } from "../state/ui";
+import { color, colorTransition, glassAlpha, glassControl, glassOn, translucent, Icon, IconButton, ProgressBar, ShellTile, StatusDot, shortcutLabel, WindowControls } from "../ui";
 import { tabActivity, tabBell, tabProgress, tabTitle, tabTitleParts } from "./titles";
 import { TitleLabel } from "./TitleLabel";
 
@@ -143,7 +143,7 @@ export function Toolbar() {
   const hidden = () => settings().toolbarBehavior === "hidden";
   return (
     <TitleBar class={`h-[46px] ${hidden() ? "hidden" : ""}`}>
-      <View class="flex-1 h-full flex-row items-center gap-2.5" style={{ paddingLeft: mac ? 6 : 10, paddingRight: 8 }}>
+      <View class="flex-1 h-full flex-row items-center gap-2.5" style={{ paddingLeft: mac ? 6 : 10, paddingRight: ownWindowControls ? 0 : 8 }}>
         <SessionPill />
         {/* Under glass, Rex holds every tab in one glass capsule; the selected
             tab is a lighter pill inside it rather than a glass of its own. */}
@@ -184,6 +184,8 @@ export function Toolbar() {
             ) : null}
           </View>
         </View>
+        {/* Off macOS the window draws its own buttons, at the bar's end. */}
+        {ownWindowControls ? <WindowControls class="self-start" maximized={windowMaximized()} height={40} /> : null}
       </View>
     </TitleBar>
   );

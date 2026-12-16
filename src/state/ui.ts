@@ -1,7 +1,8 @@
 // What this window shows besides the server's model: which overlay is
 // open, find state, the terminal refs by pane, and focus bookkeeping.
 
-import { signal } from "nsh";
+import { computed, platform, signal } from "nsh";
+import type { WindowRef } from "nsh/desktop";
 import type { NexTerminalRef } from "nex-native";
 
 export type Overlay =
@@ -79,3 +80,14 @@ export const selectedPanes = signal<Record<number, boolean>>({});
 
 /** Seen tabs: a tab's activity marks clear when it is shown. */
 export const lastSeenActivity = signal<Record<number, number>>({});
+
+/** The main window, once open. */
+export const mainWindow = signal<WindowRef | null>(null);
+
+/** Whether the main window is maximized (its Maximize button restores). */
+export const windowMaximized = computed(() => mainWindow()?.state()?.mode === "maximized");
+
+/** Off macOS the main window is frameless and draws its own minimize,
+ * maximize and close buttons, where its layout puts them (the toolbar's
+ * end, or the top-right pane's header with the sidebar open). */
+export const ownWindowControls = platform.os !== "macos";

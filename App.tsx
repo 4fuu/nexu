@@ -14,16 +14,12 @@ import { startNotifications } from "./src/state/notify";
 import { startUpdates } from "./src/state/updates";
 import { loadSettings, settings } from "./src/state/settings";
 import { toasts } from "./src/state/toasts";
-import { overlay, windowFocused } from "./src/state/ui";
+import { mainWindow, overlay, ownWindowControls, windowFocused } from "./src/state/ui";
 import { color, glassGround, glassOn, windowMaterial } from "./src/ui";
 import { Toolbar } from "./src/workspace/Toolbar";
 import { PaneArea } from "./src/workspace/Panes";
 import { SessionSidebar } from "./src/workspace/Sidebar";
 
-/** The width of Windows' and Linux's window buttons at the window's top
- * right, which the top-right pane's header leaves free with the sidebar
- * open (its header is then the window's top edge). */
-const CAPTION_WIDTH = 140;
 
 /** Whether the sidebar layout is on. A boolean of its own: the layout
  * switch must not follow every setting (`settings()` is a new object each
@@ -97,11 +93,19 @@ function Workspace() {
     const all = sessions();
     untracked(() => {
       if (st.state !== "connected") return;
-      if (all.length === 0 && !creating) {
-        creating = true;
-        A.newSession().finally(() => (creating = false));
+      if (all.length === 0) {
+        // One at a time: the request answers before the model shows the new
+        // session, so `creating` holds until a session is there (or the
+        // request failed), or a second one would start.
+        if (!creating) {
+          creating = true;
+          A.newSession().then((id) => {
+            if (id == null) creating = false;
+          }, () => (creating = false));
+        }
         return;
       }
+      creating = false;
       reconcileSession();
     });
   });
@@ -120,7 +124,7 @@ function Workspace() {
         <View class="flex-1 flex-row">
           <SessionSidebar />
           <View class="flex-1" style={{ paddingTop: 8, paddingRight: 8, paddingBottom: 8 }}>
-            <PaneArea captionInset={platform.os === "macos" ? 0 : CAPTION_WIDTH} />
+            <PaneArea windowControls={ownWindowControls} />
             <Onboarding />
           </View>
         </View>
@@ -129,7 +133,7 @@ function Workspace() {
           <Toolbar />
           <View class="flex-1 flex-row" style={{ paddingLeft: 8, paddingRight: 8, paddingBottom: 8 }}>
             <View class="flex-1">
-              <PaneArea captionInset={0} />
+              <PaneArea windowControls={false} />
               <Onboarding />
             </View>
           </View>
@@ -176,10 +180,16 @@ function App() {
     <>
       <Window
         id="main"
-        ref={(r) => (win = r)}
+        ref={(r) => {
+          win = r;
+          mainWindow.set(r);
+        }}
         title={title()}
-        // With the sidebar the panes' headers are the top edge (8 + 32 pt).
-        titleBar={{ style: "hidden", height: sidebarOpen() ? 40 : 46 }}
+        // macOS keeps its traffic lights in a hidden title bar (with the
+        // sidebar, the panes' headers are the top edge: 8 + 32 pt);
+        // elsewhere the window is frameless and draws its own buttons.
+        titleBar={ownWindowControls ? undefined : { style: "hidden", height: sidebarOpen() ? 40 : 46 }}
+        frame={ownWindowControls ? "none" : undefined}
         minSize={{ width: 520, height: 320 }}
         // Where the user left it: its place, size and mode, kept under its id.
         restoreBounds

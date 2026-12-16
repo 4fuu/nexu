@@ -34,6 +34,13 @@
   front, taken from the shell with a keyboard hook; Win+Space stays the input method's. The Omarchy keymap follows
   Omarchy's current bindings (Super+Q, Super+O, Super+L, Super+C/V, Super+0, Super+Ctrl/Alt+F).
 - Wheel scrolling follows the system's direction (it was reversed on Windows).
+- Updates work: releases publish the updater's manifest, signed (nsh.json's updater.publicKey).
+- Windows: the window draws its own minimize, maximize and close buttons (Snap Layouts kept), at the toolbar's end
+  or in the top-right pane's header with the sidebar open.
+- The focused pane stands out on the theme's own ground, the others a step toward the text colour; the focused pane
+  keeps its header when headers show on hover.
+- Settings opens at Rex's size, 740 × 570.
+- Fixed: a first launch could start two sessions.
 - Windows: choose the default shell (Settings ▸ Terminal, Choose Default Shell…) and open a tab with any installed
   shell (New Tab with Shell…, or the ⌄ beside + in the toolbar): PowerShell 7, Windows PowerShell, Nushell,
   Command Prompt. macOS and Linux start the login shell.

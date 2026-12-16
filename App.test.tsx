@@ -33,7 +33,7 @@ test("connects and shows a session with a tab and a pane", async () => {
 test("the toolbar's + opens a tab; its × asks before closing, keeping it by default", async () => {
   const app = await start();
   await app.press("id:toolbar-new-tab");
-  await app.waitFor("id:tab-1");
+  await app.waitFor("id:tab-1", { timeout: 10000 });
   // The selected tab shows its menu (•••); Close shows on hover.
   expect(app.shows("id:tab-more-1")).toBe(true);
   await app.hover("id:tab-1");

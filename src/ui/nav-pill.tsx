@@ -9,20 +9,22 @@ import type { IconName } from "./icons";
 import { colorTransition } from "./tokens";
 
 function Half(props: { icon: IconName; label: string; disabled: boolean; onPress: () => void; side: "l" | "r"; testID?: string }) {
+  // Each half lights a circle of its own when hovered or pressed, inset in
+  // the capsule, as Rex's.
   return (
-    <BaseButton
-      testID={props.testID}
-      accessibilityLabel={props.label}
-      tooltip={props.disabled ? undefined : props.label}
-      disabled={props.disabled}
-      onPress={props.onPress}
-      class={`w-9 h-[35px] items-center justify-center ${props.side === "l" ? "rounded-l-full" : "rounded-r-full"} ${
-        props.disabled ? "" : "hover:bg-segment-selected active:bg-segment-track"
-      }`}
-      style={colorTransition()}
-    >
-      <Icon name={props.icon} size={15} strokeWidth={2} tone={props.disabled ? "nav-pill-icon-disabled" : "nav-pill-icon"} />
-    </BaseButton>
+    <View class="w-9 h-[35px] items-center justify-center">
+      <BaseButton
+        testID={props.testID}
+        accessibilityLabel={props.label}
+        tooltip={props.disabled ? undefined : props.label}
+        disabled={props.disabled}
+        onPress={props.onPress}
+        class={`w-[31px] h-[31px] rounded-full items-center justify-center ${props.disabled ? "" : "hover:bg-segment-selected active:bg-segment-track"}`}
+        style={colorTransition()}
+      >
+        <Icon name={props.icon} size={15} strokeWidth={2} tone={props.disabled ? "nav-pill-icon-disabled" : "nav-pill-icon"} />
+      </BaseButton>
+    </View>
   );
 }
 

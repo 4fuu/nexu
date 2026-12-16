@@ -57,6 +57,14 @@ Windows ships, which mangles a prompt's OSC 133 marks (Nushell then scrolls the 
 `scripts/fetch-conpty.sh <dir>` puts it beside a program: the release does it for `Nex.exe`; do it once for the
 development host (`.nsh/rust/target/debug`) and beside `nexd.exe` when you install it.
 
+## Releases
+
+A tag `vX.Y.Z` builds the packages and publishes the release (`.github/workflows/release.yml`), with the updater's
+manifest: `latest.json`, signed with the key whose public half is `nsh.json`'s `updater.publicKey`. Installed apps
+check it at `releases/latest/download/latest.json` and refuse an unsigned or altered one. The secret half is the
+repository secret `NEX_UPDATE_KEY` (the text of `nsh keygen`'s `.secret` file); keep a copy offline: a new key means
+installed apps stop updating until they are reinstalled.
+
 ## Rules
 
 - Build interfaces from `src/ui`; a missing look becomes a `ui` variant first. File names in `src/ui` are lowercase.

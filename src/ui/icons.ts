@@ -139,6 +139,9 @@ export const icons = {
   layers: Layers,
   move: Move,
   minus: Minus,
+  /** Window controls (Windows, Linux): maximize and restore. */
+  maximize: Square,
+  restore: Copy,
   dots: Ellipsis,
   clear: Eraser,
   resetKey: RotateCcw,
