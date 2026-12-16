@@ -91,7 +91,12 @@ function PaneCard(props: {
   const multi = () => layoutPanes(props.tab.layout).length > 1;
   const zoomed = () => props.tab.zoomed === props.id;
   const compact = () => settings().paneStyle === "compact";
-  const hovered = signal(false);
+  // Hovered: over its terminal (which says so itself: the pointer over a
+  // native view is the view's, and its parent may hear a leave as the
+  // pointer goes into it), or over the rest of the pane.
+  const overTerminal = signal(false);
+  const overPane = signal(false);
+  const hovered = () => overTerminal() || overPane();
   const headerShown = () => {
     // The pane holding the window's buttons keeps its header.
     if (props.windowControls || (props.leadingInset ?? 0) > 0) return true;
@@ -158,10 +163,14 @@ function PaneCard(props: {
         boxShadow: glassOn() && !compact() ? (lit() ? `inset 0 0 0 1px ${color("ring")}` : paneGlassEdge()) : undefined,
       }}
       onMouseEnter={() => {
-        hovered.set(true);
+        overPane.set(true);
         if (settings().focusFollowsMouse && !focused()) A.focusPane(props.id);
       }}
-      onMouseLeave={() => hovered.set(false)}
+      // Back from the terminal onto the header: no new enter, but moves.
+      onMouseMove={() => {
+        if (!overPane()) overPane.set(true);
+      }}
+      onMouseLeave={() => overPane.set(false)}
     >
       {headerShown() ? (
         <View
@@ -248,6 +257,7 @@ function PaneCard(props: {
           else props.onDragEnd?.(at);
         }}
         testID="pane-terminal"
+        onHover={(e: { hovered: boolean }) => overTerminal.set(e.hovered)}
         accessibilityLabel={`Terminal: ${paneTitle(info())}`}
         onPress={() => {
           if (!focused()) A.focusPane(props.id);
