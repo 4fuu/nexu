@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The first launch shows Nex's mark breathing over "Starting a shell…", with dots stepping in turn.
 - Pop-up menus in Settings are as wide as their longest item: "Automatic (Windows PowerShell)" no longer wraps
   over the next one.
 - Onboarding: choose the keymap (Default or Omarchy) and Omarchy's Super key, with the shortcuts shown following the
