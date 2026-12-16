@@ -14,11 +14,13 @@ export const glassOn = computed(() => settings().interfaceStyle === "glass");
 /** How much of each surface's own colour stays over the glass. */
 export const glassAlpha = {
   /** The window ground around the panes: a wash of the theme. */
-  ground: 0.38,
+  ground: 0.8,
   /** A pane's terminal ground: enough to keep text legible. */
-  pane: 0.62,
+  pane: 0.96,
   /** Popovers over Liquid Glass. */
-  panel: 0.32,
+  panel: 0.72,
+  /** The selected tab: a lighter pill inside the tab strip's glass. */
+  tab: 0.55,
 } as const;
 
 /** `#rrggbb` (or `#rrggbbaa`) at opacity `a`; other forms come back as they are. */

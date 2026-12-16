@@ -16,7 +16,7 @@ import { bindingsOf, commandsById } from "../state/commands";
 import { requestCloseTab } from "../state/closing";
 import { settings } from "../state/settings";
 import { openPalette, overlay } from "../state/ui";
-import { colorTransition, glassControl, glassOn, Icon, IconButton, ProgressBar, ShellTile, StatusDot, shortcutLabel } from "../ui";
+import { color, colorTransition, glassAlpha, glassControl, glassOn, translucent, Icon, IconButton, ProgressBar, ShellTile, StatusDot, shortcutLabel } from "../ui";
 import { tabActivity, tabBell, tabProgress, tabTitle } from "./titles";
 
 function hint(commandId: string): string {
@@ -96,11 +96,11 @@ function TabPill(props: { tab: TabInfo; index: number }) {
       class={`h-[30px] flex-row items-center overflow-hidden rounded-full pl-[6px] pr-[4px] gap-2.5 border ${
         active()
           ? glassOn()
-            ? "border-transparent"
+            ? "border-glass-rim"
             : "bg-tab border-tab-border"
           : "border-transparent hover:bg-tab-hover"
       } ${fill() ? "flex-1 min-w-[120px] max-w-[320px]" : "w-[240px]"}`}
-      style={{ flexShrink: 1, minWidth: 44, ...colorTransition(), ...(active() && glassOn() ? glassControl(false) : {}) }}
+      style={{ flexShrink: 1, minWidth: 44, ...colorTransition(), ...(active() && glassOn() ? { backgroundColor: translucent(color("tab"), glassAlpha.tab) } : {}) }}
       onMouseEnter={() => hovered.set(true)}
       onMouseLeave={() => hovered.set(false)}
       onPress={(e: any) => {
@@ -142,10 +142,18 @@ export function Toolbar() {
     <TitleBar class={`h-[46px] ${hidden() ? "hidden" : ""}`}>
       <View class="flex-1 h-full flex-row items-center gap-2.5" style={{ paddingLeft: mac ? 6 : 10, paddingRight: 8 }}>
         <SessionPill />
-        <View class="flex-1 flex-row items-center gap-1.5 overflow-hidden px-1 -mx-1 py-1 -my-1">
-          <Each of={tabs()} key={(t) => t.id}>
-            {(tab, i) => <TabPill tab={tab()} index={i()} />}
-          </Each>
+        {/* Under glass, Rex holds every tab in one glass capsule; the selected
+            tab is a lighter pill inside it rather than a glass of its own. */}
+        <View class="flex-1 flex-row items-center overflow-hidden px-1 -mx-1 py-1 -my-1">
+          <View
+            testID="tab-strip"
+            class={`flex-row items-center gap-1.5 overflow-hidden ${glassOn() ? "rounded-full p-[3px]" : ""}`}
+            style={{ flexShrink: 1, ...(glassOn() ? glassControl(false) : {}) }}
+          >
+            <Each of={tabs()} key={(t) => t.id}>
+              {(tab, i) => <TabPill tab={tab()} index={i()} />}
+            </Each>
+          </View>
         </View>
         {/* Rex keeps these plain glyphs; only the pressed one gets its circle. */}
         <View class="flex-row items-center gap-0.5">

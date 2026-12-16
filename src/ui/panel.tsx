@@ -20,6 +20,8 @@ export function PanelFrame(props: {
   style?: any;
   children?: JSX.Element;
   testID?: string;
+  /** Corner radius in points; Rex's panel radius when omitted. */
+  radius?: number;
   /** How it appears: a quick zoom by default (Animation style decides how quick). */
   enter?: "zoomIn" | "fadeInDown" | "fadeInUp" | "none";
 }) {
@@ -33,6 +35,7 @@ export function PanelFrame(props: {
       class={`rounded-(--radius-panel) ${glassOn() ? "" : "border border-panel-border-outer"} ${props.class ?? ""}`}
       style={{
         width: props.width,
+        ...(props.radius != null ? { borderRadius: props.radius } : {}),
         boxShadow: glassOn() ? shadow.glass : shadow.panel,
         ...m.style,
         ...props.style,
@@ -42,7 +45,10 @@ export function PanelFrame(props: {
           the panel colour, so rows stay legible over a busy terminal. */}
       <View
         class={`rounded-[11px] border p-1.5 overflow-hidden ${glassOn() ? "border-glass-highlight" : "border-panel-border bg-panel"}`}
-        style={glassOn() ? { ...glassControl(false), backgroundColor: translucent(color("panel"), glassAlpha.panel) } : undefined}
+        style={{
+          ...(glassOn() ? { ...glassControl(false), backgroundColor: translucent(color("panel"), glassAlpha.panel) } : {}),
+          ...(props.radius != null ? { borderRadius: props.radius - 1 } : {}),
+        }}
       >
         {props.children}
       </View>
