@@ -285,6 +285,43 @@ enum DragKind {
     Report(mouse::Button),
     /// The pane itself, dragged with its modifier held.
     Pane,
+    /// The terminal scrollbar thumb, dragged vertically.
+    Scrollbar { grab_offset: f32, thumb_h: f32 },
+}
+
+const SCROLLBAR_HIT_WIDTH: f32 = 14.0;
+const SCROLLBAR_MIN_THUMB_PX: f32 = 24.0;
+const SCROLLBAR_TRACK_INSET_Y: f32 = 4.0;
+
+/// Scrollbar thumb `(top_px, height_px)` inside a terminal view of height `view_h`.
+fn scrollbar_thumb(offset: usize, history: usize, rows: usize, view_h: f32) -> Option<(f32, f32)> {
+    if history == 0 || view_h <= SCROLLBAR_TRACK_INSET_Y * 2.0 + 1.0 {
+        return None;
+    }
+    let track_h = view_h - SCROLLBAR_TRACK_INSET_Y * 2.0;
+    let total = (history + rows.max(1)) as f32;
+    let thumb_h = ((rows.max(1) as f32 / total) * track_h)
+        .max(SCROLLBAR_MIN_THUMB_PX.min(track_h))
+        .min(track_h);
+    let travel = (track_h - thumb_h).max(0.0);
+    let progress = (history.saturating_sub(offset.min(history))) as f32 / history as f32;
+    let top = SCROLLBAR_TRACK_INSET_Y + progress * travel;
+    Some((top, thumb_h))
+}
+
+/// Target scrollback top row (`0` = top of history, `history` = live bottom) for
+/// a dragged thumb whose top edge is at `thumb_top_px`.
+fn scrollbar_row_for_top(thumb_top_px: f32, thumb_h: f32, history: usize, view_h: f32) -> usize {
+    if history == 0 {
+        return 0;
+    }
+    let track_h = (view_h - SCROLLBAR_TRACK_INSET_Y * 2.0).max(1.0);
+    let travel = (track_h - thumb_h).max(0.0);
+    if travel <= 0.0 {
+        return history;
+    }
+    let progress = ((thumb_top_px - SCROLLBAR_TRACK_INSET_Y) / travel).clamp(0.0, 1.0);
+    (progress * history as f32).round() as usize
 }
 
 /// The view's state.
@@ -302,6 +339,9 @@ struct View_ {
     metrics: Memo<Metrics>,
     pad: Memo<(f32, f32)>,
     size: Rc<Cell<(f32, f32)>>,
+    view_h: Signal<f32>,
+    scrollbar_hover: Signal<bool>,
+    scrollbar_dragging: Signal<bool>,
     blink_on: Signal<bool>,
     drag: Rc<Cell<Option<DragKind>>>,
     sink_sent: Rc<RefCell<String>>,
@@ -544,9 +584,56 @@ impl View_ {
         self.cx.emit(NexTerminalEvent::PaneDrag(SharedString::from(phase.to_owned()), at.x.0 as f64, at.y.0 as f64));
     }
 
+    fn in_scrollbar_track(&self, pos: Point<Points>) -> bool {
+        let (w, _) = self.size.get();
+        w > 0.0 && pos.x.0 >= w - SCROLLBAR_HIT_WIDTH
+    }
+
+    fn scrollbar_state(&self) -> Option<(usize, usize, usize, f32)> {
+        let t = self.term();
+        if t.emu.borrow().alt_screen() {
+            return None;
+        }
+        let (offset, history, rows) = t.scroll.get_untracked();
+        let h = self.size.get().1;
+        if history == 0 || h <= 0.0 {
+            return None;
+        }
+        Some((offset, history, rows, h))
+    }
+
+    fn drag_scrollbar_to(&self, thumb_top_px: f32, thumb_h: f32) {
+        let Some((offset, history, _, h)) = self.scrollbar_state() else {
+            return;
+        };
+        let row = scrollbar_row_for_top(thumb_top_px, thumb_h, history, h);
+        let target_offset = history.saturating_sub(row);
+        if target_offset != offset || self.scroll_sub_y.get_untracked() != 0.0 {
+            self.scroll(if row >= history { ScrollViewport::Bottom } else { ScrollViewport::Row(row) });
+        }
+    }
+
     fn press_down(&self, e: &PressEvent) {
         self.sink.focus();
         self.cx.emit(NexTerminalEvent::Press);
+        if self.in_scrollbar_track(e.position)
+            && let Some((offset, history, rows, h)) = self.scrollbar_state()
+            && let Some((top, thumb_h)) = scrollbar_thumb(offset, history, rows, h)
+        {
+            let y = e.position.y.0;
+            let grab_offset = if y >= top && y <= top + thumb_h {
+                y - top
+            } else {
+                let centered = thumb_h * 0.5;
+                self.drag_scrollbar_to(y - centered, thumb_h);
+                centered
+            };
+            self.drag.set(Some(DragKind::Scrollbar { grab_offset, thumb_h }));
+            self.scrollbar_hover.set(true);
+            self.scrollbar_dragging.set(true);
+            self.pane_cursor.set(Cursor::Default);
+            return;
+        }
         let mods = e.modifiers;
         let (col, row) = self.cell_at(e.position);
         // Ctrl/Cmd-press opens a link, also where the program has the mouse.
@@ -614,11 +701,22 @@ impl View_ {
             self.emit_pane_drag("move", e.page_position);
             return;
         }
+        if let Some(DragKind::Scrollbar { grab_offset, thumb_h }) = self.drag.get() {
+            self.drag_scrollbar_to(e.position.y.0 - grab_offset, thumb_h);
+            if self.pane_cursor.get_untracked() != Cursor::Default {
+                self.pane_cursor.set(Cursor::Default);
+            }
+            return;
+        }
         // The modifier held over the terminal: the pane can be grabbed.
         let grab = e.pressed_button.is_none() && self.pane_drag_held(&e.modifiers);
+        let over_sb = e.pressed_button.is_none() && self.scrollbar_state().is_some() && self.in_scrollbar_track(e.position);
+        if self.scrollbar_hover.get_untracked() != over_sb {
+            self.scrollbar_hover.set(over_sb);
+        }
         let (col, row) = self.cell_at(e.position);
         let held = e.modifiers.ctrl || e.modifiers.cmd;
-        let want = if grab {
+        let want = if grab || over_sb {
             Cursor::Default
         } else if e.pressed_button.is_none() && self.open_links.get_untracked() && (held || !self.tracking()) && self.link_at(col, row).is_some() {
             Cursor::Pointer
@@ -677,6 +775,14 @@ impl View_ {
             self.emit_pane_drag("end", e.page_position);
             return;
         }
+        if let Some(DragKind::Scrollbar { .. }) = self.drag.get() {
+            self.drag.set(None);
+            self.scrollbar_dragging.set(false);
+            let over_sb = self.scrollbar_state().is_some() && self.in_scrollbar_track(e.position);
+            self.scrollbar_hover.set(over_sb);
+            self.pane_cursor.set(if over_sb || self.pane_drag_held(&e.modifiers) { Cursor::Default } else { Cursor::Text });
+            return;
+        }
         match self.drag.take() {
             Some(DragKind::Report(button)) => {
                 self.report(mouse::Action::Release, Some(button), &e.modifiers, e.position);
@@ -703,7 +809,7 @@ impl View_ {
                 }
             }
             // Ended above.
-            Some(DragKind::Pane) | None => {}
+            Some(DragKind::Pane | DragKind::Scrollbar { .. }) | None => {}
         }
     }
 
@@ -1146,6 +1252,9 @@ pub fn NexTerminal(props: NexTerminalProps, cx: Scope<NexTerminalEvent>) -> impl
         metrics,
         pad,
         size: Rc::new(Cell::new((0.0, 0.0))),
+        view_h: signal(0.0),
+        scrollbar_hover: signal(false),
+        scrollbar_dragging: signal(false),
         blink_on: signal(true),
         drag: Rc::new(Cell::new(None)),
         sink_sent: Rc::new(RefCell::new(String::new())),
@@ -1311,6 +1420,9 @@ pub fn NexTerminal(props: NexTerminalProps, cx: Scope<NexTerminalEvent>) -> impl
         let term = term.clone();
         move |b: &Bounds<Points>| {
             v.size.set((b.size.width.0, b.size.height.0));
+            if (v.view_h.get_untracked() - b.size.height.0).abs() > 0.5 {
+                v.view_h.set(b.size.height.0);
+            }
             let m = v.metrics.get_untracked();
             let (px_, py_) = v.pad.get_untracked();
             let cols = (((b.size.width.0 - 2.0 * px_) / m.cell_w).floor() as i32).clamp(2, 1000) as u16;
@@ -1521,30 +1633,45 @@ pub fn NexTerminal(props: NexTerminalProps, cx: Scope<NexTerminalEvent>) -> impl
         )
     };
 
-    // The scrollbar, while scrolled back.
+    // The scrollbar: visible while scrolled back, hovered near the right edge,
+    // or being dragged. Mouse events are handled by the terminal container so
+    // drags keep tracking smoothly even when the pointer leaves the strip.
     let scrollbar = {
         let term = term.clone();
+        let view_h = v.view_h;
+        let sb_hover = v.scrollbar_hover;
+        let sb_drag = v.scrollbar_dragging;
         let geom = computed(move || {
-            let (offset, history, rows) = term().scroll.get();
-            if offset == 0 || history == 0 {
+            let t = term();
+            if t.emu.borrow().alt_screen() {
                 return None;
             }
-            let total = (history + rows) as f32;
-            let size = (rows as f32 / total).max(0.05);
-            let top = (history - offset.min(history)) as f32 / total;
-            Some((top, size))
+            let (offset, history, rows) = t.scroll.get();
+            if history == 0 || (offset == 0 && !sb_hover.get() && !sb_drag.get()) {
+                return None;
+            }
+            scrollbar_thumb(offset, history, rows, view_h.get())
         });
         when(
             move || geom.get().is_some(),
             move || {
                 view()
                     .absolute()
-                    .right(px(3.0))
-                    .w(px(5.0))
+                    .right(move || Length::from(px(if sb_hover.get() || sb_drag.get() { 2.0 } else { 3.0 })))
+                    .w(move || Length::from(px(if sb_hover.get() || sb_drag.get() { 7.0 } else { 5.0 })))
                     .rounded_full()
-                    .top(move || Length::Definite(DefiniteLength::Fraction(Percentage(geom.get().map(|g| g.0).unwrap_or(0.0)))))
-                    .h(move || Length::Definite(DefiniteLength::Fraction(Percentage(geom.get().map(|g| g.1).unwrap_or(0.0)))))
-                    .bg(move || draw::hsla(theme.get().fg(), 0.35))
+                    .top(move || Length::from(px(geom.get().map(|g| g.0).unwrap_or(0.0))))
+                    .h(move || Length::from(px(geom.get().map(|g| g.1).unwrap_or(0.0))))
+                    .bg(move || {
+                        let a = if sb_drag.get() {
+                            0.65
+                        } else if sb_hover.get() {
+                            0.5
+                        } else {
+                            0.35
+                        };
+                        draw::hsla(theme.get().fg(), a)
+                    })
                     .pointer_events(PointerEvents::None)
             },
         )
@@ -1602,7 +1729,13 @@ pub fn NexTerminal(props: NexTerminalProps, cx: Scope<NexTerminalEvent>) -> impl
         })
         .on_mouse_leave({
             let cx = hover_cx.clone();
-            move |_: &MouseEvent| cx.emit(NexTerminalEvent::Hover(false))
+            let v = v.clone();
+            move |_: &MouseEvent| {
+                if !matches!(v.drag.get(), Some(DragKind::Scrollbar { .. })) {
+                    v.scrollbar_hover.set(false);
+                }
+                cx.emit(NexTerminalEvent::Hover(false))
+            }
         })
         .on_mouse_up(move |e: &MouseEvent| up.mouse_up(e))
         .on_wheel(move |e: &WheelEvent| wh.wheel(e))
@@ -1825,5 +1958,32 @@ mod tests {
         assert_eq!(find_url(line, 1), None);
         assert_eq!(find_url("(https://a.b/c_(d))", 3).as_deref(), Some("https://a.b/c_(d)"));
         assert_eq!(find_url("见：https://a.b/pull/69。接着", "见：https".len()).as_deref(), Some("https://a.b/pull/69"));
+    }
+
+    #[test]
+    fn scrollbar_thumb_and_drag_round_trip() {
+        // No history or tiny view produces no thumb.
+        assert_eq!(scrollbar_thumb(0, 0, 24, 500.0), None);
+        assert_eq!(scrollbar_thumb(10, 100, 24, 5.0), None);
+
+        let (history, rows, view_h) = (2000usize, 40usize, 600.0f32);
+        // Scrolled to top: thumb sits at top inset, never smaller than min height.
+        let (top_at_start, thumb_h) = scrollbar_thumb(history, history, rows, view_h).unwrap();
+        assert!((top_at_start - SCROLLBAR_TRACK_INSET_Y).abs() < 0.01);
+        assert!(thumb_h >= SCROLLBAR_MIN_THUMB_PX);
+        assert_eq!(scrollbar_row_for_top(top_at_start, thumb_h, history, view_h), 0);
+
+        // Live bottom: thumb stays inside the bottom inset and maps back to `history`.
+        let (top_at_end, _) = scrollbar_thumb(0, history, rows, view_h).unwrap();
+        assert!((top_at_end + thumb_h - (view_h - SCROLLBAR_TRACK_INSET_Y)).abs() < 0.01);
+        assert_eq!(scrollbar_row_for_top(top_at_end, thumb_h, history, view_h), history);
+
+        // Midpoint round-trips cleanly.
+        let (mid_top, _) = scrollbar_thumb(history / 2, history, rows, view_h).unwrap();
+        assert_eq!(scrollbar_row_for_top(mid_top, thumb_h, history, view_h), history / 2);
+
+        // Clamping beyond track ends lands at 0 and history.
+        assert_eq!(scrollbar_row_for_top(-100.0, thumb_h, history, view_h), 0);
+        assert_eq!(scrollbar_row_for_top(view_h + 100.0, thumb_h, history, view_h), history);
     }
 }

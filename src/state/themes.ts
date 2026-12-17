@@ -285,6 +285,25 @@ export function terminalThemeJson(
   };
 }
 
+/** WCAG relative luminance (0–1) of a `#rrggbb` hex colour. */
+function relativeLuminance(hex: string): number {
+  const m = /^#([0-9a-f]{6})/i.exec(hex.trim());
+  if (!m) return 0;
+  const v = parseInt(m[1], 16);
+  const lin = (c: number) => {
+    const s = c / 255;
+    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * lin((v >> 16) & 255) + 0.7152 * lin((v >> 8) & 255) + 0.0722 * lin(v & 255);
+}
+
+/** Foreground on a solid accent or danger fill: macOS uses white on saturated
+ * accents (including blue `#2f81f7`), switching to dark text only when the
+ * fill itself is bright pastel/neon so white would lose contrast. */
+function onSolidForeground(solid: string, fallback?: string): string {
+  return relativeLuminance(solid) < 0.48 ? "#ffffff" : (fallback ?? "#14161a");
+}
+
 /** Maps Rex's `--super-*` semantic tokens directly onto Nex's `cssVars`. */
 function chromeTokensFromRex(t: TerminalTheme, rt: RexTokens): Record<string, string> {
   const dark = t.appearance === "dark";
@@ -402,10 +421,12 @@ function chromeTokensFromRex(t: TerminalTheme, rt: RexTokens): Record<string, st
     out["menu-highlight"] = accentSolid;
   }
   if (accent) out.link = accent;
-  if (accentOnSolid) {
-    out["primary-foreground"] = accentOnSolid;
-    out["accent-foreground"] = accentOnSolid;
-    out["selection-row-foreground"] = accentOnSolid;
+  const selectionFg = accentSolid ? onSolidForeground(accentSolid, accentOnSolid) : accentOnSolid;
+  if (selectionFg) {
+    out["primary-foreground"] = selectionFg;
+    out["accent-foreground"] = selectionFg;
+    out["selection-row-foreground"] = selectionFg;
+    if (accentSolid) out["shortcut-selected"] = mix(selectionFg, accentSolid, 0.28);
   }
   if (accentContainer) {
     out["button-tinted"] = accentContainer;
@@ -429,7 +450,8 @@ function chromeTokensFromRex(t: TerminalTheme, rt: RexTokens): Record<string, st
     out["danger-hover"] = mix(dangerSolid, dark ? "#ffffff" : "#000000", 0.08);
     out["status-error"] = dangerSolid;
   }
-  if (dangerOnSolid) out["danger-foreground"] = dangerOnSolid;
+  const dangerFg = dangerSolid ? onSolidForeground(dangerSolid, dangerOnSolid) : dangerOnSolid;
+  if (dangerFg) out["danger-foreground"] = dangerFg;
   if (dangerContainer) out["destructive-bg"] = dangerContainer;
 
   const successSolid = rt["--super-success-solid"]

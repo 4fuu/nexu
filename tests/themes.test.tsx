@@ -294,6 +294,11 @@ test("terminal panes stay opaque under glass and chrome uses Rex tokens directly
   expect(chromeTokens(merinoDark)["settings-detail"]).toBe("#0c0e11");
   expect(chromeTokens(merinoDark).sidebar).toBe("#131519");
   expect(chromeTokens(merinoDark).card).toBe("#1e2023");
+  expect(chromeTokens(merinoDark)["selection-row-foreground"]).toBe("#ffffff");
+  expect(chromeTokens(merinoDark)["primary-foreground"]).toBe("#ffffff");
+  // Bright neon accents still keep dark text so selected rows remain legible.
+  const aurora = findTheme("polar-aurora")!;
+  expect(chromeTokens(aurora)["selection-row-foreground"]).not.toBe("#ffffff");
   // Inactive windows stay translucent on macOS (keeping glassEffect enabled like
   // Rex so hue never darkens to an opaque wall) and fall back to opaque off macOS.
   const inactiveGround = glassGround("#f2e7cb", false);

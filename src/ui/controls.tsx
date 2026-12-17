@@ -22,7 +22,7 @@ export function Switch(props: { checked: boolean; onChange: (v: boolean) => void
       class={props.disabled ? "opacity-45" : ""}
       trackClass={`w-9 h-5 rounded-full justify-center px-0.5 ${props.checked ? "bg-toggle-on" : "bg-toggle-off"}`}
       trackStyle={colorTransition()}
-      thumbClass="w-4 h-4 rounded-full bg-selection-row-foreground"
+      thumbClass="w-4 h-4 rounded-full bg-icon-glyph"
       thumbStyle={{
         boxShadow: shadow.knob,
         transform: props.checked ? "translateX(16px)" : "translateX(0px)",
@@ -182,7 +182,7 @@ export function Slider(props: { value: number; onChange: (v: number) => void; mi
       // fill the track so the knob sits on the rail's middle (nsh #6438).
       indicatorClass="w-full h-full"
       rangeClass="h-1 rounded-full bg-toggle-on"
-      thumbClass="w-2.5 h-[18px] rounded-full border border-field-border bg-selection-row-foreground"
+      thumbClass="w-2.5 h-[18px] rounded-full border border-field-border bg-icon-glyph"
       thumbStyle={{ boxShadow: shadow.knob }}
     />
   );
