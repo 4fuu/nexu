@@ -17,14 +17,14 @@ use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::mpsc::{Receiver, Sender, SyncSender, TrySendError, channel};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use parking_lot::Mutex;
 use portable_pty::{ChildKiller, CommandBuilder, MasterPty, PtySize, native_pty_system};
 
-use crate::emu::{EmuEvent, Emulator};
+use crate::emu::{EmuEvent, Emulator, TextFormat};
 use crate::layout;
 use crate::osc::{Osc, OscScanner};
 use crate::paths::{self, Endpoint};
@@ -46,6 +46,10 @@ pub struct ServerConfig {
     pub scrollback: usize,
     /// Start one session when none exists.
     pub initial_session: bool,
+    /// Rex control endpoints: `unix://PATH` or `HOST:PORT`.
+    pub rex_listen: Vec<String>,
+    /// Allow Rex control on non-loopback TCP listeners.
+    pub rex_allow_anonymous: bool,
 }
 
 impl Default for ServerConfig {
@@ -57,6 +61,8 @@ impl Default for ServerConfig {
             shell: None,
             scrollback: 10_000,
             initial_session: true,
+            rex_listen: Vec::new(),
+            rex_allow_anonymous: false,
         }
     }
 }
@@ -145,10 +151,36 @@ fn encode(msg: &ServerMsg) -> Frame {
     Arc::new(encode_frame(msg, hint).unwrap_or_default())
 }
 
+/// A frame sink for one client. Normal Nex clients use an unbounded
+/// queue. A Rex data stream uses a bounded queue so a client that stops
+/// reading cannot grow memory without limit; `Bounded` sets the flag when
+/// the queue is full so the stream can close.
+#[derive(Clone)]
+enum FrameTx {
+    Unbounded(Sender<Frame>),
+    Bounded(SyncSender<Frame>, Arc<AtomicBool>),
+}
+
+impl FrameTx {
+    fn send(&self, frame: Frame) -> bool {
+        match self {
+            Self::Unbounded(tx) => tx.send(frame).is_ok(),
+            Self::Bounded(tx, overflow) => match tx.try_send(frame) {
+                Ok(()) => true,
+                Err(TrySendError::Full(_)) => {
+                    overflow.store(true, Ordering::SeqCst);
+                    false
+                }
+                Err(TrySendError::Disconnected(_)) => false,
+            },
+        }
+    }
+}
+
 struct Client {
     #[allow(dead_code)]
     name: String,
-    tx: Sender<Frame>,
+    tx: FrameTx,
 }
 
 /// What a pane's emulator thread is asked to do. The thread owns the
@@ -158,10 +190,11 @@ struct Client {
 /// after it.
 enum EmuCmd {
     Output(Vec<u8>),
-    Attach { client: ClientId, tx: Sender<Frame> },
+    Attach { client: ClientId, tx: FrameTx },
     Detach { client: ClientId },
     Resize { cols: u16, rows: u16 },
     Clear { screen: bool },
+    Format { format: TextFormat, reply: Sender<Result<String, String>> },
 }
 
 struct Pane {
@@ -256,13 +289,13 @@ impl State {
 
     fn broadcast(&self, frame: &Frame) {
         for c in self.clients.values() {
-            let _ = c.tx.send(frame.clone());
+            c.tx.send(frame.clone());
         }
     }
 
     fn send_to(&self, client: ClientId, msg: &ServerMsg) {
         if let Some(c) = self.clients.get(&client) {
-            let _ = c.tx.send(encode(msg));
+            c.tx.send(encode(msg));
         }
     }
 
@@ -963,13 +996,13 @@ fn pane_emulator(
     let mut emu = Emulator::new(cols, rows, scrollback);
     let mut osc = OscScanner::new();
     let mut oscs = Vec::new();
-    let mut subscribers: HashMap<ClientId, Sender<Frame>> = HashMap::new();
+    let mut subscribers: HashMap<ClientId, FrameTx> = HashMap::new();
     let mut at_prompt = false;
     while let Ok(cmd) = rx.recv() {
         match cmd {
             EmuCmd::Attach { client, tx } => {
                 let data = emu.snapshot();
-                let _ = tx.send(encode(&ServerMsg::Snapshot { pane, cols: emu.cols(), rows: emu.rows(), data }));
+                tx.send(encode(&ServerMsg::Snapshot { pane, cols: emu.cols(), rows: emu.rows(), data }));
                 subscribers.insert(client, tx);
             }
             EmuCmd::Detach { client } => {
@@ -978,13 +1011,16 @@ fn pane_emulator(
             EmuCmd::Resize { cols, rows } => {
                 emu.resize(cols, rows);
                 let frame = encode(&ServerMsg::Resized { pane, cols, rows });
-                subscribers.retain(|_, tx| tx.send(frame.clone()).is_ok());
+                subscribers.retain(|_, tx| tx.send(frame.clone()));
             }
             EmuCmd::Clear { screen } => {
                 emu.clear(screen);
                 let data = emu.snapshot();
                 let frame = encode(&ServerMsg::Snapshot { pane, cols: emu.cols(), rows: emu.rows(), data });
-                subscribers.retain(|_, tx| tx.send(frame.clone()).is_ok());
+                subscribers.retain(|_, tx| tx.send(frame.clone()));
+            }
+            EmuCmd::Format { format, reply } => {
+                let _ = reply.send(Ok(emu.format(format)));
             }
             EmuCmd::Output(mut chunk) => {
                 // Take whatever else is queued, so a burst is one write.
@@ -1008,11 +1044,11 @@ fn pane_emulator(
     }
 }
 
-fn handle_other(pane: PaneId, emu: &mut Emulator, subscribers: &mut HashMap<ClientId, Sender<Frame>>, cmd: EmuCmd) {
+fn handle_other(pane: PaneId, emu: &mut Emulator, subscribers: &mut HashMap<ClientId, FrameTx>, cmd: EmuCmd) {
     match cmd {
         EmuCmd::Attach { client, tx } => {
             let data = emu.snapshot();
-            let _ = tx.send(encode(&ServerMsg::Snapshot { pane, cols: emu.cols(), rows: emu.rows(), data }));
+            tx.send(encode(&ServerMsg::Snapshot { pane, cols: emu.cols(), rows: emu.rows(), data }));
             subscribers.insert(client, tx);
         }
         EmuCmd::Detach { client } => {
@@ -1021,13 +1057,16 @@ fn handle_other(pane: PaneId, emu: &mut Emulator, subscribers: &mut HashMap<Clie
         EmuCmd::Resize { cols, rows } => {
             emu.resize(cols, rows);
             let frame = encode(&ServerMsg::Resized { pane, cols, rows });
-            subscribers.retain(|_, tx| tx.send(frame.clone()).is_ok());
+            subscribers.retain(|_, tx| tx.send(frame.clone()));
         }
         EmuCmd::Clear { screen } => {
             emu.clear(screen);
             let data = emu.snapshot();
             let frame = encode(&ServerMsg::Snapshot { pane, cols: emu.cols(), rows: emu.rows(), data });
-            subscribers.retain(|_, tx| tx.send(frame.clone()).is_ok());
+            subscribers.retain(|_, tx| tx.send(frame.clone()));
+        }
+        EmuCmd::Format { format, reply } => {
+            let _ = reply.send(Ok(emu.format(format)));
         }
         EmuCmd::Output(_) => {}
     }
@@ -1040,7 +1079,7 @@ fn process_output(
     emu: &mut Emulator,
     osc: &mut OscScanner,
     oscs: &mut Vec<Osc>,
-    subscribers: &mut HashMap<ClientId, Sender<Frame>>,
+    subscribers: &mut HashMap<ClientId, FrameTx>,
     input: &Sender<Vec<u8>>,
     at_prompt: &mut bool,
     chunk: &[u8],
@@ -1050,7 +1089,7 @@ fn process_output(
     // made on this thread only, between whole chunks.
     if !subscribers.is_empty() {
         let frame: Frame = Arc::new(output_frame(pane, chunk).unwrap_or_default());
-        subscribers.retain(|_, tx| tx.send(frame.clone()).is_ok());
+        subscribers.retain(|_, tx| tx.send(frame.clone()));
     }
     emu.feed(chunk);
 
@@ -1174,7 +1213,10 @@ fn pane_exited(state: &Arc<Mutex<State>>, pane: PaneId, code: i32) {
 pub struct ServerHandle {
     pub state: Arc<Mutex<State>>,
     pub endpoint: Endpoint,
+    /// Rex control endpoints that are listening (`unix://PATH` or `HOST:PORT`).
+    pub rex_endpoints: Vec<String>,
     stop: Arc<AtomicBool>,
+    rex_sockets: Vec<PathBuf>,
 }
 
 impl ServerHandle {
@@ -1203,6 +1245,9 @@ impl ServerHandle {
         st.clients.clear();
         if st.config.publish_endpoint {
             paths::remove_endpoint_if(std::process::id());
+        }
+        for path in &self.rex_sockets {
+            let _ = std::fs::remove_file(path);
         }
         // Wake the accept loop.
         let _ = TcpStream::connect(&self.endpoint.address);
@@ -1292,9 +1337,23 @@ fn allow_many_files() {
 }
 
 /// Starts a server on its own threads.
-pub fn start(config: ServerConfig) -> io::Result<ServerHandle> {
+pub fn start(mut config: ServerConfig) -> io::Result<ServerHandle> {
     #[cfg(unix)]
     allow_many_files();
+    if config.rex_listen.is_empty()
+        && let Ok(value) = std::env::var("NEX_REX_LISTEN")
+    {
+        config.rex_listen = value
+            .split(|c: char| c == ',' || c.is_whitespace())
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+            .collect();
+    }
+    if matches!(std::env::var("NEX_REX_ALLOW_ANONYMOUS").as_deref(), Ok("1" | "true" | "yes")) {
+        config.rex_allow_anonymous = true;
+    }
+    let rex_listen = config.rex_listen.clone();
+    let rex_allow_anonymous = config.rex_allow_anonymous;
     let listener = TcpListener::bind(&config.listen)?;
     let address = listener.local_addr()?.to_string();
     let token = config.token.clone().unwrap_or_else(random_token);
@@ -1339,11 +1398,19 @@ pub fn start(config: ServerConfig) -> io::Result<ServerHandle> {
             log::warn!("first session: {e}");
         }
     }
-    let endpoint = Endpoint { address: address.clone(), token, pid: std::process::id(), version: VERSION.into() };
+    let stop = Arc::new(AtomicBool::new(false));
+    let rex_started = rex::start(&state, &rex_listen, rex_allow_anonymous, stop.clone())?;
+    let rex_endpoints = rex_started.endpoints.clone();
+    let endpoint = Endpoint {
+        address: address.clone(),
+        token,
+        pid: std::process::id(),
+        version: VERSION.into(),
+        rex_listeners: rex_endpoints.clone(),
+    };
     if publish {
         paths::write_endpoint(&endpoint)?;
     }
-    let stop = Arc::new(AtomicBool::new(false));
 
     // Model flusher: coalesces changes into one broadcast per tick.
     {
@@ -1387,7 +1454,13 @@ pub fn start(config: ServerConfig) -> io::Result<ServerHandle> {
         })?;
     }
 
-    Ok(ServerHandle { state, endpoint, stop })
+    Ok(ServerHandle {
+        state,
+        endpoint,
+        rex_endpoints,
+        stop,
+        rex_sockets: rex_started.socket_paths,
+    })
 }
 
 fn random_token() -> String {
@@ -1425,7 +1498,7 @@ fn serve_client(state: Arc<Mutex<State>>, stream: TcpStream) {
     let client = {
         let mut st = state.lock();
         let id = st.id();
-        st.clients.insert(id, Client { name: client_name, tx: tx.clone() });
+        st.clients.insert(id, Client { name: client_name, tx: FrameTx::Unbounded(tx.clone()) });
         let mut info = st.info.clone();
         info.clients = st.clients.len() as u32;
         let _ = tx.send(encode(&ServerMsg::Welcome { client: id, info }));
@@ -1494,6 +1567,7 @@ fn serve_client(state: Arc<Mutex<State>>, stream: TcpStream) {
     let _ = writer_thread.join();
 }
 
+mod rex;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
