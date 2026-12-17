@@ -9,7 +9,7 @@ import { Window, type WindowRef } from "nsh/desktop";
 import { currentSession, currentSessionId, modelReceived, reconcileSession, sessions, startRex, status, tabOfPane } from "./src/nex/client";
 import * as A from "./src/nex/actions";
 import { applyAppearance } from "./src/state/appearance";
-import { commands, keysOf, pluginCommands, pluginOnlyBinds, setFullScreenToggle, setNoticeDismiss } from "./src/state/commands";
+import { commands, keyId, keysOf, pluginCommands, pluginOnlyBinds, setFullScreenToggle, setNoticeDismiss } from "./src/state/commands";
 import { cancelPromptIfLeft, runPluginAction, startPlugins } from "./src/state/plugins";
 import { recordingShortcut } from "./src/state/ui";
 import { startNotifications } from "./src/state/notify";
@@ -17,6 +17,7 @@ import { startUpdates } from "./src/state/updates";
 import { startAnalytics } from "./src/state/analytics";
 import { loadSettings, settings } from "./src/state/settings";
 import { startAppIcon } from "./src/state/appIcon";
+import { startAppMenu } from "./src/state/appMenu";
 import { demoMode, startDemo } from "./src/state/demo";
 import { toasts } from "./src/state/toasts";
 import { mainWindow, overlay, ownWindowControls, windowFocused } from "./src/state/ui";
@@ -76,10 +77,13 @@ function bindShortcuts() {
     if (recordingShortcut() !== null) return;
     untracked(() => {
       const table: Record<string, (e: { keystroke: string }) => void> = {};
+      const taken = new Set<string>();
       for (const c of [...commands, ...fromPlugins]) {
         for (const k of keysOf(c)) {
-          // The first command bound to a key performs it.
-          if (table[k]) continue;
+          // The first command bound to a key performs it (Super+W and Cmd+W
+          // are one key on a Mac), as the application menu shows it.
+          if (table[k] || taken.has(keyId(k))) continue;
+          taken.add(keyId(k));
           table[k] = () => {
             if (c.enabled && !c.enabled()) return;
             c.run();
@@ -87,7 +91,9 @@ function bindShortcuts() {
         }
       }
       for (const b of loose) {
-        if (!table[b.key]) table[b.key] = () => runPluginAction(b.action);
+        if (table[b.key] || taken.has(keyId(b.key))) continue;
+        taken.add(keyId(b.key));
+        table[b.key] = () => runPluginAction(b.action);
       }
       for (const [k, run] of Object.entries(table)) {
         try {
@@ -242,6 +248,7 @@ function App() {
   startShellSync();
   startUpdates();
   startAppIcon();
+  startAppMenu();
   startAnalytics(settingsLoaded);
   // Full screen and back to the mode it had (maximized or not).
   let beforeFullScreen: "normal" | "maximized" = "normal";
