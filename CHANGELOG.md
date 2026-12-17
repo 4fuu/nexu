@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Settings ▸ Remote Hosts configures servers with an address, name and icon, and revokes them after a confirmation. The list is kept in settings.
 - Opening Settings (⌘, / Ctrl+, menu item, or sidebar button) or Diagnostics while already open brings the existing window to the front and focuses it, keeping the current Settings page.
 - Settings ▸ Developer and copied version info now show the packaged app's version (`shellInfo().version`) rather than the crate's `Cargo.toml` version; release builds pass `NEX_VERSION` to Rust crates as well.
 - Settings ▸ Terminal's font picker now enumerates all system-installed monospaced fonts (CoreText on macOS, GDI on Windows, `fc-list` on Linux) with a Monospaced / All Fonts filter.

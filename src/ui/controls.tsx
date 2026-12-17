@@ -201,6 +201,8 @@ export function TextField(props: {
   autoFocus?: boolean;
   /** Hides what is typed (an API key). */
   masked?: boolean;
+  /** Selects the whole value when the field takes the focus. */
+  selectTextOnFocus?: boolean;
 }) {
   return (
     <Input
@@ -210,6 +212,7 @@ export function TextField(props: {
       placeholder={props.placeholder}
       autoFocus={props.autoFocus}
       masked={props.masked}
+      selectTextOnFocus={props.selectTextOnFocus}
       autoCorrect={false}
       onChange={(e) => props.onChange(e.value)}
       onSubmit={() => props.onSubmit?.()}

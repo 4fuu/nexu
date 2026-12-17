@@ -3,6 +3,7 @@
 // in JSX follows it; `setSetting` writes and persists.
 
 import { platform, signal, Storage } from "nsh";
+import type { RemoteHost } from "./remoteHosts";
 
 export type ColorScheme = "auto" | "light" | "dark";
 export type InterfaceStyle = "classic" | "glass";
@@ -140,6 +141,8 @@ export interface Settings {
   developerMode: boolean;
   showFps: boolean;
   terminalAnchoring: "top" | "bottom";
+  /** Servers configured under Settings ▸ Remote Hosts. */
+  remoteHosts: RemoteHost[];
   // Shortcuts: overrides by command id (null unbinds).
   shortcuts: Record<string, string | null>;
   // Onboarding
@@ -263,6 +266,7 @@ export const defaultSettings: Settings = {
   developerMode: false,
   showFps: false,
   terminalAnchoring: "top",
+  remoteHosts: [],
   shortcuts: {},
   onboarded: false,
   sidebarVisible: true,
