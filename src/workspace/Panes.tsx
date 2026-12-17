@@ -17,13 +17,18 @@ import { requestClosePane } from "../state/closing";
 import { BASE_LINE, blinkPeriod, settings } from "../state/settings";
 import { showToast } from "../state/toasts";
 import { dialogsOpen, find, openPalette, overlay, registerTerminal, selectedPanes, settingsOpen, terminalRef, unregisterTerminal, windowFocused, windowMaximized, hoveredPane } from "../state/ui";
-import { color, colorTransition, duration, motion, glassAlpha, glassOn, Icon, IconButton, shortcutLabel, terminalFamilies, shadow, translucent, WindowControls, AppMark, popTransition, paneGlassEdge, ProgramGlyph } from "../ui";
+import { color, colorTransition, duration, motion, glassAlpha, glassOn, Icon, IconButton, shortcutLabel, terminalFamilies, shadow, translucent, WindowControls, AppMark, popTransition, paneGlassEdge, paneGlassGlow, ProgramGlyph } from "../ui";
 import { FindBar } from "../overlays/FindBar";
 import { computeRects, dragShares, withShares, type DividerRect } from "./layout";
 import { paneTitle, paneTitleParts } from "./titles";
 import { TitleLabel } from "./TitleLabel";
 
 const HEADER = 32;
+
+/** An edge between panes is being dragged. The pointer then runs ahead of
+ * the edge and over the panes beside it, which is no hover: each would put
+ * up and take down its header's buttons at every step. */
+const dividing = signal(false);
 
 /** Whether a `#rrggbb` ground is dark (its relative luminance). */
 function darkGround(c: string): boolean {
@@ -100,7 +105,7 @@ function PaneCard(props: {
   const overTerminal = signal(false);
   const filesOver = signal(false);
   const overPane = signal(false);
-  const hovered = () => overTerminal() || overPane();
+  const hovered = computed(() => !dividing() && (overTerminal() || overPane()));
   effect(() => {
     const h = hovered();
     untracked(() => {
@@ -177,10 +182,11 @@ function PaneCard(props: {
         // Its edge is light and shade, not a border (see `paneGlassEdge`).
         // (Compact: none; the hairlines between panes are the gaps.)
         boxShadow: glassOn() && !compact() ? (lit() ? `inset 0 0 0 1px ${color("ring")}` : paneGlassEdge()) : undefined,
+        backgroundImage: glassOn() && !compact() && !lit() ? paneGlassGlow(props.h) : undefined,
       }}
       onMouseEnter={() => {
         overPane.set(true);
-        if (settings().focusFollowsMouse && !focused()) A.focusPane(props.id);
+        if (settings().focusFollowsMouse && !focused() && !dividing()) A.focusPane(props.id);
       }}
       // Back from the terminal onto the header: no new enter, but moves.
       onMouseMove={() => {
@@ -338,6 +344,7 @@ function Divider(props: { d: DividerRect; onDragStart: (d: DividerRect, at: numb
   const horizontal = () => props.d.axis === "Horizontal";
   return (
     <View
+      testID={`divider-${props.d.path.join(".")}-${props.d.index}`}
       class="absolute"
       style={{ left: props.d.x, top: props.d.y, width: props.d.w, height: props.d.h, cursor: horizontal() ? "col-resize" : "row-resize" }}
       onPressDown={(e: any) => props.onDragStart(props.d, horizontal() ? e.pagePosition?.x ?? e.position.x : e.pagePosition?.y ?? e.position.y)}
@@ -483,6 +490,7 @@ export function PaneArea(props: { windowControls: boolean; leadingInset?: number
         const t = tab();
         if (dr && t) A.setShares(t.id, dr.d.path, dr.shares);
         drag.set(null);
+        dividing.set(false);
       }}
     >
       <Each of={paneIds()} key={(id) => id}>
@@ -518,7 +526,15 @@ export function PaneArea(props: { windowControls: boolean; leadingInset?: number
       </Each>
       {tab()?.zoomed == null ? (
         <Each of={rects().dividers} key={(d) => `${d.path.join(".")}:${d.index}`}>
-          {(d) => <Divider d={d()} onDragStart={(dd, at) => drag.set({ d: dd, start: at, shares: dd.shares })} />}
+          {(d) => (
+            <Divider
+              d={d()}
+              onDragStart={(dd, at) => {
+                dividing.set(true);
+                drag.set({ d: dd, start: at, shares: dd.shares });
+              }}
+            />
+          )}
         </Each>
       ) : null}
       {/* Made once per drag, then moved: its frame animates between zones. */}
