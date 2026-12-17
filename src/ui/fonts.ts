@@ -31,9 +31,12 @@ export const TERMINAL_FONTS: string[] = CANVAS_DRAWS_BUNDLED_FONTS ? [BUNDLED_FO
 /** The name Settings shows for the default family. */
 export const TERMINAL_FONT: string = TERMINAL_FONTS[0];
 
-/** The terminal's family list: the person's font and fallbacks, then the
- * defaults, so a family that is not installed still draws monospaced (the
- * terminal takes the first installed monospaced family of the list). */
+/** The terminal's family list: the person's font, the fallback fonts, then
+ * the defaults. The terminal measures its cells in the first installed
+ * monospaced family of the list, so a font that is not installed gives way
+ * to a default, and draws what that family lacks (CJK, symbols, emoji) from
+ * the other families, in this order: the fallbacks, usually proportional
+ * (PingFang SC, Microsoft YaHei), come before the defaults. */
 export function terminalFamilies(family: string, fallbacks: string[]): string {
   return [family, ...fallbacks, ...TERMINAL_FONTS].filter(Boolean).join(", ");
 }
