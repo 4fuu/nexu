@@ -36,7 +36,7 @@ export const PAGES: PageDef[] = [
   { id: "tabs", title: "Tabs", icon: "window", tone: "interface", parent: "interface", keywords: "tab icons fill numbers" },
   { id: "panes", title: "Panes", icon: "window", tone: "interface", parent: "interface", keywords: "padding fade focus follows mouse closing" },
   { id: "themes", title: "Themes", icon: "palette", tone: "themes", keywords: "color theme dark light tint" },
-  { id: "terminal", title: "Terminal", icon: "terminal", tone: "terminal", keywords: "font cursor contrast selection links" },
+  { id: "terminal", title: "Terminal", icon: "terminal", tone: "terminal", keywords: "font cursor blink thickness rounded smooth force contrast palette bold option alt keyboard scrolling selection links" },
   { id: "terminal:font", title: "Advanced Font Settings", icon: "terminal", tone: "terminal", parent: "terminal", keywords: "character spacing fallback fonts" },
   { id: "shortcuts", title: "Shortcuts", icon: "command", tone: "shortcuts", keywords: "keys keybinding record" },
   { id: "notifications", title: "Notifications", icon: "bell", tone: "notifications", keywords: "activity sounds status working blocked error done" },
@@ -45,7 +45,7 @@ export const PAGES: PageDef[] = [
   { id: "status:error", title: "Error", icon: "bell", tone: "notifications", parent: "notifications" },
   { id: "status:done", title: "Done", icon: "bell", tone: "notifications", parent: "notifications" },
   { id: "plugins", title: "Plugins", icon: "plug", tone: "plugins", keywords: "rex lua plugin marketplace actions extensions install diffdeck linear jira homemade" },
-  { id: "developer", title: "Developer", icon: "hammer", tone: "developer", keywords: "diagnostics debug version" },
+  { id: "developer", title: "Developer", icon: "hammer", tone: "developer", keywords: "diagnostics debug version fps performance frame rate" },
 ];
 
 const GROUPS = [["general"], ["interface", "themes"], ["terminal", "shortcuts", "notifications"], ["plugins", "developer"]];
