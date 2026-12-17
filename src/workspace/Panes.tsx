@@ -141,14 +141,18 @@ function PaneCard(props: {
   const paneTheme = () => {
     const t = terminalTheme();
     if (find()?.pane === props.id) return { ...t, background: shaded(t.background) };
-    // A small step of light (shade in a light theme), not toward the text:
-    // the ground keeps its own hue instead of going grey (Rex: #12151a → #171a1e).
-    if (faded()) return { ...t, background: darkGround(t.background) ? mix(t.background, "#ffffff", 0.02) : mix(t.background, "#000000", 0.025) };
+    // In dark themes, lift inactive panes a tiny step lighter so the focused
+    // pane stays the deepest ground (Rex: #12151a → #171a1e). In light themes,
+    // keep the warm pane ground clean instead of mixing black (which turns
+    // light tinted themes like Buttercream Diner muddy grey); inactive panes
+    // stay distinguished by their dimmed header/content.
+    if (faded() && darkGround(t.background)) return { ...t, background: mix(t.background, "#ffffff", 0.02) };
     return t;
   };
   const paneGround = () => {
     const bg = paneTheme().background;
-    return windowFocused() ? translucent(bg, darkGround(bg) ? glassAlpha.pane : glassAlpha.paneLight) : bg;
+    const alpha = darkGround(bg) ? glassAlpha.pane : glassAlpha.paneLight;
+    return windowFocused() && alpha < 1 ? translucent(bg, alpha) : bg;
   };
   /** Ringed as the active pane (Settings ▸ Interface ▸ Panes). */
   const lit = () => focused() && multi() && settings().highlightActiveEdges;
@@ -157,7 +161,7 @@ function PaneCard(props: {
   return (
     <View
       testID={`pane-${props.id}`}
-      class={`absolute overflow-hidden ${glassOn() ? "" : "bg-pane"} ${
+      class={`absolute overflow-hidden ${
         compact() ? "" : `rounded-(--radius-pane) ${glassOn() ? "p-px" : "border"}`
       } ${lit() ? "border-ring" : "border-pane-border"}`}
       style={{
@@ -167,9 +171,8 @@ function PaneCard(props: {
         height: props.h,
         display: props.visible ? "flex" : "none",
         flexDirection: "column",
-        // Glass: the terminal's ground, see-through over the window's
-        // material while the window is active; the terminal itself draws no ground of its own.
-        backgroundColor: glassOn() ? paneGround() : undefined,
+        // The pane's own theme ground (header and terminal share one surface).
+        backgroundColor: glassOn() ? paneGround() : paneTheme().background,
         // Its edge is light and shade, not a border (see `paneGlassEdge`).
         // (Compact: none; the hairlines between panes are the gaps.)
         boxShadow: glassOn() && !compact() ? (lit() ? `inset 0 0 0 1px ${color("ring")}` : paneGlassEdge()) : undefined,

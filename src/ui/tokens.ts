@@ -5,9 +5,10 @@
 // screenshot pixel). Features never use raw values: they use these and the
 // `ui` components built on them.
 
-import { token, type Tokens } from "nsh";
+import { platform, token, type Tokens } from "nsh";
 import { settings } from "../state/settings";
 import { appearance } from "../state/appearance";
+import { glassOn } from "./glass";
 
 /** Every colour role the app draws with (theme.json). */
 export type ColorToken = keyof Tokens;
@@ -118,34 +119,36 @@ export function popTransition() {
 /** Shadows: soft, layered, never a dark halo. A tight contact shadow sets
  * the edge, a wide ambient one lifts the surface; under glass they are
  * lighter still, so the glass edge does the separating. */
-/** Rex's selected tab (the sidebar's and the toolbar's, Settings' page): a
- * pill of glass over whatever is under it, as measured on Rex's own (dark:
- * an 11% wash, a rim of light along the top and the bottom alike, next to
- * none at the ends, where a fine dark line draws the edge; no lift). The rim
- * is inner shadow, not border: it follows the curve and thins out towards
- * the ends by itself, where two border colours would meet in a seam. */
+/** Rex's selected tab (the sidebar's and the toolbar's, Settings' page):
+ * on macOS under Glass, real interactive Liquid Glass (`regular interactive`,
+ * enabling macOS 27 `effectIsInteractive` lensing & specular highlights with
+ * no opaque fill or fake box-shadow smothering the glass); off macOS or in
+ * Classic, a crisp layered pill fallback. */
 export function selectedGlass() {
+  const mac = platform.os === "macos";
+  if (mac && glassOn()) {
+    return {
+      glassEffect: "regular interactive" as const,
+      backdropFilter: "blur(24px) saturate(1.6)",
+      glassTintColor: appearance() === "dark" ? "rgba(255,255,255,0.06)" : "rgba(255,255,255,0.22)",
+    };
+  }
   return appearance() === "dark"
     ? {
         backgroundColor: "rgba(255,255,255,0.11)",
         boxShadow: [
           "inset 0 1px 0 rgba(255,255,255,0.24)",
-          "inset 0 -1px 0 rgba(255,255,255,0.24)",
-          "inset 0 6px 5px -5px rgba(255,255,255,0.1)",
-          "inset 0 -6px 5px -5px rgba(255,255,255,0.1)",
-          "0.5px 0 0 rgba(0,0,0,0.45)",
-          "-0.5px 0 0 rgba(0,0,0,0.45)",
+          "inset 0 -1px 0 rgba(255,255,255,0.18)",
+          "0 0 0 0.5px rgba(0,0,0,0.4)",
+          "0 1px 4px rgba(0,0,0,0.24)",
         ].join(", "),
       }
     : {
-        backgroundColor: "rgba(255,255,255,0.42)",
+        backgroundColor: "#ffffff",
         boxShadow: [
-          "inset 0 1px 0 rgba(255,255,255,0.75)",
-          "inset 0 -1px 0 rgba(255,255,255,0.75)",
-          "inset 0 6px 5px -5px rgba(255,255,255,0.4)",
-          "inset 0 -6px 5px -5px rgba(255,255,255,0.4)",
-          "0.5px 0 0 rgba(0,0,0,0.16)",
-          "-0.5px 0 0 rgba(0,0,0,0.16)",
+          "inset 0 1px 0 rgba(255,255,255,0.95)",
+          "0 0 0 0.5px rgba(0,0,0,0.08)",
+          "0 1px 3px rgba(0,0,0,0.06)",
         ].join(", "),
       };
 }
@@ -169,6 +172,15 @@ export function paneGlassEdge(): string {
           "0 0 0 0.5px rgba(0,0,0,0.12)",
         ]
   ).join(", ");
+}
+
+/** Rex's two-line sidebar edge: a dark hairline paired with a bright specular
+ * rim (light: dark then white toward the pane; dark: faint white rim on the
+ * glass, then a dark line against the pane). */
+export function sidebarBevel(): { inner: string; outer: string } {
+  return appearance() === "dark"
+    ? { inner: "rgba(255,255,255,0.1)", outer: "rgba(0,0,0,0.5)" }
+    : { inner: "rgba(0,0,0,0.09)", outer: "rgba(255,255,255,0.85)" };
 }
 
 export const shadow = {
