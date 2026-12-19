@@ -9,7 +9,7 @@
 import { computed, effect, signal } from "nsh";
 import { Nex } from "nex-native";
 import * as A from "../nex/actions";
-import { currentSession, currentTab, focusedPaneId, model, paneInfo, tabOfPane } from "../nex/client";
+import { currentSession, currentTab, focusedPaneId, model, modelReceived, paneInfo, tabOfPane } from "../nex/client";
 import { layoutPanes, type SplitDirection } from "../nex/types";
 import { catalogPlugin, type CatalogPlugin } from "./plugin-catalog";
 import { closeOverlay, openPalette, overlay } from "./ui";
@@ -107,6 +107,9 @@ function watchEvents() {
   let sessions: Set<number> | null = null;
   let view = "";
   effect(() => {
+    // Not the empty model before the server's first one: that would make
+    // every session look new.
+    if (!modelReceived()) return;
     const m = model();
     const next = new Map<number, { title: string; cwd: string; program: string; pid: number | null }>();
     for (const p of m.panes) {
@@ -114,6 +117,7 @@ function watchEvents() {
       next.set(p.id, now);
       const was = panes.get(p.id);
       if (!was) continue;
+      if (was.title === now.title && was.cwd === now.cwd && was.program === now.program && was.pid === now.pid) continue;
       const where = tabOfPane(p.id);
       const ctx = { session_id: where?.session.id ?? null, window_id: where?.tab.id ?? null, block_id: p.id };
       if (was.program !== now.program || was.pid !== now.pid) Nex.pluginEvent("terminal.process_changed", ctx, { foreground: foreground(p.id) });
