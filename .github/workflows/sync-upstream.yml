@@ -1,0 +1,46 @@
+# Mirrors huacnlee/nex's default branch into the `upstream` branch of this
+# fork and maintains a review pull request from `sync` to this fork's `main`.
+# Nothing is pushed upstream, auto-merged, or published. See
+# docs/upstream-sync.md for the branch model, manual conflict path, and
+# required repository settings.
+name: Sync upstream
+
+on:
+  schedule:
+    # Daily at 03:23 UTC (11:23 Asia/Hong_Kong). GitHub schedules use UTC.
+    - cron: '23 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: upstream-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Sync huacnlee/nex into main
+    # Pin both repository and ref: only this fork's refs/heads/main may run
+    # this write-capable job. Manual dispatch from any other ref is skipped.
+    if: github.repository == '4fuu/nexu' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Check out trusted scripts from main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Point git at the GitHub CLI credential helper
+        run: git config --global credential.https://github.com.helper '!gh auth git-credential'
+
+      - name: Sync upstream default branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/sync-upstream.sh
