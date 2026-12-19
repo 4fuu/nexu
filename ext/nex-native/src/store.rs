@@ -11,6 +11,7 @@
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 use futures_channel::{mpsc, oneshot};
 use futures_util::StreamExt;
@@ -26,6 +27,9 @@ use serde::Serialize;
 
 /// Lines of scrollback a client keeps per terminal.
 pub const SCROLLBACK: usize = 10_000;
+
+/// How long the server's messages may hold the main thread in one go.
+const TURN: Duration = Duration::from_millis(4);
 
 /// The connection's state, as TSX sees it.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
@@ -355,14 +359,58 @@ impl Store {
         self.owner.run(|| {
             spawn(async move {
                 while let Some(ev) = rx.next().await {
-                    me.handle(ev);
-                    // Take what else arrived before yielding.
-                    while let Ok(Some(ev)) = rx.try_recv().map(Some) {
-                        me.handle(ev);
+                    // Work through what has arrived for a few milliseconds at
+                    // most, then let the app take keys and draw: busy panes
+                    // must not hold up typing in another. Of several models
+                    // only the last is applied.
+                    let started = Instant::now();
+                    let mut model = None;
+                    me.take(ev, &mut model);
+                    while started.elapsed() < TURN {
+                        match rx.try_recv() {
+                            Ok(ev) => me.take(ev, &mut model),
+                            Err(_) => break,
+                        }
+                    }
+                    let more = started.elapsed() >= TURN;
+                    if let Some(m) = model {
+                        me.apply_model(m);
+                    }
+                    if more {
+                        timer(Duration::ZERO).await;
                     }
                 }
             });
         });
+    }
+
+    /// Handles one event, holding a model back in `model` (the newest wins)
+    /// until something that may depend on it comes.
+    fn take(self: &Rc<Self>, ev: ClientEvent, model: &mut Option<Model>) {
+        match ev {
+            ClientEvent::Message(msg @ ServerMsg::Model(_)) => {
+                crate::stats::incoming(&msg);
+                if let ServerMsg::Model(m) = msg {
+                    *model = Some(m);
+                }
+            }
+            ev => {
+                // A reply may name what the model just made.
+                if let Some(m) = model.take() {
+                    self.apply_model(m);
+                }
+                self.handle(ev);
+            }
+        }
+    }
+
+    fn apply_model(&self, model: Model) {
+        // Forget terminals the server no longer has.
+        let live: HashSet<PaneId> = model.panes.iter().map(|p| p.id).collect();
+        self.terms.borrow_mut().retain(|id, _| live.contains(id));
+        let json = serde_json::to_value(&model).unwrap_or(JsonValue::Null);
+        *self.raw.borrow_mut() = model;
+        self.model.set(json);
     }
 
     fn schedule_reconnect(self: &Rc<Self>) {
@@ -398,14 +446,7 @@ impl Store {
     fn handle_msg(self: &Rc<Self>, msg: ServerMsg) {
         crate::stats::incoming(&msg);
         match msg {
-            ServerMsg::Model(model) => {
-                // Forget terminals the server no longer has.
-                let live: HashSet<PaneId> = model.panes.iter().map(|p| p.id).collect();
-                self.terms.borrow_mut().retain(|id, _| live.contains(id));
-                let json = serde_json::to_value(&model).unwrap_or(JsonValue::Null);
-                *self.raw.borrow_mut() = model;
-                self.model.set(json);
-            }
+            ServerMsg::Model(model) => self.apply_model(model),
             ServerMsg::Reply { id, reply } => {
                 if let Some(tx) = self.replies.borrow_mut().remove(&id) {
                     let _ = tx.send(reply);
