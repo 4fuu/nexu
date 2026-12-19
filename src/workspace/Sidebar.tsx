@@ -18,11 +18,12 @@ import type { SessionInfo, TabInfo } from "../nex/types";
 import { requestCloseSession, requestCloseTab } from "../state/closing";
 import { bindingsOf, commandsById, openSettings } from "../state/commands";
 import { setSetting, settings } from "../state/settings";
-import { newTabWithShell, shellChoices } from "../state/shell";
+import { shellChoices } from "../state/shell";
 import { openPalette, overlay, ownWindowControls, windowMaximized } from "../state/ui";
 import { color, colorTransition, duration, glassOn, IconButton, motion, selectedGlass, sidebarBevel, translucent, WindowControls, shortcutLabel, StatusDot, TabIconStack } from "../ui";
 import { tabActivity, tabTitle, tabTitleParts, tabTooltip } from "./titles";
 import { TitleLabel } from "./TitleLabel";
+import { NewTabShellControl } from "./ShellMenu";
 
 /** The sidebar's default width, and how narrow and wide its edge drags it. */
 export const SIDEBAR_WIDTH = 260;
@@ -251,8 +252,6 @@ export function SessionSidebar() {
   const shown = () => expanded() && settings().sidebarVisible;
   let listEl: any;
   cleanup(registerTabTarget("sidebar-bar", null, () => listEl));
-  const shellMenu = () =>
-    void Menu.popup(shellChoices().map((c) => ({ label: c.name, onSelect: () => newTabWithShell(c.id) })));
   // Narrowed, the title bar drops secondary buttons (Activity, then Command
   // Palette) instead of clipping + against the sidebar's edge.
   const titleRoom = () =>
@@ -315,12 +314,7 @@ export function SessionSidebar() {
               onPress={() => openPalette()}
             />
           ) : null}
-          <View class="flex-row items-center" onContextMenu={shellChoices().length > 0 ? shellMenu : undefined}>
-            <IconButton variant="toolbar" testID="toolbar-new-tab" icon="plus" label={hint("tab.new")} onPress={() => void A.newTab()} />
-            {shellChoices().length > 1 ? (
-              <IconButton variant="menu" testID="toolbar-new-tab-shell" icon="chevronDown" label="New Tab with Shell" onPress={shellMenu} />
-            ) : null}
-          </View>
+          <NewTabShellControl newTabLabel={hint("tab.new")} />
           </View>
         </View>
       </TitleBar>

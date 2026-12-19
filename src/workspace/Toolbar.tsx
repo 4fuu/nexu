@@ -15,13 +15,13 @@ import type { TabInfo } from "../nex/types";
 import { layoutPanes } from "../nex/types";
 import { bindingsOf, commandsById } from "../state/commands";
 import { requestCloseTab } from "../state/closing";
-import { setSetting, settings } from "../state/settings";
-import { newTabWithShell, shellChoices } from "../state/shell";
+import { settings } from "../state/settings";
 import { openPalette, overlay, ownWindowControls, windowMaximized } from "../state/ui";
 import { color, colorTransition, glassOn, selectedGlass, translucent, Icon, IconButton, ProgressBar, shortcutLabel, TabIconStack, WindowControls } from "../ui";
 import { tabProgress, tabTitle, tabTitleParts, tabTooltip } from "./titles";
 import { TitleLabel } from "./TitleLabel";
 import { setSidebarVisible, sidebarOpen } from "./Sidebar";
+import { NewTabShellControl } from "./ShellMenu";
 
 function hint(commandId: string): string {
   const c = commandsById.get(commandId);
@@ -182,47 +182,15 @@ export function Toolbar(props: { position?: "above" | "below" }) {
             onPress={() => overlay.set(overlay()?.kind === "activity" ? null : { kind: "activity" })}
           />
           <IconButton variant="toolbar" testID="toolbar-palette" icon="command" label={hint("app.commandPalette")} pressed={overlay()?.kind === "palette"} onPress={() => openPalette()} />
-          <View class="flex-row items-center" onContextMenu={shellChoices().length > 0 ? () => shellMenu() : undefined}>
-            {/* Windows: the ⌄ beside + opens a tab with another shell, as
-                Windows Terminal's. */}
-            <IconButton
-              variant="toolbar"
-              testID="toolbar-new-tab"
-              icon="plus"
-              label={hint("tab.new")}
-              onPress={() => A.newTab()}
-            />
-            {shellChoices().length > 1 ? (
-              <IconButton variant="menu" testID="toolbar-new-tab-shell" icon="chevronDown" label="New Tab with Shell" onPress={() => shellMenu()} />
-            ) : null}
-          </View>
+          {/* Windows: the ⌄ beside + opens a tab with another shell, as
+              Windows Terminal's; its group opens the same menu on right click. */}
+          <NewTabShellControl newTabLabel={hint("tab.new")} />
         </View>
         {/* Off macOS the window draws its own buttons, at the bar's end. */}
         {ownWindowControls && !below() ? <WindowControls class="self-start" maximized={windowMaximized()} height={40} /> : null}
       </View>
     </TitleBar>
   );
-}
-
-/** The shells a new tab can start, the default first-marked, then the
- * default shell's own choice. */
-function shellMenu() {
-  const current = settings().shell;
-  const isDefault = (id: string) => current === id || (current === "auto" && shellChoices()[0]?.id === id);
-  void Menu.popup([
-    ...shellChoices().map((c) => ({
-      label: isDefault(c.id) ? `${c.name} (Default)` : c.name,
-      onSelect: () => newTabWithShell(c.id),
-    })),
-    { type: "separator" as const },
-    {
-      label: "Default Shell",
-      submenu: [
-        { label: `Automatic (${shellChoices()[0]?.name ?? "PowerShell"})`, checked: current === "auto", onSelect: () => setSetting("shell", "auto") },
-        ...shellChoices().map((c) => ({ label: c.name, checked: current === c.id, onSelect: () => setSetting("shell", c.id) })),
-      ],
-    },
-  ]);
 }
 
 export { paneInfo, layoutPanes };

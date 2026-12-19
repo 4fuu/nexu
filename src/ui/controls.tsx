@@ -9,6 +9,7 @@ import { Input, NumberInput, Select, Slider as BaseSlider, Switch as BaseSwitch,
 import { glassOn, translucent } from "./glass";
 import { Icon } from "./icon";
 import type { IconName } from "./icons";
+import { menuWidth } from "./menu";
 import { color, colorTransition, selectedGlass, shadow } from "./tokens";
 
 export function Switch(props: { checked: boolean; onChange: (v: boolean) => void; label: string; disabled?: boolean; testID?: string }) {
@@ -41,13 +42,6 @@ export interface Option<T extends string> {
 }
 
 /** Rex's borderless pop-up button: the value, then a round ⌃⌄ badge. */
-/** A menu's width for these 13 pt titles: the longest, its row's padding and
- * the menu's, 180 pt at least and 420 at most. */
-function menuWidth(titles: string[]): number {
-  const longest = Math.max(0, ...titles.map((t) => t.length));
-  return Math.min(420, Math.max(180, Math.ceil(longest * 7.4) + 28));
-}
-
 export function PopupSelect<T extends string>(props: {
   value: T;
   options: Option<T>[];
