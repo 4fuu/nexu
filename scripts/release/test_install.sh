@@ -62,6 +62,22 @@ cat > "$root/bin/omarchy-default-terminal" <<'EOF'
 printf '%s\n' com.4fuu.nexu.desktop
 EOF
 chmod +x "$root/bin/omarchy-default-terminal"
+real_mv="$(command -v mv)"
+mkdir -p "$root/bin-mv"
+cat > "$root/bin-mv/mv" <<EOF
+#!/bin/sh
+src="\${1:-}"
+dst="\${2:-}"
+if [ "\$dst" = "\${NEXU_TEST_FAIL_APP:-}" ]; then
+  parent="\${src%/*}"
+  case "\${parent##*/}" in
+    .nexu-install.*) [ "\${NEXU_TEST_FAIL_NEW:-0}" = 1 ] && exit 1 ;;
+    .nexu-previous.*) [ "\${NEXU_TEST_FAIL_RESTORE:-0}" = 1 ] && exit 1 ;;
+  esac
+fi
+exec "$real_mv" "\$@"
+EOF
+chmod +x "$root/bin-mv/mv"
 
 releases="$root/releases"
 fixtures="$root/fixtures"
@@ -156,6 +172,7 @@ assert_text "$menu1" "com.4fuu.nexu.desktop"
 assert_no_file "$data1/Nex"
 assert_no_file "$data1/Nexu/.nexu-install"
 [ -z "$(find "$data1" -maxdepth 1 -name '.nexu-install.*' -print -quit)" ] || fail "left a staging directory"
+[ -z "$(find "$data1" -maxdepth 1 -name '.nexu-previous.*' -print -quit)" ] || fail "left a previous-version backup after success"
 
 HOME="$home1" XDG_DATA_HOME="$data1" XDG_CONFIG_HOME="$config1" PATH="$root/bin:$PATH" \
   sh "$repo/install.sh" --uninstall > "$root/uninstall1.log"
@@ -297,6 +314,47 @@ cp "$root/v4app.orig" "$fixtures/$v4/linux/Nexu/nsh/app.json"
 [ "$(sha256sum "$releases/$v1/nexu-linux-x86_64.tar.gz" | awk '{print $1}')" = "$v1sum" ] || fail "fixture v1 changed"
 [ -z "$(find "$data3" -maxdepth 1 -name '.nexu-install.*' -print -quit)" ] || fail "left a staging directory after failures"
 
+# New move fails, restore succeeds: the installed version returns in place.
+home6="$root/home6"; data6="$root/data6"; config6="$root/config6"
+mkdir -p "$home6" "$data6" "$config6"
+run_install "$home6" "$data6" "$config6" --version "$v1" > "$root/install6.log"
+printf 'keep-v1\n' > "$data6/Nexu/sentinel"
+if env HOME="$home6" XDG_DATA_HOME="$data6" XDG_CONFIG_HOME="$config6" \
+  NEXU_TEST_FAIL_APP="$data6/Nexu" NEXU_TEST_FAIL_NEW=1 \
+  PATH="$root/bin-mv:$root/bin:$PATH" sh "$repo/install.sh" --version "$v2" > "$root/rollback-ok.log" 2>&1; then
+  fail "moving the new version into place should have failed"
+fi
+assert_text "$root/rollback-ok.log" "previous version was kept"
+assert_file "$data6/Nexu/sentinel"
+assert_text "$data6/Nexu/nsh/app.json" "$v1"
+[ -z "$(find "$data6" -maxdepth 1 -name '.nexu-previous.*' -print -quit)" ] || fail "backup stayed after successful restore"
+[ -z "$(find "$data6" -maxdepth 1 -name '.nexu-install.*' -print -quit)" ] || fail "staging stayed after successful restore"
+
+# New move and restoring the previous version both fail: keep the old app and
+# report its real, usable backup path (outside the cleanup staging directory).
+home7="$root/home7"; data7="$root/data7"; config7="$root/config7"
+mkdir -p "$home7" "$data7" "$config7"
+run_install "$home7" "$data7" "$config7" --version "$v1" > "$root/install7.log"
+printf 'keep-v1\n' > "$data7/Nexu/sentinel"
+if env HOME="$home7" XDG_DATA_HOME="$data7" XDG_CONFIG_HOME="$config7" \
+  NEXU_TEST_FAIL_APP="$data7/Nexu" NEXU_TEST_FAIL_NEW=1 NEXU_TEST_FAIL_RESTORE=1 \
+  PATH="$root/bin-mv:$root/bin:$PATH" sh "$repo/install.sh" --version "$v2" > "$root/rollback-fail.log" 2>&1; then
+  fail "double move failure should exit nonzero"
+fi
+assert_text "$root/rollback-fail.log" "Could not restore the previous version; it is at "
+reported="$(sed -n 's/^Nexu: Could not restore the previous version; it is at //p' "$root/rollback-fail.log" | tail -n 1)"
+[ -n "$reported" ] || fail "missing the preserved previous-version path"
+case "$reported" in
+  "$data7"/.nexu-previous.*/Nexu) ;;
+  *) fail "reported backup path should be outside staging: $reported" ;;
+esac
+assert_file "$reported/sentinel"
+assert_text "$reported/nsh/app.json" "$v1"
+[ -x "$reported/Nexu" ] || fail "reported backup app is not executable"
+"$reported/Nexu" || fail "reported backup app cannot be run"
+assert_no_file "$data7/Nexu"
+[ -z "$(find "$data7" -maxdepth 1 -name '.nexu-install.*' -print -quit)" ] || fail "staging stayed after double failure"
+
 # --- 4. Latest resolution, strict version check and macOS layout -----------
 home4="$root/home4"; data4="$root/data4"; config4="$root/config4"
 mkdir -p "$home4" "$data4" "$config4"
@@ -324,5 +382,26 @@ assert_no_file "$data5/applications/com.4fuu.nexu.desktop"
 HOME="$home5" XDG_DATA_HOME="$data5" XDG_CONFIG_HOME="$config5" PATH="$root/bin-mac:$PATH" \
   sh "$repo/install.sh" --uninstall > "$root/uninstall-mac.log"
 assert_no_file "$home5/Applications/Nexu.app"
+
+# macOS double move failure also preserves the old app at the reported path.
+home8="$root/home8"; data8="$root/data8"; config8="$root/config8"
+mkdir -p "$home8" "$data8" "$config8"
+HOME="$home8" XDG_DATA_HOME="$data8" XDG_CONFIG_HOME="$config8" PATH="$root/bin-mac:$PATH" \
+  sh "$repo/install.sh" --version "$v1" > "$root/install-mac8.log"
+printf 'keep-mac\n' > "$home8/Applications/Nexu.app/Contents/MacOS/sentinel"
+if HOME="$home8" XDG_DATA_HOME="$data8" XDG_CONFIG_HOME="$config8" \
+  NEXU_TEST_FAIL_APP="$home8/Applications/Nexu.app" NEXU_TEST_FAIL_NEW=1 NEXU_TEST_FAIL_RESTORE=1 \
+  PATH="$root/bin-mv:$root/bin-mac:$PATH" sh "$repo/install.sh" --version "$v2" > "$root/rollback-mac-fail.log" 2>&1; then
+  fail "macOS double move failure should exit nonzero"
+fi
+assert_text "$root/rollback-mac-fail.log" "Could not restore the previous version; it is at "
+reported="$(sed -n 's/^Nexu: Could not restore the previous version; it is at //p' "$root/rollback-mac-fail.log" | tail -n 1)"
+case "$reported" in
+  "$home8"/Applications/.nexu-previous.*/Nexu.app) ;;
+  *) fail "reported macOS backup path should be outside staging: $reported" ;;
+esac
+assert_file "$reported/Contents/MacOS/Nexu"
+assert_file "$reported/Contents/MacOS/sentinel"
+assert_no_file "$home8/Applications/Nexu.app"
 
 printf 'install.sh isolation tests passed\n'

@@ -180,24 +180,38 @@ for file in $files; do
 done
 is_nexu_app "$staging/$top" || die "Release archive does not contain Nexu; nothing was installed."
 # Replace the app as a unit; put the previous version back if that fails.
+# Keep the backup outside staging so cleanup never deletes the old app.
 # A running server keeps the files it opened, so its programs carry on.
-previous="$staging/previous"
+backup=""
+previous=""
 had_previous=0
 if [ -e "$app" ] || [ -L "$app" ]; then
-  mv "$app" "$previous" || die 'Could not move the previous version aside; nothing was replaced.'
+  backup="$(mktemp -d "$destination/.nexu-previous.XXXXXXXX")" \
+    || die 'Could not create a place for the previous version; nothing was replaced.'
+  previous="$backup/$top"
+  if ! mv "$app" "$previous"; then
+    rmdir "$backup" 2>/dev/null || true
+    die 'Could not move the previous version aside; nothing was replaced.'
+  fi
   had_previous=1
 fi
 if ! mv "$staging/$top" "$app" || ! is_nexu_app "$app"; then
   if [ "$had_previous" = 1 ]; then
     rm -rf "$app" 2>/dev/null || true
-    if mv "$previous" "$app" && is_nexu_app "$app"; then
+    if [ ! -e "$app" ] && [ ! -L "$app" ] && mv "$previous" "$app" && is_nexu_app "$app"; then
+      rm -rf "$backup" 2>/dev/null || true
       die 'Could not replace the installed app; the previous version was kept.'
     fi
-    die "Could not restore the previous version; it is at $previous"
+    if [ -e "$previous" ] || [ -L "$previous" ]; then
+      die "Could not restore the previous version; it is at $previous"
+    fi
+    die 'Could not restore the previous version; the previous app is left where it could be moved.'
   fi
   die 'Could not install Nexu; nothing was left in its place.'
 fi
-rm -rf "$previous" 2>/dev/null || true
+if [ "$had_previous" = 1 ]; then
+  rm -rf "$backup" 2>/dev/null || true
+fi
 
 if [ "$system" = macOS ]; then
   printf 'Installed %s\nOpen it from Finder or Spotlight. Nexu updates itself from then on.\n' "$app"
