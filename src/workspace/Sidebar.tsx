@@ -20,7 +20,7 @@ import { bindingsOf, commandsById, openSettings } from "../state/commands";
 import { setSetting, settings } from "../state/settings";
 import { shellChoices } from "../state/shell";
 import { openPalette, overlay, ownWindowControls, terminalFocused, terminalRef, windowMaximized } from "../state/ui";
-import { color, colorTransition, closeWindowMenuFor, drawnMenus, duration, glassOn, IconButton, MenuItem, MenuSeparator, motion, openWindowMenu, popupMenuWidth, selectedGlass, sidebarBevel, translucent, WindowControls, shortcutLabel, StatusDot, TabIconStack } from "../ui";
+import { color, colorTransition, closeWindowMenuFor, drawnMenus, duration, glassOn, IconButton, MenuItem, MenuSeparator, motion, openMeasuredWindowMenu, openWindowMenu, popupMenuWidth, selectedGlass, sidebarBevel, translucent, WindowControls, shortcutLabel, StatusDot, TabIconStack } from "../ui";
 import { tabActivity, tabTitle, tabTitleParts, tabTooltip } from "./titles";
 import { TitleLabel } from "./TitleLabel";
 import { NewTabShellControl } from "./ShellMenu";
@@ -161,9 +161,11 @@ function TabRow(props: { session: SessionInfo; tab: TabInfo; index: number }) {
   let openedByMore = false;
   let priorTerminal: number | null = null;
   let menuId: number | null = null;
+  let cancelMeasure: (() => void) | null = null;
   const dropKey = `sidebar-tab-${props.tab.id}`;
   cleanup(registerTabTarget(dropKey, props.tab.id, () => el));
   cleanup(() => {
+    cancelMeasure?.();
     if (menuId != null) closeWindowMenuFor(windowId, menuId, "unmount");
   });
   const dropLit = () => tabDropKey() === dropKey;
@@ -210,20 +212,15 @@ function TabRow(props: { session: SessionInfo; tab: TabInfo; index: number }) {
     });
   };
   const openBelowRow = () => {
-    openedByMore = true;
-    priorTerminal = terminalFocused();
-    void el?.measure?.().then((m: any) => {
-      if (!m) {
-        openedByMore = false;
-        return;
-      }
+    cancelMeasure?.();
+    cancelMeasure = openMeasuredWindowMenu(windowId, () => el?.measure?.(), (m) => {
+      cancelMeasure = null;
       openAt(m.pagePosition.x, m.pagePosition.y + m.bounds.size.height, true);
     });
   };
-  const openMenu = (fromMore: boolean) => {
+  const openMenu = () => {
     if (!windows) return void nativeMenu();
-    if (fromMore) openBelowRow();
-    else openAt(0, 0, false);
+    openBelowRow();
   };
   // Lit: Rex's pill of glass; else a wash on hover (with the same 1 pt rim,
   // clear, so the row doesn't shift when lit).
@@ -268,7 +265,7 @@ function TabRow(props: { session: SessionInfo; tab: TabInfo; index: number }) {
           variant="tab"
           icon="dots"
           label="Tab Menu"
-          onPress={() => openMenu(true)}
+          onPress={() => openMenu()}
         />
       ) : settings().activityInTabs && activity() !== "Idle" ? (
         <View class="w-6 items-center">

@@ -21,7 +21,7 @@ import { startAppMenu } from "./src/state/appMenu";
 import { demoMode, startDemo } from "./src/state/demo";
 import { toasts } from "./src/state/toasts";
 import { mainWindow, overlay, ownWindowControls, windowFocused } from "./src/state/ui";
-import { color, glassBackdrop, glassGround, glassOn, menuLocked, MenuHost, MenuScrim, windowMaterial } from "./src/ui";
+import { color, glassBackdrop, glassGround, glassOn, menuLocked, MenuHost, MenuScrim, WindowPressShield, windowMaterial } from "./src/ui";
 import { Toolbar } from "./src/workspace/Toolbar";
 import { EmptyState, PaneArea } from "./src/workspace/Panes";
 import { SessionSidebar, sidebarOpen, sidebarResizeEnd, sidebarResizeMove, sidebarSide } from "./src/workspace/Sidebar";
@@ -292,6 +292,7 @@ function Workspace() {
         <DiskAccessRequest />
       </View>
       <MenuScrim window="main" />
+      <WindowPressShield window="main" />
     </View>
   );
 }

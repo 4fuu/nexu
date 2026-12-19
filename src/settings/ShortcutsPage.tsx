@@ -10,7 +10,7 @@ import { bindingsOf, commands, KEYMAPS, SUPER_KEYS, type Command, type CommandGr
 import { fuzzy } from "../state/fuzzy";
 import { setSetting, settings } from "../state/settings";
 import { recordingShortcut } from "../state/ui";
-import { Card, closeWindowMenuFor, drawnMenus, Footnote, IconButton, MenuItem, openWindowMenu, PopupSelect, popupMenuWidth, Row, SearchField, Section, ShortcutChip, shortcutLabel } from "../ui";
+import { Card, closeWindowMenuFor, drawnMenus, Footnote, IconButton, MenuItem, openMeasuredWindowMenu, openWindowMenu, PopupSelect, popupMenuWidth, Row, SearchField, Section, ShortcutChip, shortcutLabel } from "../ui";
 
 const GROUP_ORDER: CommandGroup[] = ["Window", "App", "Session", "Tab", "Pane", "Edit", "Find", "View"];
 
@@ -202,7 +202,9 @@ export function ShortcutsConfigButton() {
   const windowId = windows ? currentWindow().id : "settings";
   let buttonRef: ViewRef | null = null;
   let menuId: number | null = null;
+  let cancelMeasure: (() => void) | null = null;
   cleanup(() => {
+    cancelMeasure?.();
     if (menuId != null) closeWindowMenuFor(windowId, menuId, "unmount");
   });
   const disabled = () => Object.keys(settings().shortcuts).length === 0;
@@ -228,8 +230,9 @@ export function ShortcutsConfigButton() {
     });
   };
   const openBelow = () => {
-    void (buttonRef as ViewRef | null)?.measure().then((m) => {
-      if (!m) return;
+    cancelMeasure?.();
+    cancelMeasure = openMeasuredWindowMenu(windowId, () => (buttonRef as ViewRef | null)?.measure(), (m) => {
+      cancelMeasure = null;
       openAt(m.pagePosition.x, m.pagePosition.y + m.bounds.size.height);
     });
   };

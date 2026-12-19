@@ -13,7 +13,7 @@ import { closeOverlay, diagnosticsOpen, find, hoveredPane, mainWindow, openPalet
 import { DEFAULT_FONT_SIZE, setSetting, settings, type SuperKey } from "./settings";
 import { showToast } from "./toasts";
 import { appVersion, canInstallUpdate, checkForUpdates, installUpdate } from "./updates";
-import { requestClosePane, requestCloseSession, requestCloseTab } from "./closing";
+import { requestCloseOtherTabs, requestClosePane, requestCloseSession, requestCloseTab } from "./closing";
 import { shellChoices } from "./shell";
 import { setSidebarVisible, sidebarOpen } from "../workspace/Sidebar";
 import { pluginActions, pluginState, reloadPlugins, runPluginAction } from "./plugins";
@@ -282,11 +282,11 @@ function findStep(backwards: boolean) {
   terminalRef(f.pane)?.findNext(backwards);
 }
 
-async function closeOtherTabs() {
+function closeOtherTabs() {
   const s = currentSession();
   const t = currentTab();
   if (!s || !t) return;
-  for (const other of s.tabs) if (other.id !== t.id) await A.closeTab(other.id);
+  requestCloseOtherTabs(s.id, t.id);
 }
 
 async function closeOtherPanes() {
