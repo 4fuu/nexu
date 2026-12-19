@@ -1,13 +1,18 @@
-# Packages Nex for Windows, macOS and Linux. A tag `vX.Y.Z` publishes them as one GitHub release. A push to main, or
-# running it by hand, only builds them (workflow artifacts): a tag can read no branch's cache but main's, so the build on
-# main is what makes a release's fast.
+# Packages Nexu for Windows (x64/ARM64), macOS (Apple silicon) and Linux
+# (x86_64). A `vYYYY.MDD.N` tag publishes one GitHub release with signed
+# `latest.json`; a push to main only builds workflow artifacts when the Nexu
+# update public key is configured. A manual workflow_dispatch without the key
+# builds verified test packages with updates disabled and never publishes;
+# manual runs, even on a tag, never sign, publish, or propose a bucket update.
+# Without both NEXU_UPDATE_PUBLIC_KEY and NEXU_UPDATE_KEY matching, no release
+# is signed or published.
 #
-# The archives carry no version, so `releases/latest/download/<archive>` always resolves:
-#
-# - `nex-windows-x86_64.zip`
-# - `nex-windows-aarch64.zip`
-# - `nex-macos-aarch64.tar.gz`
-# - `nex-linux-x86_64.tar.gz`
+# Release assets (fixed names let install scripts use releases/latest):
+#   nexu-windows-x86_64.zip, nexu-windows-aarch64.zip,
+#   nexu-macos-aarch64.tar.gz, nexu-linux-x86_64.tar.gz
+# plus the versioned `Nexu-<version>-<platform>` archives referenced by the
+# signed update manifest, `latest.json`, `latest.json.sig`, `SHA256SUMS` and
+# the pinned Scoop manifest `nexu.json`.
 name: Release
 on:
   push:
@@ -41,7 +46,78 @@ defaults:
     shell: bash
 
 jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      build: ${{ steps.version.outputs.build }}
+      configured: ${{ steps.config.outputs.configured }}
+      build_packages: ${{ steps.config.outputs.build_packages }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+
+      - name: Validate release source and update configuration
+        id: config
+        env:
+          NEXU_UPDATE_PUBLIC_KEY: ${{ vars.NEXU_UPDATE_PUBLIC_KEY }}
+          REF_TYPE: ${{ github.ref_type }}
+          EVENT_NAME: ${{ github.event_name }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if [ "$REF_TYPE" = tag ]; then
+            if [ "$REPOSITORY" != "4fuu/nexu" ]; then
+              echo "::error::Nexu releases must be built from 4fuu/nexu, not $REPOSITORY"
+              exit 1
+            fi
+            git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+            if ! git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/main; then
+              echo "::error::tag $GITHUB_REF_NAME must point to a commit on main"
+              exit 1
+            fi
+            if [ -z "$NEXU_UPDATE_PUBLIC_KEY" ]; then
+              echo "::error::repository variable NEXU_UPDATE_PUBLIC_KEY is required to build or publish a release"
+              exit 1
+            fi
+            node scripts/release/keys.mjs validate --public "$NEXU_UPDATE_PUBLIC_KEY" > /dev/null
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+            echo "build_packages=true" >> "$GITHUB_OUTPUT"
+          else
+            if [ -n "$NEXU_UPDATE_PUBLIC_KEY" ]; then
+              node scripts/release/keys.mjs validate --public "$NEXU_UPDATE_PUBLIC_KEY" > /dev/null
+              echo "configured=true" >> "$GITHUB_OUTPUT"
+              echo "build_packages=true" >> "$GITHUB_OUTPUT"
+            elif [ "$EVENT_NAME" = workflow_dispatch ]; then
+              echo "::notice::NEXU_UPDATE_PUBLIC_KEY is not configured; workflow_dispatch builds test packages with updates disabled and never publishes."
+              echo "configured=false" >> "$GITHUB_OUTPUT"
+              echo "build_packages=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "::notice::NEXU_UPDATE_PUBLIC_KEY is not configured; skipping package builds."
+              echo "configured=false" >> "$GITHUB_OUTPUT"
+              echo "build_packages=false" >> "$GITHUB_OUTPUT"
+            fi
+          fi
+
+      - name: Resolve version and build
+        id: version
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [ "$REF_TYPE" = tag ]; then
+            node scripts/release/version.mjs tag "$TAG" --github-output "$GITHUB_OUTPUT"
+          else
+            version="$(node -p "require('./nsh.json').version")"
+            node scripts/release/version.mjs version "$version" --github-output "$GITHUB_OUTPUT"
+          fi
+
   package:
+    needs: plan
+    if: needs.plan.outputs.build_packages == 'true'
+    name: ${{ matrix.platform }}-${{ matrix.arch }}
     strategy:
       fail-fast: false
       matrix:
@@ -49,38 +125,45 @@ jobs:
           - os: windows-latest
             platform: windows
             arch: x86_64
+            ext: zip
             conpty: x64
-            asset: nex-windows-x86_64.zip
           - os: windows-11-arm
             platform: windows
             arch: aarch64
+            ext: zip
             conpty: arm64
-            asset: nex-windows-aarch64.zip
           - os: macos-15
             platform: macos
-            asset: nex-macos-aarch64.tar.gz
+            arch: aarch64
+            ext: tar.gz
           - os: ubuntu-24.04
             platform: linux
-            asset: nex-linux-x86_64.tar.gz
+            arch: x86_64
+            ext: tar.gz
     runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
     env:
-      ASSET: ${{ matrix.asset }}
+      NEXU_VERSION: ${{ needs.plan.outputs.version }}
+      NEXU_BUILD: ${{ needs.plan.outputs.build }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
 
       - id: nsh
-        uses: native-shell/setup-nsh@v1
+        uses: native-shell/setup-nsh@1c198b17b9d7af36855917cf8c1934652c70e54c # v1.0.0
         with:
-          version: "0.10"
+          version: "0.10.1"
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          key: ${{ matrix.platform }}-${{ matrix.arch || 'default' }}-nsh-${{ steps.nsh.outputs.cachekey }}
-          # Only main's cache is read by others.
+          key: ${{ matrix.platform }}-${{ matrix.arch }}-nsh-${{ steps.nsh.outputs.cachekey }}
+          # Save from main only (a PR restores main's): one entry per platform is
+          # 1-2.6 GB against the repo's 10 GB. Save after failures too, so a red
+          # main still leaves a warm cache.
           save-if: ${{ github.ref == 'refs/heads/main' }}
-          # NSH builds the app's runner, most of the time here, from .nsh/rust-describe into ./target.
+          cache-on-failure: true
           workspaces: |
             crates/nex-core
             crates/nexd
@@ -104,6 +187,18 @@ jobs:
           tar -xJf "$RUNNER_TEMP/zig.tar.xz" -C "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/$name" >> "$GITHUB_PATH"
 
+      - name: Prepare release update configuration
+        if: needs.plan.outputs.configured == 'true'
+        env:
+          NEXU_UPDATE_PUBLIC_KEY: ${{ vars.NEXU_UPDATE_PUBLIC_KEY }}
+        run: |
+          set -euo pipefail
+          node scripts/release/prepare.mjs \
+            --nsh-json nsh.json \
+            --tag "v$NEXU_VERSION" \
+            --build "$NEXU_BUILD" \
+            --public-key "$NEXU_UPDATE_PUBLIC_KEY"
+
       - name: Test
         run: |
           cargo test --manifest-path crates/nex-core/Cargo.toml
@@ -111,117 +206,612 @@ jobs:
 
       - name: Package
         run: |
-          version="$(node -p "require('./nsh.json').version")"
-          [ "$GITHUB_REF_TYPE" != tag ] || version="${GITHUB_REF_NAME#v}"
-          export NEX_VERSION="$version"
-          IFS=. read -r major minor patch <<< "${version%%[-+]*}"
-          args=(--build "$(( major * 10000 + minor * 100 + patch ))" --app-version "$version")
+          set -euo pipefail
+          version="$NEXU_VERSION"
+          build="$NEXU_BUILD"
+          asset="nexu-${{ matrix.platform }}-${{ matrix.arch }}.${{ matrix.ext }}"
+          versioned="Nexu-$version-${{ matrix.platform }}-${{ matrix.arch }}.${{ matrix.ext }}"
           out="$RUNNER_TEMP/out"
-          mkdir -p dist
+          mkdir -p dist "$out"
           # The session server: beside the app, sessions outlive it.
           cargo build --release --manifest-path crates/nexd/Cargo.toml
+          server="crates/nexd/target/release/nexud"
+          if [ ! -f "$server" ] && [ -f "$server.exe" ]; then server="$server.exe"; fi
+          if [ ! -f "$server" ]; then
+            echo "::error::expected the session server at crates/nexd/target/release/nexud[.exe]"
+            exit 1
+          fi
           case "${{ matrix.platform }}" in
             windows)
-              nsh package --target windows -o "$out" "${args[@]}"
-              cp crates/nexd/target/release/nexd.exe "$out/Nex/"
-              # The current ConPTY beside Nex.exe and nexd.exe (see the script).
-              scripts/fetch-conpty.sh "$out/Nex" "${{ matrix.conpty }}"
-              (cd "$out" && 7z a -tzip "$GITHUB_WORKSPACE/dist/$ASSET" Nex > /dev/null)
-              # The updater's archive: named with its version (update-manifest).
-              cp "dist/$ASSET" "dist/Nex-$version-windows-${{ matrix.arch }}.zip"
+              nsh package --target windows -o "$out" --build "$build" --app-version "$version"
+              cp "$server" "$out/Nexu/"
+              # The current ConPTY beside Nexu.exe and nexud.exe (see the script).
+              scripts/fetch-conpty.sh "$out/Nexu" "${{ matrix.conpty }}"
+              (cd "$out" && 7z a -tzip "$GITHUB_WORKSPACE/dist/$asset" Nexu > /dev/null)
+              cp "dist/$asset" "dist/$versioned"
               ;;
             macos)
-              nsh package --target macos --arch aarch64 --sign - -o "$out" "${args[@]}"
-              cp crates/nexd/target/release/nexd "$out/Nex.app/Contents/MacOS/"
-              # Sign again with nexd in it: the updater refuses an app whose signature is broken.
-              codesign --force --sign - --timestamp=none "$out/Nex.app/Contents/MacOS/nexd"
-              codesign --force --sign - --timestamp=none --preserve-metadata=entitlements,flags "$out/Nex.app"
-              codesign --verify --deep --strict "$out/Nex.app"
-              COPYFILE_DISABLE=1 tar -czf "dist/$ASSET" -C "$out" Nex.app
-              cp "dist/$ASSET" "dist/Nex-$version-macos-aarch64.tar.gz"
+              nsh package --target macos --arch aarch64 --sign - -o "$out" --build "$build" --app-version "$version"
+              cp "$server" "$out/Nexu.app/Contents/MacOS/"
+              # Sign again with nexud in it: the updater refuses an app whose signature is broken.
+              codesign --force --sign - --timestamp=none "$out/Nexu.app/Contents/MacOS/nexud"
+              codesign --force --sign - --timestamp=none --preserve-metadata=entitlements,flags "$out/Nexu.app"
+              codesign --verify --deep --strict "$out/Nexu.app"
+              COPYFILE_DISABLE=1 tar -czf "dist/$asset" -C "$out" Nexu.app
+              cp "dist/$asset" "dist/$versioned"
               ;;
             linux)
-              nsh package --target linux -o "$out" "${args[@]}"
-              cp crates/nexd/target/release/nexd "$out/Nex/"
-              tar -czf "dist/$ASSET" -C "$out" Nex
-              cp "dist/$ASSET" "dist/Nex-$version-linux-x86_64.tar.gz"
+              nsh package --target linux -o "$out" --build "$build" --app-version "$version"
+              cp "$server" "$out/Nexu/"
+              tar -czf "dist/$asset" -C "$out" Nexu
+              cp "dist/$asset" "dist/$versioned"
               ;;
           esac
-          ls -l "$out" dist
+          ls -l dist
 
       # The package opens its window, and keeps running until it is stopped.
       - name: Start the Linux package
         if: matrix.platform == 'linux'
         run: |
+          set -euo pipefail
           mkdir "$RUNNER_TEMP/try"
-          tar -xzf "dist/$ASSET" -C "$RUNNER_TEMP/try"
-          if ldd "$RUNNER_TEMP/try/Nex/Nex" | grep 'not found'; then exit 1; fi
+          tar -xzf "dist/nexu-linux-x86_64.tar.gz" -C "$RUNNER_TEMP/try"
+          if ldd "$RUNNER_TEMP/try/Nexu/Nexu" | grep 'not found'; then exit 1; fi
           status=0
-          NEX_HOME="$RUNNER_TEMP/try/home" dbus-run-session -- xvfb-run -a timeout 15 "$RUNNER_TEMP/try/Nex/Nex" \
+          NEXU_HOME="$RUNNER_TEMP/try/home" NEXU_NO_DAEMON=1 dbus-run-session -- xvfb-run -a timeout 15 "$RUNNER_TEMP/try/Nexu/Nexu" \
             > "$RUNNER_TEMP/try/log" 2>&1 || status=$?
           cat "$RUNNER_TEMP/try/log"
-          [ "$status" = 124 ] || { echo "Nex exited by itself, with $status"; exit 1; }
+          [ "$status" = 124 ] || { echo "Nexu exited by itself, with $status"; exit 1; }
           if grep -iE 'panicked|uncaught' "$RUNNER_TEMP/try/log"; then exit 1; fi
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08 # v4.6.0
         with:
-          name: ${{ matrix.asset }}
+          name: nexu-package-${{ matrix.platform }}-${{ matrix.arch }}
           path: |
-            dist/${{ matrix.asset }}
-            dist/Nex-*
+            dist/nexu-${{ matrix.platform }}-${{ matrix.arch }}.${{ matrix.ext }}
+            dist/Nexu-${{ needs.plan.outputs.version }}-${{ matrix.platform }}-${{ matrix.arch }}.${{ matrix.ext }}
           if-no-files-found: error
 
-  release:
-    needs: package
-    if: github.ref_type == 'tag'
+  verify:
+    needs: [plan, package]
+    if: needs.plan.outputs.build_packages == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - uses: actions/download-artifact@b14cf4c92620c250e1c074ab0a5800e37df86765 # v4.2.0
+        with:
+          pattern: nexu-package-*
+          path: dist
+          merge-multiple: true
+
+      - name: Test release tooling
+        run: |
+          set -euo pipefail
+          node --test scripts/release/version.test.mjs
+          python3 -m unittest scripts/release/test_release_tools.py
+          bash scripts/release/test_install.sh
+          if command -v pwsh >/dev/null 2>&1; then
+            pwsh -NoLogo -NoProfile -File scripts/release/test_install.ps1
+          else
+            echo "pwsh is not installed; skipping PowerShell installer tests"
+          fi
+
+      - name: Verify packages and prepare signing inputs
+        if: needs.plan.outputs.configured == 'true'
+        env:
+          NEXU_VERSION: ${{ needs.plan.outputs.version }}
+          NEXU_BUILD: ${{ needs.plan.outputs.build }}
+          NEXU_UPDATE_PUBLIC_KEY: ${{ vars.NEXU_UPDATE_PUBLIC_KEY }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist/release
+          node scripts/release/prepare.mjs \
+            --nsh-json nsh.json \
+            --out dist/release/nsh.json \
+            --tag "v$NEXU_VERSION" \
+            --build "$NEXU_BUILD" \
+            --public-key "$NEXU_UPDATE_PUBLIC_KEY"
+          : > dist/release/App.tsx
+          python3 scripts/release/verify_packages.py \
+            --dist dist \
+            --version "$NEXU_VERSION" \
+            --build "$NEXU_BUILD" \
+            --public-key "$NEXU_UPDATE_PUBLIC_KEY"
+          node scripts/release/scoop.mjs \
+            --version "$NEXU_VERSION" \
+            --sums dist/SHA256SUMS \
+            --out dist/nexu.json
+          cat dist/SHA256SUMS
+          find dist -maxdepth 2 -type f -printf '%P %s bytes\n' | sort
+
+      - name: Verify unconfigured test packages
+        if: needs.plan.outputs.configured != 'true'
+        env:
+          NEXU_VERSION: ${{ needs.plan.outputs.version }}
+          NEXU_BUILD: ${{ needs.plan.outputs.build }}
+        run: |
+          set -euo pipefail
+          python3 scripts/release/verify_packages.py \
+            --dist dist \
+            --version "$NEXU_VERSION" \
+            --build "$NEXU_BUILD" \
+            --unconfigured
+          cat dist/SHA256SUMS
+          find dist -maxdepth 2 -type f -printf '%P %s bytes\n' | sort
+
+      - uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08 # v4.6.0
+        if: needs.plan.outputs.configured == 'true'
+        with:
+          name: nexu-release-dist
+          path: |
+            dist/nexu-windows-x86_64.zip
+            dist/nexu-windows-aarch64.zip
+            dist/nexu-macos-aarch64.tar.gz
+            dist/nexu-linux-x86_64.tar.gz
+            dist/Nexu-${{ needs.plan.outputs.version }}-windows-x86_64.zip
+            dist/Nexu-${{ needs.plan.outputs.version }}-windows-aarch64.zip
+            dist/Nexu-${{ needs.plan.outputs.version }}-macos-aarch64.tar.gz
+            dist/Nexu-${{ needs.plan.outputs.version }}-linux-x86_64.tar.gz
+            dist/SHA256SUMS
+            dist/nexu.json
+            dist/release/nsh.json
+            dist/release/App.tsx
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08 # v4.6.0
+        if: needs.plan.outputs.configured != 'true'
+        with:
+          name: nexu-verified-test-packages
+          path: |
+            dist/nexu-windows-x86_64.zip
+            dist/nexu-windows-aarch64.zip
+            dist/nexu-macos-aarch64.tar.gz
+            dist/nexu-linux-x86_64.tar.gz
+            dist/Nexu-${{ needs.plan.outputs.version }}-windows-x86_64.zip
+            dist/Nexu-${{ needs.plan.outputs.version }}-windows-aarch64.zip
+            dist/Nexu-${{ needs.plan.outputs.version }}-macos-aarch64.tar.gz
+            dist/Nexu-${{ needs.plan.outputs.version }}-linux-x86_64.tar.gz
+            dist/SHA256SUMS
+          if-no-files-found: error
+
+  notes:
+    needs: [plan, verify]
+    if: github.event_name == 'push' && github.ref_type == 'tag' && needs.plan.outputs.configured == 'true'
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          path: dist
-          merge-multiple: true
-      - uses: native-shell/setup-nsh@v1
-        with:
-          version: "0.10"
-
-      # The updater's manifest (latest.json), signed with the key whose
-      # public half is nsh.json's updater.publicKey: installed apps check it
-      # at releases/latest/download/latest.json and refuse it unsigned.
-      - name: Update manifest
+      - name: Generate release notes
         env:
-          NEX_UPDATE_KEY: ${{ secrets.NEX_UPDATE_KEY }}
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          REPOSITORY: ${{ github.repository }}
         run: |
-          version="${GITHUB_REF_NAME#v}"
-          # Release notes come from the pull requests merged since the last release.
-          gh api -X POST "repos/${{ github.repository }}/releases/generate-notes" \
-            -f tag_name="$GITHUB_REF_NAME" --jq .body > "$RUNNER_TEMP/notes.md"
-          # The manifest's version is nsh.json's: the tag's, as the packages were built.
-          python3 -c 'import json,sys; p="nsh.json"; d=json.load(open(p)); d["version"]=sys.argv[1]; json.dump(d,open(p,"w"),indent=2)' "$version"
-          key="$RUNNER_TEMP/nex-update.secret"
-          printf '%s' "$NEX_UPDATE_KEY" > "$key"
-          nsh update-manifest dist/Nex-"$version"-* \
+          set -euo pipefail
+          [ "$REPOSITORY" = "4fuu/nexu" ] || { echo "::error::release notes are only generated for 4fuu/nexu"; exit 1; }
+          mkdir -p notes
+          gh api -X POST "repos/$REPOSITORY/releases/generate-notes" \
+            -f tag_name="$TAG" --jq .body > notes/notes.md
+          test -s notes/notes.md || printf 'Release %s\n' "$TAG" > notes/notes.md
+
+      - uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08 # v4.6.0
+        with:
+          name: nexu-release-notes
+          path: notes/notes.md
+          if-no-files-found: error
+
+  sign:
+    needs: [plan, verify, notes]
+    if: github.event_name == 'push' && github.ref_type == 'tag' && needs.plan.outputs.configured == 'true'
+    runs-on: ubuntu-24.04
+    environment: nexu-release
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/download-artifact@b14cf4c92620c250e1c074ab0a5800e37df86765 # v4.2.0
+        with:
+          name: nexu-release-dist
+          path: dist
+
+      - uses: actions/download-artifact@b14cf4c92620c250e1c074ab0a5800e37df86765 # v4.2.0
+        with:
+          name: nexu-release-notes
+          path: notes
+
+      - id: nsh
+        uses: native-shell/setup-nsh@1c198b17b9d7af36855917cf8c1934652c70e54c # v1.0.0
+        with:
+          version: "0.10.1"
+
+      # This job has no checkout and runs no repository code: the signing secret
+      # is visible only to this step and is removed by its EXIT trap.
+      - name: Validate key pair and sign the update manifest
+        env:
+          NEXU_UPDATE_PUBLIC_KEY: ${{ vars.NEXU_UPDATE_PUBLIC_KEY }}
+          NEXU_UPDATE_KEY: ${{ secrets.NEXU_UPDATE_KEY }}
+          VERSION: ${{ needs.plan.outputs.version }}
+          BUILD: ${{ needs.plan.outputs.build }}
+          TAG: ${{ github.ref_name }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          [ "$REPOSITORY" = "4fuu/nexu" ] || { echo "::error::signing is only allowed for 4fuu/nexu"; exit 1; }
+          [ -n "$NEXU_UPDATE_PUBLIC_KEY" ] || { echo "::error::repository variable NEXU_UPDATE_PUBLIC_KEY is not configured"; exit 1; }
+          [ -n "$NEXU_UPDATE_KEY" ] || { echo "::error::secret NEXU_UPDATE_KEY is not configured"; exit 1; }
+          umask 077
+          work="$RUNNER_TEMP/nexu-sign"
+          mkdir -p "$work"
+          key="$work/update.secret"
+          cleanup() { rm -rf "$work"; }
+          trap cleanup EXIT
+          printf '%s' "$NEXU_UPDATE_KEY" > "$key"
+
+          NODE_NO_WARNINGS=1 node - "$key" <<'NODE'
+          const fs = require("node:fs");
+          const crypto = require("node:crypto");
+          const PKCS8 = Buffer.from("302e020100300506032b657004220420", "hex");
+          function decode(value, label) {
+            const text = String(value ?? "").trim();
+            if (!text || /\s/.test(text) || text.length !== 44 || !/^[A-Za-z0-9+/]{43}=$/.test(text)) {
+              throw new Error(`${label} must be a 32-byte base64 Ed25519 key`);
+            }
+            const bytes = Buffer.from(text, "base64");
+            if (bytes.length !== 32 || bytes.toString("base64") !== text) {
+              throw new Error(`${label} must be a 32-byte base64 Ed25519 key`);
+            }
+            return bytes;
+          }
+          const publicKey = decode(process.env.NEXU_UPDATE_PUBLIC_KEY, "NEXU_UPDATE_PUBLIC_KEY");
+          const secret = decode(fs.readFileSync(process.argv[2], "utf8"), "NEXU_UPDATE_KEY");
+          const privateKey = crypto.createPrivateKey({
+            key: Buffer.concat([PKCS8, secret]),
+            format: "der",
+            type: "pkcs8",
+          });
+          const spki = crypto.createPublicKey(privateKey).export({ format: "der", type: "spki" });
+          if (!spki.subarray(spki.length - 32).equals(publicKey)) {
+            throw new Error("NEXU_UPDATE_PUBLIC_KEY does not match NEXU_UPDATE_KEY");
+          }
+          const config = JSON.parse(fs.readFileSync("dist/release/nsh.json", "utf8"));
+          if (
+            config.id !== "com.4fuu.nexu" ||
+            config.version !== process.env.VERSION ||
+            config.build !== Number(process.env.BUILD) ||
+            config.updater?.github !== "4fuu/nexu" ||
+            config.updater?.publicKey !== publicKey.toString("base64")
+          ) {
+            throw new Error("dist/release/nsh.json does not match the validated release configuration");
+          }
+          console.log("Validated the Nexu update key pair and prepared nsh.json");
+          NODE
+
+          cp notes/notes.md "$work/notes.md"
+          nsh update-manifest \
+            "dist/Nexu-$VERSION-windows-x86_64.zip" \
+            "dist/Nexu-$VERSION-windows-aarch64.zip" \
+            "dist/Nexu-$VERSION-macos-aarch64.tar.gz" \
+            "dist/Nexu-$VERSION-linux-x86_64.tar.gz" \
+            --entry dist/release \
             --key "$key" \
-            --notes "$RUNNER_TEMP/notes.md" \
-            --base-url "https://github.com/${{ github.repository }}/releases/download/$GITHUB_REF_NAME" \
+            --notes "$work/notes.md" \
+            --base-url "https://github.com/4fuu/nexu/releases/download/$TAG" \
             -o dist
           rm -f "$key"
+          cp "$work/notes.md" dist/notes.md
 
-      # What install.sh and install.ps1 check their download against.
-      - name: Checksums
-        run: |
-          cd dist
-          sha256sum nex-* > SHA256SUMS
-          cat SHA256SUMS
+          NODE_NO_WARNINGS=1 node - <<'NODE'
+          const fs = require("node:fs");
+          const crypto = require("node:crypto");
+          const version = process.env.VERSION;
+          const tag = process.env.TAG;
+          const manifestBytes = fs.readFileSync("dist/latest.json");
+          const manifest = JSON.parse(manifestBytes);
+          const expected = {
+            "windows-x86_64": `Nexu-${version}-windows-x86_64.zip`,
+            "windows-aarch64": `Nexu-${version}-windows-aarch64.zip`,
+            "macos-aarch64": `Nexu-${version}-macos-aarch64.tar.gz`,
+            "linux-x86_64": `Nexu-${version}-linux-x86_64.tar.gz`,
+          };
+          if (manifest.id !== "com.4fuu.nexu" || manifest.version !== version) {
+            throw new Error("latest.json identity does not match this release");
+          }
+          const platforms = Object.keys(manifest.platforms ?? {}).sort();
+          if (JSON.stringify(platforms) !== JSON.stringify(Object.keys(expected).sort())) {
+            throw new Error(`latest.json platforms mismatch: ${platforms.join(", ")}`);
+          }
+          for (const [platform, file] of Object.entries(expected)) {
+            const asset = manifest.platforms[platform];
+            const url = `https://github.com/4fuu/nexu/releases/download/${tag}/${file}`;
+            if (asset.url !== url) throw new Error(`${platform} URL mismatch: ${asset.url}`);
+            const bytes = fs.readFileSync(`dist/${file}`);
+            const hash = crypto.createHash("sha256").update(bytes).digest("hex");
+            if (asset.sha256 !== hash || asset.size !== bytes.length) {
+              throw new Error(`${platform} digest or size mismatch`);
+            }
+          }
+          const signature = Buffer.from(fs.readFileSync("dist/latest.json.sig", "utf8").trim(), "base64");
+          const publicKey = Buffer.from(process.env.NEXU_UPDATE_PUBLIC_KEY.trim(), "base64");
+          const key = crypto.createPublicKey({
+            key: Buffer.concat([Buffer.from("302a300506032b6570032100", "hex"), publicKey]),
+            format: "der",
+            type: "spki",
+          });
+          // NSH signs the framed manifest: "nsh-updater-manifest\0" + latest.json.
+          if (!crypto.verify(null, Buffer.concat([Buffer.from("nsh-updater-manifest\0"), manifestBytes]), key, signature)) {
+            throw new Error("latest.json signature does not verify with NEXU_UPDATE_PUBLIC_KEY");
+          }
+          console.log("Verified latest.json, signature and all platform digests");
+          NODE
 
-      - name: Publish the release
+      - uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08 # v4.6.0
+        with:
+          name: nexu-signed-release
+          path: |
+            dist/nexu-windows-x86_64.zip
+            dist/nexu-windows-aarch64.zip
+            dist/nexu-macos-aarch64.tar.gz
+            dist/nexu-linux-x86_64.tar.gz
+            dist/Nexu-${{ needs.plan.outputs.version }}-windows-x86_64.zip
+            dist/Nexu-${{ needs.plan.outputs.version }}-windows-aarch64.zip
+            dist/Nexu-${{ needs.plan.outputs.version }}-macos-aarch64.tar.gz
+            dist/Nexu-${{ needs.plan.outputs.version }}-linux-x86_64.tar.gz
+            dist/latest.json
+            dist/latest.json.sig
+            dist/SHA256SUMS
+            dist/nexu.json
+            dist/notes.md
+          if-no-files-found: error
+
+  publish:
+    needs: [plan, sign]
+    if: github.event_name == 'push' && github.ref_type == 'tag' && needs.plan.outputs.configured == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    concurrency:
+      group: nexu-release-publish
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@b14cf4c92620c250e1c074ab0a5800e37df86765 # v4.2.0
+        with:
+          name: nexu-signed-release
+          path: dist
+
+      - name: Publish GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
+          NEXU_UPDATE_PUBLIC_KEY: ${{ vars.NEXU_UPDATE_PUBLIC_KEY }}
+          VERSION: ${{ needs.plan.outputs.version }}
+          TAG: ${{ github.ref_name }}
+          REPOSITORY: ${{ github.repository }}
         run: |
-          version="${GITHUB_REF_NAME#v}"
-          gh release create "$GITHUB_REF_NAME" dist/* \
-            --title "Nex $version" \
-            --notes-file "$RUNNER_TEMP/notes.md"
+          set -euo pipefail
+          [ "$REPOSITORY" = "4fuu/nexu" ] || { echo "::error::publishing is only allowed for 4fuu/nexu"; exit 1; }
+          cd dist
+          sha256sum -c SHA256SUMS
+
+          cat > "$RUNNER_TEMP/verify-signed.cjs" <<'NODE'
+          const fs = require("node:fs");
+          const crypto = require("node:crypto");
+          const version = process.env.VERSION;
+          const tag = process.env.TAG;
+          const manifestBytes = fs.readFileSync("latest.json");
+          const manifest = JSON.parse(manifestBytes);
+          const expected = {
+            "windows-x86_64": `Nexu-${version}-windows-x86_64.zip`,
+            "windows-aarch64": `Nexu-${version}-windows-aarch64.zip`,
+            "macos-aarch64": `Nexu-${version}-macos-aarch64.tar.gz`,
+            "linux-x86_64": `Nexu-${version}-linux-x86_64.tar.gz`,
+          };
+          if (manifest.id !== "com.4fuu.nexu" || manifest.version !== version) {
+            throw new Error("latest.json identity does not match this release");
+          }
+          const platforms = Object.keys(manifest.platforms ?? {}).sort();
+          if (JSON.stringify(platforms) !== JSON.stringify(Object.keys(expected).sort())) {
+            throw new Error("latest.json platforms mismatch");
+          }
+          for (const [platform, file] of Object.entries(expected)) {
+            const asset = manifest.platforms[platform];
+            if (asset.url !== `https://github.com/4fuu/nexu/releases/download/${tag}/${file}`) {
+              throw new Error(`${platform} URL mismatch`);
+            }
+            const bytes = fs.readFileSync(file);
+            const hash = crypto.createHash("sha256").update(bytes).digest("hex");
+            if (asset.sha256 !== hash || asset.size !== bytes.length) {
+              throw new Error(`${platform} digest or size mismatch`);
+            }
+          }
+          const signature = Buffer.from(fs.readFileSync("latest.json.sig", "utf8").trim(), "base64");
+          const publicKey = Buffer.from(process.env.NEXU_UPDATE_PUBLIC_KEY.trim(), "base64");
+          const key = crypto.createPublicKey({
+            key: Buffer.concat([Buffer.from("302a300506032b6570032100", "hex"), publicKey]),
+            format: "der",
+            type: "spki",
+          });
+          // NSH signs the framed manifest: "nsh-updater-manifest\0" + latest.json.
+          if (!crypto.verify(null, Buffer.concat([Buffer.from("nsh-updater-manifest\0"), manifestBytes]), key, signature)) {
+            throw new Error("latest.json signature does not verify with NEXU_UPDATE_PUBLIC_KEY");
+          }
+          NODE
+          node "$RUNNER_TEMP/verify-signed.cjs"
+
+          cat > "$RUNNER_TEMP/check-release.cjs" <<'NODE'
+          const fs = require("node:fs");
+          const current = process.env.TAG;
+          const ignoreDrafts = process.env.IGNORE_DRAFTS === "1";
+          function triple(tag) {
+            const match = /^v?(\d+)\.(\d+)\.(\d+)(?:[-+].*)?$/.exec(String(tag).trim());
+            return match ? [Number(match[1]), Number(match[2]), Number(match[3])] : null;
+          }
+          const cur = triple(current);
+          if (!cur) {
+            console.error(`invalid current tag ${current}`);
+            process.exit(1);
+          }
+          const rows = fs
+            .readFileSync(process.env.RELEASES_FILE, "utf8")
+            .split(/\r?\n/)
+            .filter(Boolean)
+            .map((line) => {
+              const [id, tag, draft] = line.split("\t");
+              return { id, tag, draft: draft === "true" };
+            });
+          for (const row of rows) {
+            if (row.tag === current) {
+              if (ignoreDrafts && row.draft) continue;
+              console.error(`release ${current} already exists`);
+              process.exit(1);
+            }
+            if (row.draft) continue;
+            const other = triple(row.tag);
+            if (!other) continue;
+            for (let i = 0; i < 3; i++) {
+              if (other[i] > cur[i]) {
+                console.error(`newer release ${row.tag} already exists; refusing to publish ${current}`);
+                process.exit(1);
+              }
+              if (other[i] < cur[i]) break;
+              if (i === 2 && other[i] === cur[i]) {
+                console.error(`release version ${current} already exists as ${row.tag}`);
+                process.exit(1);
+              }
+            }
+          }
+          NODE
+
+          cat > "$RUNNER_TEMP/find-draft.cjs" <<'NODE'
+          const fs = require("node:fs");
+          const current = process.env.TAG;
+          const rows = fs
+            .readFileSync(process.env.RELEASES_FILE, "utf8")
+            .split(/\r?\n/)
+            .filter(Boolean)
+            .map((line) => {
+              const [id, tag, draft] = line.split("\t");
+              return { id, tag, draft: draft === "true" };
+            });
+          const drafts = rows.filter((row) => row.tag === current && row.draft);
+          if (drafts.length !== 1) {
+            console.error(`expected one draft release for ${current}, found ${drafts.length}; inspect and remove stale drafts manually`);
+            process.exit(1);
+          }
+          process.stdout.write(drafts[0].id);
+          NODE
+
+          list_releases() {
+            gh api --paginate "repos/4fuu/nexu/releases?per_page=100" \
+              --jq '.[] | [.id, .tag_name, (.draft | tostring)] | @tsv' > "$RUNNER_TEMP/releases.tsv"
+          }
+          check_releases() {
+            TAG="$TAG" RELEASES_FILE="$RUNNER_TEMP/releases.tsv" IGNORE_DRAFTS="${1:-0}" \
+              node "$RUNNER_TEMP/check-release.cjs"
+          }
+
+          assets=(
+            nexu-windows-x86_64.zip
+            nexu-windows-aarch64.zip
+            nexu-macos-aarch64.tar.gz
+            nexu-linux-x86_64.tar.gz
+            "Nexu-$VERSION-windows-x86_64.zip"
+            "Nexu-$VERSION-windows-aarch64.zip"
+            "Nexu-$VERSION-macos-aarch64.tar.gz"
+            "Nexu-$VERSION-linux-x86_64.tar.gz"
+            latest.json
+            latest.json.sig
+            SHA256SUMS
+            nexu.json
+          )
+          for asset in "${assets[@]}"; do
+            [ -f "$asset" ] || { echo "::error::missing release asset $asset"; exit 1; }
+          done
+
+          list_releases
+          check_releases
+          # Never delete a draft automatically: a same-tag draft found later
+          # may belong to another run. Failed uploads stay as drafts for manual
+          # inspection instead of risking another run's release.
+          gh release create "$TAG" "${assets[@]}" \
+            --repo 4fuu/nexu \
+            --draft \
+            --title "Nexu $VERSION" \
+            --notes-file notes.md
+          list_releases
+          release_id="$(TAG="$TAG" RELEASES_FILE="$RUNNER_TEMP/releases.tsv" node "$RUNNER_TEMP/find-draft.cjs")"
+          uploaded="$(gh api "repos/4fuu/nexu/releases/$release_id" --jq '.assets[].name' | sort)"
+          expected="$(printf '%s\n' "${assets[@]}" | sort)"
+          if [ "$uploaded" != "$expected" ]; then
+            echo "::error::uploaded assets do not match the expected release assets; draft $release_id was left for manual review"
+            printf '%s\n' "$uploaded"
+            exit 1
+          fi
+          list_releases
+          check_releases 1
+          gh api -X PATCH "repos/4fuu/nexu/releases/$release_id" \
+            -F draft=false -f make_latest=true > /dev/null
+          published="$(gh api "repos/4fuu/nexu/releases/$release_id" --jq '.draft')"
+          [ "$published" = false ] || { echo "::error::release did not publish"; exit 1; }
+          echo "Published Nexu $VERSION as $TAG"
+
+  bucket:
+    needs: [plan, verify, publish]
+    if: github.event_name == 'push' && github.ref_type == 'tag' && needs.plan.outputs.configured == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - uses: actions/download-artifact@b14cf4c92620c250e1c074ab0a5800e37df86765 # v4.2.0
+        with:
+          name: nexu-release-dist
+          path: release-dist
+
+      - name: Propose bucket/nexu.json for review
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.plan.outputs.version }}
+          TAG: ${{ github.ref_name }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          [ "$REPOSITORY" = "4fuu/nexu" ] || { echo "::error::Scoop bucket updates are only allowed for 4fuu/nexu"; exit 1; }
+          branch="nexu/scoop-bucket-$VERSION"
+          git switch -c "$branch"
+          mkdir -p bucket
+          cp release-dist/nexu.json bucket/nexu.json
+          git add bucket/nexu.json
+          if git diff --cached --quiet; then
+            echo "bucket/nexu.json already matches Nexu $VERSION"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Update Scoop bucket manifest for Nexu $VERSION"
+          local_tree="$(git rev-parse "HEAD^{tree}")"
+          remote_ref="$(git ls-remote --heads origin "refs/heads/$branch")"
+          if [ -n "$remote_ref" ]; then
+            git fetch --no-tags origin "refs/heads/$branch"
+            remote_tree="$(git rev-parse "FETCH_HEAD^{tree}")"
+            if [ "$remote_tree" != "$local_tree" ]; then
+              echo "::error::Scoop bucket review branch $branch already exists with different contents; refusing to overwrite or reuse it. Review or remove that branch manually."
+              exit 1
+            fi
+            echo "Reusing existing Scoop bucket branch $branch with matching contents"
+          else
+            git push origin "HEAD:refs/heads/$branch"
+          fi
+          existing="$(gh pr list --repo "$REPOSITORY" --head "$branch" --state open --json number --jq '.[0].number // empty')"
+          if [ -n "$existing" ]; then
+            echo "Reusing existing Scoop bucket PR #$existing"
+            exit 0
+          fi
+          gh pr create --repo "$REPOSITORY" --base main --head "$branch" \
+            --title "Update Scoop bucket manifest for Nexu $VERSION" \
+            --body "Adds or updates bucket/nexu.json from the published $TAG release using its verified SHA256SUMS. Review before merging; merging makes this version available through this repository's Scoop bucket. The release workflow never writes bucket/nexu.json to main directly."

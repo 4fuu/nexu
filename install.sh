@@ -1,10 +1,10 @@
 #!/bin/sh
-# Install the published Nex app for the current user, on macOS or Linux. No sudo required.
-#   curl -fsSL https://huacnlee.github.io/nex/install.sh | sh
+# Install the published Nexu app for the current user, on macOS or Linux. No sudo required.
+#   curl -fsSL https://raw.githubusercontent.com/4fuu/nexu/main/install.sh | sh
 set -eu
 
-version="${NEX_VERSION:-latest}"
-destination="${NEX_INSTALL_DIR:-}"
+version="${NEXU_VERSION:-latest}"
+destination="${NEXU_INSTALL_DIR:-}"
 uninstall=0
 usage() {
   printf '%s\n' 'Usage: install.sh [--version VERSION] [--dir DIRECTORY] [--uninstall]' \
@@ -21,40 +21,76 @@ while [ "$#" -gt 0 ]; do
     *) usage >&2; exit 2 ;;
   esac
 done
-die() { printf 'Nex: %s\n' "$*" >&2; exit 1; }
-repo=https://github.com/huacnlee/nex
+die() { printf 'Nexu: %s\n' "$*" >&2; exit 1; }
+repo=https://github.com/4fuu/nexu
 data="${XDG_DATA_HOME:-$HOME/.local/share}"
 # `top` is the archive's one top-level directory, and what is installed.
 case "$(uname -s):$(uname -m)" in
   Darwin:arm64|Darwin:aarch64)
-    system=macOS asset=nex-macos-aarch64.tar.gz top=Nex.app
-    files='Contents/MacOS/Nex Contents/MacOS/nexd Contents/Info.plist' server=Contents/MacOS/nexd
+    system=macOS asset=nexu-macos-aarch64.tar.gz top=Nexu.app
+    files='Contents/MacOS/Nexu Contents/MacOS/nexud Contents/Info.plist' server=Contents/MacOS/nexud
     destination="${destination:-$HOME/Applications}" ;;
   Darwin:*) die 'macOS releases are for Apple silicon only.' ;;
   Linux:x86_64|Linux:amd64)
-    system=Linux asset=nex-linux-x86_64.tar.gz top=Nex
-    files='Nex nexd com.huacnlee.nex.desktop com.huacnlee.nex.png' server=nexd
+    system=Linux asset=nexu-linux-x86_64.tar.gz top=Nexu
+    files='Nexu nexud com.4fuu.nexu.desktop com.4fuu.nexu.png' server=nexud
     destination="${destination:-$data}" ;;
   Linux:*) die 'Linux releases are for x86_64 only.' ;;
-  *) die 'Use install.ps1 on Windows. This script installs Nex on macOS and Linux.' ;;
+  *) die 'Use install.ps1 on Windows. This script installs Nexu on macOS and Linux.' ;;
 esac
-app="$destination/$top"
-command="$HOME/.local/bin/nex"
-entry="$data/applications/com.huacnlee.nex.desktop"
-icon="$data/icons/hicolor/512x512/apps/com.huacnlee.nex.png"
-# Omarchy's menu: Setup > Defaults > Terminal lists Nex from this block.
-omarchy_menu="${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/extensions/omarchy-menu.jsonc"
-omarchy_begin='  // >>> nex managed block, do not edit by hand'
-omarchy_end='  // <<< nex managed block'
 
-# Drops the block from the Omarchy menu file, leaving the rest as it was.
-omarchy_menu_drop() {
-  [ -f "$omarchy_menu" ] || return 0
-  NEX_B="$omarchy_begin" NEX_E="$omarchy_end" awk '$0 == ENVIRON["NEX_B"] { skip = 1 } !skip { print } $0 == ENVIRON["NEX_E"] { skip = 0 }' \
-    "$omarchy_menu" > "$omarchy_menu.nex" && mv "$omarchy_menu.nex" "$omarchy_menu"
+while [ "$destination" != / ] && [ "${destination%/}" != "$destination" ]; do
+  destination="${destination%/}"
+done
+destination_lower="$(printf '%s' "$destination" | tr '[:upper:]' '[:lower:]')"
+case "${destination_lower##*/}" in
+  nex|nex.app) die "Refusing to use the Nex path $destination for Nexu." ;;
+esac
+case "$destination" in
+  "$HOME/Applications/Nex.app"|"$data/Nex") die "Refusing to use the Nex path $destination for Nexu." ;;
+esac
+
+app="$destination/$top"
+command="$HOME/.local/bin/nexu"
+entry="$data/applications/com.4fuu.nexu.desktop"
+icon="$data/icons/hicolor/512x512/apps/com.4fuu.nexu.png"
+# Omarchy's menu: Setup > Defaults > Terminal lists Nexu from this block.
+omarchy_menu="${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/extensions/omarchy-menu.jsonc"
+omarchy_begin='  // >>> nexu managed block, do not edit by hand'
+omarchy_end='  // <<< nexu managed block'
+
+# Whether a directory is a Nexu installation (for overwrite, rollback and uninstall).
+is_nexu_app() {
+  dir="$1"
+  if [ "$system" = macOS ]; then
+    [ -f "$dir/Contents/MacOS/Nexu" ] && [ -f "$dir/Contents/MacOS/nexud" ] &&
+      grep -q 'com\.4fuu\.nexu' "$dir/Contents/Info.plist" 2>/dev/null
+  else
+    [ -f "$dir/Nexu" ] && [ -f "$dir/nexud" ] &&
+      grep -q 'com\.4fuu\.nexu' "$dir/nsh/app.json" 2>/dev/null
+  fi
 }
 
-# Adds Nex to Omarchy's Default Terminal choices. Picking it writes
+# Whether a directory is the upstream Nex app, which Nexu must never replace.
+is_nex_app() {
+  dir="$1"
+  if [ "$system" = macOS ]; then
+    [ -f "$dir/Contents/MacOS/Nex" ] || [ -f "$dir/Contents/MacOS/nexd" ] ||
+      { [ -f "$dir/Contents/Info.plist" ] && grep -q 'com\.huacnlee\.nex' "$dir/Contents/Info.plist" 2>/dev/null; }
+  else
+    [ -f "$dir/Nex" ] || [ -f "$dir/nexd" ] || [ -f "$dir/com.huacnlee.nex.desktop" ] ||
+      { [ -f "$dir/nsh/app.json" ] && grep -q 'com\.huacnlee\.nex' "$dir/nsh/app.json" 2>/dev/null; }
+  fi
+}
+
+# Drops the Nexu block from the Omarchy menu file, leaving Nex's and the rest intact.
+omarchy_menu_drop() {
+  [ -f "$omarchy_menu" ] || return 0
+  NEXU_B="$omarchy_begin" NEXU_E="$omarchy_end" awk '$0 == ENVIRON["NEXU_B"] { skip = 1 } !skip { print } $0 == ENVIRON["NEXU_E"] { skip = 0 }' \
+    "$omarchy_menu" > "$omarchy_menu.nexu" && mv "$omarchy_menu.nexu" "$omarchy_menu"
+}
+
+# Adds Nexu to Omarchy's Default Terminal choices. Picking it writes
 # xdg-terminals.list, as Omarchy does for its own terminals.
 omarchy_menu_add() {
   command -v omarchy-default-terminal >/dev/null || return 0
@@ -62,24 +98,25 @@ omarchy_menu_add() {
   [ -s "$omarchy_menu" ] || printf '{\n}\n' > "$omarchy_menu"
   omarchy_menu_drop
   # shellcheck disable=SC2016
-  row='  "setup.default.terminal.nex": {"icon":"","label":"Nex","checked":"[[ \"$(omarchy-default-terminal)\" == com.huacnlee.nex.desktop ]]","action":"printf %s\\\\n \"# Terminal emulator preference order for xdg-terminal-exec\" com.huacnlee.nex.desktop > ~/.config/xdg-terminals.list && omarchy-notification-send -g  \"$(omarchy-i18n default.terminalSet Nex)\""},'
+  row='  "setup.default.terminal.nexu": {"icon":"","label":"Nexu","checked":"[[ \"$(omarchy-default-terminal)\" == com.4fuu.nexu.desktop ]]","action":"printf %s\\\\n \"# Terminal emulator preference order for xdg-terminal-exec\" com.4fuu.nexu.desktop > ~/.config/xdg-terminals.list && omarchy-notification-send -g  \"$(omarchy-i18n default.terminalSet Nexu)\""},'
   # Before the file's last closing brace; the menu reads trailing commas.
   # ENVIRON, not -v: awk would read the row's backslashes as escapes.
-  NEX_B="$omarchy_begin" NEX_R="$row" NEX_E="$omarchy_end" awk '
+  NEXU_B="$omarchy_begin" NEXU_R="$row" NEXU_E="$omarchy_end" awk '
     { lines[NR] = $0 } /^[[:space:]]*}[[:space:]]*$/ { last = NR }
-    END { for (i = 1; i <= NR; i++) { if (i == last) { print ENVIRON["NEX_B"]; print ENVIRON["NEX_R"]; print ENVIRON["NEX_E"] } print lines[i] } }' \
-    "$omarchy_menu" > "$omarchy_menu.nex" && mv "$omarchy_menu.nex" "$omarchy_menu"
+    END { for (i = 1; i <= NR; i++) { if (i == last) { print ENVIRON["NEXU_B"]; print ENVIRON["NEXU_R"]; print ENVIRON["NEXU_E"] } print lines[i] } }' \
+    "$omarchy_menu" > "$omarchy_menu.nexu" && mv "$omarchy_menu.nexu" "$omarchy_menu"
 }
 
 if [ "$uninstall" = 1 ]; then
-  [ -d "$app" ] || die "Nex is not installed in $destination."
-  [ -f "$app/$server" ] || die "$app does not hold Nex."
+  if [ ! -e "$app" ] && [ ! -L "$app" ]; then die "Nexu is not installed in $destination."; fi
+  if is_nex_app "$app"; then die "Refusing to remove Nex at $app."; fi
+  if ! is_nexu_app "$app"; then die "$app does not hold Nexu."; fi
   # Sessions outlive the window in a server inside the app: never end them unasked.
   if [ -x "$app/$server" ] && "$app/$server" --status >/dev/null 2>&1; then
-    die "Programs may still be running in Nex. End them with \"$app/$server\" --stop, then run this again."
+    die "Programs may still be running in Nexu. End them with \"$app/$server\" --stop, then run this again."
   fi
   if [ "$system" = Linux ]; then
-    if [ "$(readlink "$command" 2>/dev/null)" = "$app/Nex" ]; then rm -f "$command"; fi
+    if [ -L "$command" ] && [ "$(readlink "$command" 2>/dev/null)" = "$app/Nexu" ]; then rm -f "$command"; fi
     rm -f "$entry" "$icon"
     omarchy_menu_drop
   fi
@@ -98,12 +135,27 @@ if [ "$version" = latest ]; then
   [ "$version" != releases ] || die "Could not find a release. See $repo/releases."
 fi
 version="${version#v}"
-awk -v version="$version" 'BEGIN {exit !(version ~ /^[0-9]+\.[0-9]+\.[0-9]+$/)}' \
-  || die 'Version must be a release version such as 0.1.0 or v0.1.0.'
+printf '%s' "$version" | awk '
+  BEGIN { ok = 0 }
+  /^[0-9][0-9][0-9][0-9]\.([1-9](0[1-9]|[12][0-9]|3[01])|1[0-2](0[1-9]|[12][0-9]|3[01]))\.([1-9]|[1-9][0-9])$/ { ok = 1 }
+  END { exit !ok }
+' || die 'Version must be a Nexu release version such as 2026.1219.1 or v2026.1219.1.'
+
+if [ -e "$app" ] || [ -L "$app" ]; then
+  if is_nex_app "$app"; then die "Refusing to replace Nex at $app. Nexu installs beside Nex."; fi
+  if ! is_nexu_app "$app"; then die "$app is not Nexu; nothing was replaced."; fi
+fi
+if [ -L "$command" ]; then
+  current_command="$(readlink "$command" 2>/dev/null || true)"
+  case "$current_command" in
+    */Nex|*/Nex.app/*|*/Nex/*) die "Refusing to replace $command, which points at Nex." ;;
+  esac
+fi
+
 base="$repo/releases/download/v$version"
-work="$(mktemp -d "${TMPDIR:-/tmp}/nex-install.XXXXXXXX")"
+work="$(mktemp -d "${TMPDIR:-/tmp}/nexu-install.XXXXXXXX")"
 trap 'rm -rf "$work"' 0
-printf 'Downloading Nex %s for %s...\n' "$version" "$system"
+printf 'Downloading Nexu %s for %s...\n' "$version" "$system"
 download "$base/$asset" --output "$work/$asset" || die "Could not download $asset $version."
 download "$base/SHA256SUMS" --output "$work/SHA256SUMS" || die "Could not download the checksums of $version."
 expected="$(awk -v name="$asset" '$2 == name || $2 == "*" name { print $1 }' "$work/SHA256SUMS")"
@@ -118,50 +170,61 @@ if ! awk -v top="$top" '!($0 == top || index($0, top "/") == 1) || /(^|\/)\.\.(\
   die 'Release archive contains an unsafe path.'
 fi
 
-if [ -e "$app" ] && [ ! -f "$app/$server" ]; then die "$app is not Nex; nothing was replaced."; fi
 mkdir -p "$destination"
 # Unpack beside the app, so putting it in place is a rename.
-staging="$(mktemp -d "$destination/.nex-install.XXXXXXXX")"
+staging="$(mktemp -d "$destination/.nexu-install.XXXXXXXX")"
 trap 'rm -rf "$work" "${staging:-}"' 0
 tar -xzf "$work/$asset" -C "$staging"
 for file in $files; do
   [ -f "$staging/$top/$file" ] || die "Release archive is missing $file."
 done
+is_nexu_app "$staging/$top" || die "Release archive does not contain Nexu; nothing was installed."
 # Replace the app as a unit; put the previous version back if that fails.
 # A running server keeps the files it opened, so its programs carry on.
 previous="$staging/previous"
-if [ -e "$app" ]; then mv "$app" "$previous"; fi
-if ! mv "$staging/$top" "$app"; then
-  if [ -e "$previous" ]; then mv "$previous" "$app"; fi
-  die 'Could not replace the installed app; the previous version was kept.'
+had_previous=0
+if [ -e "$app" ] || [ -L "$app" ]; then
+  mv "$app" "$previous" || die 'Could not move the previous version aside; nothing was replaced.'
+  had_previous=1
 fi
+if ! mv "$staging/$top" "$app" || ! is_nexu_app "$app"; then
+  if [ "$had_previous" = 1 ]; then
+    rm -rf "$app" 2>/dev/null || true
+    if mv "$previous" "$app" && is_nexu_app "$app"; then
+      die 'Could not replace the installed app; the previous version was kept.'
+    fi
+    die "Could not restore the previous version; it is at $previous"
+  fi
+  die 'Could not install Nexu; nothing was left in its place.'
+fi
+rm -rf "$previous" 2>/dev/null || true
 
 if [ "$system" = macOS ]; then
-  printf 'Installed %s\nOpen it from Finder or Spotlight. Nex updates itself from then on.\n' "$app"
+  printf 'Installed %s\nOpen it from Finder or Spotlight. Nexu updates itself from then on.\n' "$app"
   exit 0
 fi
 mkdir -p "${command%/*}" "${entry%/*}" "${icon%/*}"
 if [ -e "$command" ] && [ ! -L "$command" ]; then
-  printf 'Left %s alone: it is not a link to Nex.\n' "$command"
+  printf 'Left %s alone: it is not a link to Nexu.\n' "$command"
 else
-  ln -sfn "$app/Nex" "$command"
+  ln -sfn "$app/Nexu" "$command"
 fi
-cp "$app/com.huacnlee.nex.png" "$icon"
+cp "$app/com.4fuu.nexu.png" "$icon"
 # Quoted, so a home directory with spaces works.
 # shellcheck disable=SC2016
-escaped="$(printf '%s' "$app/Nex" | sed 's/\\/\\\\/g; s/"/\\"/g; s/`/\\`/g; s/\$/\\$/g; s/[&|\\]/\\&/g')"
+escaped="$(printf '%s' "$app/Nexu" | sed 's/\\/\\\\/g; s/"/\\"/g; s/`/\\`/g; s/\$/\\$/g; s/[&|\\]/\\&/g')"
 # A terminal emulator, with the arguments xdg-terminal-exec passes it, so
-# the desktop (Omarchy's Super+Return, its TUIs) can open Nex as its terminal.
+# the desktop (Omarchy's Super+Return, its TUIs) can open Nexu as its terminal.
 sed -e "s|^Exec=.*|Exec=\"$escaped\"|" -e 's|^Categories=.*|Categories=System;TerminalEmulator;|' \
-  "$app/com.huacnlee.nex.desktop" > "$entry"
+  "$app/com.4fuu.nexu.desktop" > "$entry"
 printf '%s\n' 'X-TerminalArgExec=-e' 'X-TerminalArgDir=--working-directory=' 'X-TerminalArgTitle=--title=' \
   'X-TerminalArgAppId=--app-id=' >> "$entry"
 grep -q '^Categories=' "$entry" || printf '%s\n' 'Categories=System;TerminalEmulator;' >> "$entry"
 omarchy_menu_add
-printf 'Installed %s\nOpen it from your applications, or run nex. Nex updates itself from then on.\n' "$app"
+printf 'Installed %s\nOpen it from your applications, or run nexu. Nexu updates itself from then on.\n' "$app"
 # Missing libraries stop the app before it can say so itself.
 if command -v ldd >/dev/null; then
-  missing="$(ldd "$app/Nex" 2>/dev/null | awk '/not found/ { printf "%s ", $1 }')"
-  [ -z "$missing" ] || printf 'Nex needs these libraries, which were not found: %s\n' "$missing"
+  missing="$(ldd "$app/Nexu" 2>/dev/null | awk '/not found/ { printf "%s ", $1 }')"
+  [ -z "$missing" ] || printf 'Nexu needs these libraries, which were not found: %s\n' "$missing"
 fi
-case ":${PATH:-}:" in *":${command%/*}:"*) ;; *) printf 'Add %s to your PATH to run nex by name.\n' "${command%/*}" ;; esac
+case ":${PATH:-}:" in *":${command%/*}:"*) ;; *) printf 'Add %s to your PATH to run nexu by name.\n' "${command%/*}" ;; esac
