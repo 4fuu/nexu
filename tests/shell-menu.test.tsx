@@ -341,10 +341,26 @@ test("a submenu stays open when the pointer crosses the gap between its row and 
   expect(app.shows("id:shell-default-pwsh")).toBe(true);
 });
 
-test("a press outside closes the Shell menu", async () => {
-  const app = await start();
+test("a press outside closes the Shell menu without acting on the control underneath", async () => {
+  const app = await start({ closeConfirm: "always" });
   await app.press("id:toolbar-new-tab-shell");
   await app.waitFor("id:shell-menu-pwsh");
-  await app.press("id:tab-0");
+  await app.waitFor("id:shell-menu-scrim-left");
+  const bar = app.layout("id:shell-menu-scrim-left")!;
+  const pill = app.layout("id:session-pill")!;
+  const px = pill.x + pill.width / 2;
+  const py = pill.y + pill.height / 2;
+  expect(px >= bar.x && px <= bar.x + bar.width && py >= bar.y && py <= bar.y + bar.height).toBe(true);
+
+  // The first press lands on the session pill under the scrim: it only
+  // closes the menu, with no tab close prompt or sidebar toggle.
+  await app.press("id:shell-menu-scrim-left", { position: { x: px - bar.x, y: py - bar.y } });
   await app.waitUntil(() => !app.shows("id:shell-menu-pwsh"));
+  expect(app.shows("id:confirm-close")).toBe(false);
+  expect(app.shows("id:session-sidebar")).toBe(false);
+  expect(app.shows("id:tab-0")).toBe(true);
+
+  // The next press reaches the session pill as usual.
+  await app.press("id:session-pill");
+  await app.waitFor("id:session-sidebar");
 });

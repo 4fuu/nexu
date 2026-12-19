@@ -10,14 +10,14 @@ import { registerTabTarget, tabDropKey } from "../state/paneDrag";
 import { TitleBar } from "nsh/base";
 import { currentWindow, Menu } from "nsh/desktop";
 import * as A from "../nex/actions";
-import { currentSession, currentTab, paneInfo } from "../nex/client";
+import { currentSession, currentTab, paneInfo, sessionOfTab } from "../nex/client";
 import type { TabInfo } from "../nex/types";
 import { layoutPanes } from "../nex/types";
 import { bindingsOf, commandsById } from "../state/commands";
-import { requestCloseTab } from "../state/closing";
+import { requestCloseOtherTabs, requestCloseTab } from "../state/closing";
 import { settings } from "../state/settings";
 import { openPalette, overlay, ownWindowControls, terminalFocused, terminalRef, windowMaximized } from "../state/ui";
-import { color, colorTransition, closeWindowMenuFor, drawnMenus, glassOn, openWindowMenu, selectedGlass, translucent, Icon, IconButton, MenuItem, MenuSeparator, popupMenuWidth, ProgressBar, shortcutLabel, TabIconStack, WindowControls } from "../ui";
+import { color, colorTransition, closeWindowMenuFor, drawnMenus, glassOn, openMeasuredWindowMenu, openWindowMenu, selectedGlass, translucent, Icon, IconButton, MenuItem, MenuSeparator, popupMenuWidth, ProgressBar, shortcutLabel, TabIconStack, WindowControls } from "../ui";
 import { tabProgress, tabTitle, tabTitleParts, tabTooltip } from "./titles";
 import { TitleLabel } from "./TitleLabel";
 import { setSidebarVisible, sidebarOpen } from "./Sidebar";
@@ -68,9 +68,11 @@ function TabPill(props: { tab: TabInfo; index: number }) {
   let openedByMore = false;
   let priorTerminal: number | null = null;
   let menuId: number | null = null;
+  let cancelMeasure: (() => void) | null = null;
   const dropKey = `tab-${props.tab.id}`;
   cleanup(registerTabTarget(dropKey, props.tab.id, () => el));
   cleanup(() => {
+    cancelMeasure?.();
     if (menuId != null) closeWindowMenuFor(windowId, menuId, "unmount");
   });
   const dropLit = () => tabDropKey() === dropKey;
@@ -91,8 +93,11 @@ function TabPill(props: { tab: TabInfo; index: number }) {
     popupMenuWidth(menuLabels(), 0, [shortcut("tab.moveBackward"), shortcut("tab.moveForward"), shortcut("tab.close")]);
   const muted = () => props.tab.muted;
 
-  const nativeMenu = () =>
-    Menu.popup([
+  const nativeMenu = () => {
+    const session = sessionOfTab(props.tab.id);
+    const sessionId = session?.id ?? null;
+    const canCloseOthers = (session?.tabs.length ?? 0) > 1;
+    return Menu.popup([
       { label: "Rename Tab…", onSelect: () => openPalette({ kind: "renameTab", tab: props.tab.id }) },
       { label: props.tab.muted ? "Unmute Tab" : "Mute Tab", onSelect: () => A.muteTab(props.tab.id, !props.tab.muted) },
       { type: "separator" },
@@ -100,17 +105,27 @@ function TabPill(props: { tab: TabInfo; index: number }) {
       {
         label: "Move Tab Right",
         shortcut: shortcut("tab.moveForward"),
-        disabled: props.index >= (currentSession()?.tabs.length ?? 1) - 1,
+        disabled: props.index >= (session?.tabs.length ?? 1) - 1,
         onSelect: () => A.moveTab(props.tab.id, props.index + 1),
       },
       { type: "separator" },
-      { label: "Close Other Tabs", disabled: (currentSession()?.tabs.length ?? 1) < 2, onSelect: () => closeOthers(props.tab.id) },
+      {
+        label: "Close Other Tabs",
+        disabled: !canCloseOthers,
+        onSelect: () => {
+          if (sessionId != null) requestCloseOtherTabs(sessionId, props.tab.id);
+        },
+      },
       { label: "Close Tab", shortcut: shortcut("tab.close"), onSelect: () => requestCloseTab(props.tab.id) },
     ]);
+  };
 
   const openAt = (x: number, y: number, fromMore: boolean) => {
     openedByMore = fromMore;
     priorTerminal = terminalFocused();
+    const session = sessionOfTab(props.tab.id);
+    const sessionId = session?.id ?? null;
+    const canCloseOthers = (session?.tabs.length ?? 0) > 1;
     const width = menuWidth();
     menuId = openWindowMenu(windowId, {
       x,
@@ -146,15 +161,17 @@ function TabPill(props: { tab: TabInfo; index: number }) {
             testID="tab-menu-move-right"
             label="Move Tab Right"
             shortcut={shortcut("tab.moveForward")}
-            disabled={props.index >= (currentSession()?.tabs.length ?? 1) - 1}
+            disabled={props.index >= (session?.tabs.length ?? 1) - 1}
             onSelect={() => A.moveTab(props.tab.id, props.index + 1)}
           />
           <MenuSeparator />
           <MenuItem
             testID="tab-menu-close-others"
             label="Close Other Tabs"
-            disabled={(currentSession()?.tabs.length ?? 1) < 2}
-            onSelect={() => closeOthers(props.tab.id)}
+            disabled={!canCloseOthers}
+            onSelect={() => {
+              if (sessionId != null) requestCloseOtherTabs(sessionId, props.tab.id);
+            }}
           />
           <MenuItem testID="tab-menu-close" label="Close Tab" shortcut={shortcut("tab.close")} onSelect={() => requestCloseTab(props.tab.id)} />
         </>
@@ -162,20 +179,15 @@ function TabPill(props: { tab: TabInfo; index: number }) {
     });
   };
   const openBelowRow = () => {
-    openedByMore = true;
-    priorTerminal = terminalFocused();
-    void el?.measure?.().then((m: any) => {
-      if (!m) {
-        openedByMore = false;
-        return;
-      }
+    cancelMeasure?.();
+    cancelMeasure = openMeasuredWindowMenu(windowId, () => el?.measure?.(), (m) => {
+      cancelMeasure = null;
       openAt(m.pagePosition.x, m.pagePosition.y + m.bounds.size.height, true);
     });
   };
-  const openMenu = (fromMore: boolean) => {
+  const openMenu = () => {
     if (!windows) return void nativeMenu();
-    if (fromMore) openBelowRow();
-    else openAt(0, 0, false);
+    openBelowRow();
   };
 
   return (
@@ -225,7 +237,7 @@ function TabPill(props: { tab: TabInfo; index: number }) {
           testID={`tab-more-${props.index}`}
           icon="dots"
           label="Tab Menu"
-          onPress={() => openMenu(true)}
+          onPress={() => openMenu()}
         />
       ) : (
         <View class="w-6" />
@@ -233,12 +245,6 @@ function TabPill(props: { tab: TabInfo; index: number }) {
       {progress() != null ? <ProgressBar value={progress()!} class="absolute left-4 right-4 bottom-[3px]" /> : null}
     </View>
   );
-}
-
-async function closeOthers(keep: number) {
-  const s = currentSession();
-  if (!s) return;
-  for (const t of s.tabs) if (t.id !== keep) await A.closeTab(t.id);
 }
 
 /** The tab bar: above the panes, or below them (Toolbar layout ▸ Below),

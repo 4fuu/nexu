@@ -9,6 +9,7 @@ import { tabPanes } from "../nex/types";
 import { isShell } from "../workspace/titles";
 import { settings } from "./settings";
 import { confirmClose } from "./ui";
+import { otherTabsInSession, tabInSession } from "./closeTargets";
 
 /** Whether closing `panes` would end a program. A pane started on a program
  * of its own (no shell) runs it until it exits; a shell does while it has
@@ -62,5 +63,34 @@ export function requestCloseSession(session: number) {
     `Its ${s.tabs.length === 1 ? "tab" : `${s.tabs.length} tabs`} and ${panes.length === 1 ? "program" : `${panes.length} programs`} will end.`,
     "Close Session",
     () => A.closeSession(session),
+  );
+}
+
+async function closeOtherTabs(session: number, keep: number, targets: number[]) {
+  for (const tab of targets) {
+    if (!tabInSession(sessions(), session, keep)) return;
+    if (tab === keep || !tabInSession(sessions(), session, tab)) continue;
+    await A.closeTab(tab);
+  }
+}
+
+/** Closes the other tabs of `session` present when the menu opened, keeping
+ * `keep`. New tabs, tabs moved out of the session, and other sessions are
+ * left alone, and the keep tab must still belong to the session at each
+ * step. The whole batch asks at most once. */
+export function requestCloseOtherTabs(session: number, keep: number) {
+  const s = sessions().find((x) => x.id === session);
+  if (!s) return;
+  const targets = otherTabsInSession(sessions(), session, keep);
+  if (targets.length === 0) return;
+  const others = s.tabs.filter((t) => targets.includes(t.id));
+  const panes = others.flatMap((t) => tabPanes(t));
+  const what = panes.length === 1 ? programName(panes[0]) : `${panes.length} programs`;
+  ask(
+    panes,
+    targets.length === 1 ? "Close this tab?" : `Close ${targets.length} other tabs?`,
+    `${what} will end.`,
+    targets.length === 1 ? "Close Tab" : "Close Tabs",
+    () => void closeOtherTabs(session, keep, targets),
   );
 }

@@ -5,11 +5,11 @@
 // below with the first shell focused, and the Default Shell row cascades to
 // the choice of default shell (Automatic or any installed or custom shell).
 
-import { cleanup, computed, signal, View, windowSize, type JSX, type ViewRef } from "nsh";
+import { cleanup, computed, effect, signal, View, windowSize, type JSX, type ViewRef } from "nsh";
 import * as A from "../nex/actions";
 import { setSetting } from "../state/settings";
 import { effectiveShell, newTabWithShell, shellChoices, type ShellChoice } from "../state/shell";
-import { ContextMenu, IconButton, MenuItem, MenuSeparator, Submenu, menuWidth } from "../ui";
+import { beginWindowMenuRequest, closeWindowShieldFor, ContextMenu, IconButton, MenuItem, MenuSeparator, openWindowShield, Submenu, menuWidth } from "../ui";
 
 function isDefault(current: string, choices: ShellChoice[], id: string): boolean {
   return current === id || (current === "auto" && choices[0]?.id === id);
@@ -90,14 +90,28 @@ export function NewTabShellControl(props: { newTabLabel: string; below?: boolean
   const source = signal<"plus" | "shell" | null>(null);
   const plusOffset = signal(4);
   const shellOffset = signal(4);
+  const controlBounds = signal<{ x: number; y: number; width: number; height: number } | null>(null);
   const many = computed(() => shellChoices().length > 1);
   const any = computed(() => shellChoices().length > 0);
   const limit = () => Math.max(140, Math.floor((windowSize().width - 20) / 2));
   const maxWidth = () => Math.min(420, limit());
   const width = () => Math.min(shellMenuWidth(shellChoices(), effectiveShell()), maxWidth());
+  let controlRef: ViewRef | null = null;
   let plusRef: ViewRef | null = null;
   let shellRef: ViewRef | null = null;
   let cancelTimer: ReturnType<typeof setTimeout> | null = null;
+  const measureControl = () => {
+    void (controlRef as ViewRef | null)?.measure().then((m) => {
+      if (m) {
+        controlBounds.set({
+          x: m.pagePosition.x,
+          y: m.pagePosition.y,
+          width: m.bounds.size.width,
+          height: m.bounds.size.height,
+        });
+      }
+    });
+  };
   const contextMenuOffset = (from: "plus" | "shell") => (e: { position: { y: number } }) => {
     const offset = props.below ? e.position.y + 4 : 4;
     if (from === "plus") plusOffset.set(offset);
@@ -115,6 +129,15 @@ export function NewTabShellControl(props: { newTabLabel: string; below?: boolean
     source.set(null);
   };
   cleanup(clearCancel);
+  effect(() => {
+    if (!open()) return;
+    const id = openWindowShield("main", {
+      area: controlBounds(),
+      onPress: close,
+      testID: "shell-menu-scrim",
+    });
+    return () => closeWindowShieldFor("main", id);
+  });
   const plus = () => (
     <IconButton
       ref={(r: ViewRef) => (plusRef = r)}
@@ -141,6 +164,7 @@ export function NewTabShellControl(props: { newTabLabel: string; below?: boolean
       onPress={() => {
         if (open()) close();
         else {
+          beginWindowMenuRequest("main");
           shellOffset.set(4);
           source.set("shell");
           open.set(true);
@@ -155,8 +179,10 @@ export function NewTabShellControl(props: { newTabLabel: string; below?: boolean
       onOpenChange={(next, reason) => {
         if (next) {
           clearCancel();
+          beginWindowMenuRequest("main");
           source.set(from);
           open.set(true);
+          measureControl();
         } else if (source() === from) {
           close();
           if (reason === "cancel") (from === "plus" ? plusRef : shellRef)?.focus();
@@ -181,7 +207,11 @@ export function NewTabShellControl(props: { newTabLabel: string; below?: boolean
     </ContextMenu>
   );
   return (
-    <View class="flex-row items-center">
+    <View
+      ref={(r: ViewRef) => (controlRef = r)}
+      class="flex-row items-center"
+      onLayout={() => measureControl()}
+    >
       {many() ? (
         <>
           {menu("plus", plus())}

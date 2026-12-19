@@ -78,9 +78,50 @@ interface OpenWindowMenu extends WindowMenuRequest {
 
 const windowMenus = signal<Record<string, OpenWindowMenu | null>>({});
 let nextWindowMenu = 0;
+let nextMenuRequest = 0;
+const windowMenuRequests = new Map<string, number>();
+
+/** Starts a window menu open request. A delayed measurement from an older
+ * request is dropped once another request opens in the same window. */
+export function beginWindowMenuRequest(windowId: string): number {
+  const request = ++nextMenuRequest;
+  windowMenuRequests.set(windowId, request);
+  return request;
+}
+
+export function windowMenuRequestCurrent(windowId: string, request: number): boolean {
+  return windowMenuRequests.get(windowId) === request;
+}
+
+export interface MenuMeasurement {
+  pagePosition: { x: number; y: number };
+  bounds: { size: { width: number; height: number } };
+}
+
+/** Measures an anchor for a menu open request, dropping the result if the
+ * caller is cancelled or a newer request opens in that window first. */
+export function openMeasuredWindowMenu(
+  windowId: string,
+  measure: () => Promise<MenuMeasurement | null | undefined> | undefined,
+  open: (m: MenuMeasurement) => void,
+): () => void {
+  const request = beginWindowMenuRequest(windowId);
+  let live = true;
+  void Promise.resolve(measure()).then(
+    (m) => {
+      if (!live || !m || !windowMenuRequestCurrent(windowId, request)) return;
+      open(m);
+    },
+    () => {},
+  );
+  return () => {
+    live = false;
+  };
+}
 
 /** Opens (or replaces) the drawn menu in `windowId`. Returns its id. */
 export function openWindowMenu(windowId: string, request: WindowMenuRequest): number {
+  beginWindowMenuRequest(windowId);
   const previous = windowMenus()[windowId];
   const id = ++nextWindowMenu;
   if (previous) {
@@ -155,6 +196,103 @@ export function MenuScrim(props: { window: string }) {
       ) : null}
     </>
   );
+}
+
+/** A press catcher for a menu outside the window menu host (the Shell menu
+ * keeps its per-trigger ContextMenus); the area hole leaves that control
+ * pointer-active so a secondary click on + or ⌄ still repositions it. */
+export interface WindowShield {
+  area: { x: number; y: number; width: number; height: number } | null;
+  onPress: () => void;
+  testID?: string;
+}
+
+interface OpenWindowShield extends WindowShield {
+  id: number;
+}
+
+const windowShields = signal<Record<string, OpenWindowShield | null>>({});
+let nextWindowShield = 0;
+
+export function openWindowShield(windowId: string, shield: WindowShield): number {
+  const id = ++nextWindowShield;
+  windowShields.update((m) => ({ ...m, [windowId]: { ...shield, id } }));
+  return id;
+}
+
+export function closeWindowShieldFor(windowId: string, id: number) {
+  if (windowShields()[windowId]?.id !== id) return;
+  windowShields.update((m) => ({ ...m, [windowId]: null }));
+}
+
+function WindowShieldView(props: { shield: OpenWindowShield }) {
+  const w = windowSize().width;
+  const h = windowSize().height;
+  const b = props.shield.area;
+  const testID = props.shield.testID;
+  const press = () => props.shield.onPress();
+  if (!b) {
+    return (
+      <View class="absolute inset-0" style={{ pointerEvents: "box-none" }}>
+        <View
+          testID={testID}
+          class="absolute"
+          style={{ left: 0, top: 0, width: w, height: h }}
+          onPress={press}
+          onContextMenu={press}
+        />
+      </View>
+    );
+  }
+  const x = Math.max(0, Math.min(w, b.x));
+  const y = Math.max(0, Math.min(h, b.y));
+  const right = Math.max(x, Math.min(w, b.x + b.width));
+  const bottom = Math.max(y, Math.min(h, b.y + b.height));
+  return (
+    <View class="absolute inset-0" style={{ pointerEvents: "box-none" }}>
+      {y > 0 ? (
+        <View
+          testID={testID ? `${testID}-top` : undefined}
+          class="absolute"
+          style={{ left: 0, top: 0, width: w, height: y }}
+          onPress={press}
+          onContextMenu={press}
+        />
+      ) : null}
+      {bottom < h ? (
+        <View
+          testID={testID ? `${testID}-bottom` : undefined}
+          class="absolute"
+          style={{ left: 0, top: bottom, width: w, height: h - bottom }}
+          onPress={press}
+          onContextMenu={press}
+        />
+      ) : null}
+      {x > 0 ? (
+        <View
+          testID={testID ? `${testID}-left` : undefined}
+          class="absolute"
+          style={{ left: 0, top: y, width: x, height: bottom - y }}
+          onPress={press}
+          onContextMenu={press}
+        />
+      ) : null}
+      {right < w ? (
+        <View
+          testID={testID ? `${testID}-right` : undefined}
+          class="absolute"
+          style={{ left: right, top: y, width: w - right, height: bottom - y }}
+          onPress={press}
+          onContextMenu={press}
+        />
+      ) : null}
+    </View>
+  );
+}
+
+export function WindowPressShield(props: { window: string }) {
+  const shield = () => windowShields()[props.window] ?? null;
+  return <>{shield() ? <WindowShieldView shield={shield()!} /> : null}</>;
 }
 
 /** A menu that opens on secondary click (or a controlled `open`), or at
