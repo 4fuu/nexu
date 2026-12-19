@@ -21,7 +21,7 @@ test('both languages load without errors, link to each other and name their own 
   await expect(page.locator('.brand .sr-only')).toHaveText('Nexu');
   await expect(page.locator('.hero-text p').last()).toHaveText('On Windows, Glass lets you adjust the window tint and terminal background opacity separately.');
   await expect(page.locator('.hero-text a')).toHaveCount(0);
-  await expect(page.locator('.upstream')).toContainText('Nexu is an independent fork of Nex. Nex was created by Jason Lee, who is the author of Nex, not Nexu. Nex is an open-source clone of Rex, built to try out what NSH can do.');
+  await expect(page.locator('.upstream')).toContainText('Nexu is an independent fork of Jason Lee’s Nex');
   await expect(page.locator('.upstream a[href="https://www.superlogical.com/rex"]')).toHaveCount(1);
   await expect(page.locator('.upstream a[href="https://nsh.dev"]')).toHaveCount(1);
   await expect(page.locator('.shots-note')).toHaveText('Interface examples from upstream Nex.');
@@ -43,7 +43,7 @@ test('both languages load without errors, link to each other and name their own 
   await expect(page.locator('html')).toHaveAttribute('lang', 'zh-CN');
   await expect(page.locator('.hero-text p').last()).toHaveText('在 Windows 上，Glass 可分别调节窗口底色和终端背景不透明度。');
   await expect(page.locator('.hero-text a')).toHaveCount(0);
-  await expect(page.locator('.upstream')).toContainText('Nexu 是 Nex 的独立分支。Nex 由 Jason Lee 创建，他是 Nex 的作者，而非 Nexu 的作者。Nex 是 Rex 的开源克隆版本，用于实验 NSH 的能力。');
+  await expect(page.locator('.upstream')).toContainText('Nexu 是 Jason Lee 所开发的 Nex 的独立分支');
   await expect(page.locator('.upstream a[href="https://www.superlogical.com/rex"]')).toHaveCount(1);
   await expect(page.locator('.upstream a[href="https://nsh.dev"]')).toHaveCount(1);
   await expect(page.locator('.shots-note')).toHaveText('界面示例来自上游 Nex。');
