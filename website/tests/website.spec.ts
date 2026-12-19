@@ -19,7 +19,18 @@ test('both languages load without errors, link to each other and name their own 
   expect(html).not.toContain('huacnlee.github.io/nex');
   await expect(page).toHaveTitle('Nexu: A cross-platform terminal');
   await expect(page.locator('.brand .sr-only')).toHaveText('Nexu');
-  await expect(page.locator('.hero-text p').last()).toHaveText('Nexu is an open-source fork of Nex; Nex is an open-source clone of Rex, built to try out what NSH can do.');
+  await expect(page.locator('.hero-text p').last()).toHaveText('On Windows, Glass lets you adjust the window tint and terminal background opacity separately.');
+  await expect(page.locator('.hero-text a')).toHaveCount(0);
+  await expect(page.locator('.upstream')).toContainText('Nexu is an independent fork of Nex. Nex was created by Jason Lee, who is the author of Nex, not Nexu. Nex is an open-source clone of Rex, built to try out what NSH can do.');
+  await expect(page.locator('.upstream a[href="https://www.superlogical.com/rex"]')).toHaveCount(1);
+  await expect(page.locator('.upstream a[href="https://nsh.dev"]')).toHaveCount(1);
+  await expect(page.locator('.shots-note')).toHaveText('Interface examples from upstream Nex.');
+  const alts = await page.locator('.shot img').evaluateAll(images => images.map(image => image.getAttribute('alt') ?? ''));
+  expect(alts).toHaveLength(4);
+  for (const alt of alts) {
+    expect(alt).toContain('Upstream Nex interface example');
+    expect(alt).not.toContain('Nexu');
+  }
   await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', `${site}/`);
   await expect(page.locator('meta[property="og:image"]')).toHaveAttribute('content', `${site}/og.png`);
   const icon = page.locator('.brand img');
@@ -30,7 +41,18 @@ test('both languages load without errors, link to each other and name their own 
   await expect(page.locator('footer')).toContainText('MIT License');
   await page.getByRole('link', { name: '中文' }).click();
   await expect(page.locator('html')).toHaveAttribute('lang', 'zh-CN');
-  await expect(page.locator('.hero-text p').last()).toHaveText('Nexu 是 Nex 的开源分支；Nex 是 Rex 的开源克隆版本，用于实验 NSH 的能力。');
+  await expect(page.locator('.hero-text p').last()).toHaveText('在 Windows 上，Glass 可分别调节窗口底色和终端背景不透明度。');
+  await expect(page.locator('.hero-text a')).toHaveCount(0);
+  await expect(page.locator('.upstream')).toContainText('Nexu 是 Nex 的独立分支。Nex 由 Jason Lee 创建，他是 Nex 的作者，而非 Nexu 的作者。Nex 是 Rex 的开源克隆版本，用于实验 NSH 的能力。');
+  await expect(page.locator('.upstream a[href="https://www.superlogical.com/rex"]')).toHaveCount(1);
+  await expect(page.locator('.upstream a[href="https://nsh.dev"]')).toHaveCount(1);
+  await expect(page.locator('.shots-note')).toHaveText('界面示例来自上游 Nex。');
+  const zhAlts = await page.locator('.shot img').evaluateAll(images => images.map(image => image.getAttribute('alt') ?? ''));
+  expect(zhAlts).toHaveLength(4);
+  for (const alt of zhAlts) {
+    expect(alt).toContain('上游 Nex 界面示例');
+    expect(alt).not.toContain('Nexu');
+  }
   await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', `${site}/zh-CN/`);
   await expect(page.locator('footer')).toContainText('MIT 许可');
   expect(errors).toEqual([]);

@@ -77,7 +77,7 @@ const related = [
             <img src={asset('icon.png')} width="136" height="136" alt="" />
             <h1 id="title"><Wordmark gap={0.14} /><span class="sr-only">Nexu</span></h1>
             <p class="what">{t.what}</p>
-            <p>{t.intro[0]}<a href="https://www.superlogical.com/rex">Rex</a>{t.intro[1]}<a href="https://nsh.dev">NSH</a>{t.intro[2]}</p>
+            <p>{t.difference}</p>
           </div>
           <div class="shell pane">
             <div class="pane-bar">
@@ -99,6 +99,7 @@ const related = [
           <div class="segmented" role="tablist" aria-label={t.screenshots}>
             {looks.map(({ id, label }, i) => <button type="button" role="tab" id={`tab-${id}`} aria-controls={`panel-${id}`} aria-selected={i === 0 ? 'true' : 'false'} tabindex={i === 0 ? 0 : -1}>{label}</button>)}
           </div>
+          <p class="shots-note">{t.screenshotsNote}</p>
           {looks.map(({ id, image, alt }, i) => (
             <div class="shot" id={`panel-${id}`} role="tabpanel" aria-labelledby={`tab-${id}`} hidden={i !== 0}><img src={asset(image)} width="2624" height="1824" decoding="async" alt={alt} /></div>
           ))}
@@ -117,7 +118,7 @@ const related = [
         </table></div>
       </section>
 
-      <aside class="shell upstream"><p>{t.upstreamText}</p><a class="pill rose" href={upstream} target="_blank" rel="noopener">{t.upstreamButton}</a></aside>
+      <aside class="shell upstream"><p>{t.upstreamText[0]}<a href="https://www.superlogical.com/rex">Rex</a>{t.upstreamText[1]}<a href="https://nsh.dev">NSH</a>{t.upstreamText[2]}</p><a class="pill rose" href={upstream} target="_blank" rel="noopener">{t.upstreamButton}</a></aside>
 
       <section class="shell related" aria-labelledby="related-title">
         <h2 id="related-title">{t.related}</h2>

@@ -139,6 +139,7 @@ body { position: relative; isolation: isolate; background: linear-gradient(var(-
 .shots .segmented { background: linear-gradient(var(--track), var(--track)), var(--pane); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }
 /* The pictures are macOS's own, shadow and all: the window in them takes the width, its shadow the margins. */
 .shot img { display: block; width: 109.34%; max-width: none; margin: -3.17% -4.67% -6.17%; }
+.shots-note { margin-block: -10px -4px; font-size: 13px; color: var(--ink-faint); text-align: center; }
 .keymaps p { margin-top: 14px; color: var(--ink-soft); }
 .features { padding-block: 88px 96px; }
 .features dl { display: grid; grid-template-columns: repeat(3, 1fr); gap: 34px 48px; margin-top: 30px; }
@@ -153,7 +154,8 @@ thead th { font-weight: 700; padding-top: 0; }
 tbody tr:last-child > * { border-bottom: 0; }
 
 .upstream { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px 24px; padding: 18px 18px 18px 24px; border-radius: 18px; background: var(--ground); box-shadow: 0 0 0 1px var(--seam); }
-.upstream p { font-weight: 700; }
+.upstream p { flex: 1 1 520px; font-weight: 700; }
+.upstream p a { text-decoration-color: var(--phosphor); }
 
 .related { padding-block: 80px 64px; }
 .related ul { display: grid; grid-template-columns: repeat(4, 1fr); gap: 24px 32px; margin-top: 22px; list-style: none; }
