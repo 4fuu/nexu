@@ -13,7 +13,7 @@ import { closeOverlay, diagnosticsOpen, find, hoveredPane, mainWindow, openPalet
 import { DEFAULT_FONT_SIZE, setSetting, settings, type SuperKey } from "./settings";
 import { showToast } from "./toasts";
 import { appVersion, canInstallUpdate, checkForUpdates, installUpdate } from "./updates";
-import { requestCloseOtherTabs, requestClosePane, requestCloseSession, requestCloseTab } from "./closing";
+import { closeOtherTabsAction, requestClosePane, requestCloseSession, requestCloseTab } from "./closing";
 import { shellChoices } from "./shell";
 import { setSidebarVisible, sidebarOpen } from "../workspace/Sidebar";
 import { pluginActions, pluginState, reloadPlugins, runPluginAction } from "./plugins";
@@ -286,7 +286,7 @@ function closeOtherTabs() {
   const s = currentSession();
   const t = currentTab();
   if (!s || !t) return;
-  requestCloseOtherTabs(s.id, t.id);
+  closeOtherTabsAction(s.id, t.id)();
 }
 
 async function closeOtherPanes() {

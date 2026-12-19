@@ -166,6 +166,21 @@ test("ifRunning closes idle other tabs at once and asks once for running ones", 
   expect(running.shows("id:confirm-close")).toBe(false);
 });
 
+test("a tab added while the menu is open is not a close target", async () => {
+  const app = await start({ mode: "always" });
+  await addTab(app);
+  await addTab(app);
+  await app.rightClick("id:tab-1");
+  await app.waitFor("id:tab-menu-close-others");
+  await app.keyboard.press("ctrl+shift+t");
+  await app.waitUntil(() => tabCount(app) === 4);
+  await app.press("id:tab-menu-close-others");
+  await app.waitFor("id:confirm-close");
+  expect(app.texts()).toContain("Close 2 other tabs?");
+  await app.press("id:confirm-close-action");
+  await app.waitUntil(() => tabCount(app) === 2);
+});
+
 test("a late confirmation stays with its original session and skips newer tabs and sessions", async () => {
   const app = await start({ mode: "always" });
   await addTab(app);

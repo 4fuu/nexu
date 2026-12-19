@@ -14,7 +14,7 @@ import { currentSession, currentTab, paneInfo, sessionOfTab } from "../nex/clien
 import type { TabInfo } from "../nex/types";
 import { layoutPanes } from "../nex/types";
 import { bindingsOf, commandsById } from "../state/commands";
-import { requestCloseOtherTabs, requestCloseTab } from "../state/closing";
+import { closeOtherTabsAction, requestCloseTab } from "../state/closing";
 import { settings } from "../state/settings";
 import { openPalette, overlay, ownWindowControls, terminalFocused, terminalRef, windowMaximized } from "../state/ui";
 import { color, colorTransition, closeWindowMenuFor, drawnMenus, glassOn, openMeasuredWindowMenu, openWindowMenu, selectedGlass, translucent, Icon, IconButton, MenuItem, MenuSeparator, popupMenuWidth, ProgressBar, shortcutLabel, TabIconStack, WindowControls } from "../ui";
@@ -95,7 +95,7 @@ function TabPill(props: { tab: TabInfo; index: number }) {
 
   const nativeMenu = () => {
     const session = sessionOfTab(props.tab.id);
-    const sessionId = session?.id ?? null;
+    const closeOthers = session && closeOtherTabsAction(session.id, props.tab.id);
     const canCloseOthers = (session?.tabs.length ?? 0) > 1;
     return Menu.popup([
       { label: "Rename Tab…", onSelect: () => openPalette({ kind: "renameTab", tab: props.tab.id }) },
@@ -112,9 +112,7 @@ function TabPill(props: { tab: TabInfo; index: number }) {
       {
         label: "Close Other Tabs",
         disabled: !canCloseOthers,
-        onSelect: () => {
-          if (sessionId != null) requestCloseOtherTabs(sessionId, props.tab.id);
-        },
+        onSelect: closeOthers,
       },
       { label: "Close Tab", shortcut: shortcut("tab.close"), onSelect: () => requestCloseTab(props.tab.id) },
     ]);
@@ -124,7 +122,7 @@ function TabPill(props: { tab: TabInfo; index: number }) {
     openedByMore = fromMore;
     priorTerminal = terminalFocused();
     const session = sessionOfTab(props.tab.id);
-    const sessionId = session?.id ?? null;
+    const closeOthers = session && closeOtherTabsAction(session.id, props.tab.id);
     const canCloseOthers = (session?.tabs.length ?? 0) > 1;
     const width = menuWidth();
     menuId = openWindowMenu(windowId, {
@@ -169,9 +167,7 @@ function TabPill(props: { tab: TabInfo; index: number }) {
             testID="tab-menu-close-others"
             label="Close Other Tabs"
             disabled={!canCloseOthers}
-            onSelect={() => {
-              if (sessionId != null) requestCloseOtherTabs(sessionId, props.tab.id);
-            }}
+            onSelect={closeOthers}
           />
           <MenuItem testID="tab-menu-close" label="Close Tab" shortcut={shortcut("tab.close")} onSelect={() => requestCloseTab(props.tab.id)} />
         </>

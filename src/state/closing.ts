@@ -78,12 +78,17 @@ async function closeOtherTabs(session: number, keep: number, targets: number[]) 
  * `keep`. New tabs, tabs moved out of the session, and other sessions are
  * left alone, and the keep tab must still belong to the session at each
  * step. The whole batch asks at most once. */
-export function requestCloseOtherTabs(session: number, keep: number) {
+export function closeOtherTabsAction(session: number, keep: number) {
+  const snapshot = new Set(otherTabsInSession(sessions(), session, keep));
+  return () => requestCloseOtherTabs(session, keep, snapshot);
+}
+
+function requestCloseOtherTabs(session: number, keep: number, snapshot: Set<number>) {
   const s = sessions().find((x) => x.id === session);
-  if (!s) return;
-  const targets = otherTabsInSession(sessions(), session, keep);
+  if (!s || !tabInSession(sessions(), session, keep)) return;
+  const others = s.tabs.filter((t) => snapshot.has(t.id));
+  const targets = others.map((t) => t.id);
   if (targets.length === 0) return;
-  const others = s.tabs.filter((t) => targets.includes(t.id));
   const panes = others.flatMap((t) => tabPanes(t));
   const what = panes.length === 1 ? programName(panes[0]) : `${panes.length} programs`;
   ask(
