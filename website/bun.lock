@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "nex-website",
+      "name": "nexu-website",
       "dependencies": {
         "astro": "^7.3.1",
       },

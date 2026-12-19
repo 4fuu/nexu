@@ -1,5 +1,5 @@
 /* A white page (near black in the dark) and the app's own glass. Text is set in Meslo, the
-   font Nex draws terminals in. */
+   font Nexu draws terminals in. */
 @font-face { font-family: 'Meslo LG S'; src: url('../fonts/meslo-regular.woff2') format('woff2'); font-weight: 400; font-display: swap; }
 @font-face { font-family: 'Meslo LG S'; src: url('../fonts/meslo-bold.woff2') format('woff2'); font-weight: 700; font-display: swap; }
 
@@ -98,9 +98,9 @@ img { display: block; max-width: 100%; height: auto; }
 .hero-text { text-align: center; max-width: 100%; }
 .hero-text img { margin-inline: auto; filter: drop-shadow(0 12px 16px #00000047); }
 /* Whole pixels: 6 to a square of the hero's, 1.5 to one of the bar's. */
-.wordmark { display: block; width: 39px; height: 15px; }
+.wordmark { display: block; width: 53px; height: 15px; }
 h1 { margin: 26px 0 24px; }
-h1 .wordmark { width: 155px; height: 59px; margin-inline: auto; }
+h1 .wordmark { width: 209px; height: 59px; margin-inline: auto; }
 :lang(zh-CN) h2 { letter-spacing: 0; }
 .hero-text p { margin-top: 12px; font-size: 16px; color: var(--ink-soft); }
 .hero-text .what { margin-top: 14px; font-size: clamp(17px, 1.9vw, 22px); line-height: 1.45; font-weight: 700; color: var(--ink); text-wrap: balance; }
@@ -152,8 +152,8 @@ th, td { padding: 9px 18px 9px 0; text-align: left; white-space: nowrap; border-
 thead th { font-weight: 700; padding-top: 0; }
 tbody tr:last-child > * { border-bottom: 0; }
 
-.sponsor { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px 24px; padding: 18px 18px 18px 24px; border-radius: 18px; background: var(--ground); box-shadow: 0 0 0 1px var(--seam); }
-.sponsor p { font-weight: 700; }
+.upstream { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px 24px; padding: 18px 18px 18px 24px; border-radius: 18px; background: var(--ground); box-shadow: 0 0 0 1px var(--seam); }
+.upstream p { font-weight: 700; }
 
 .related { padding-block: 80px 64px; }
 .related ul { display: grid; grid-template-columns: repeat(4, 1fr); gap: 24px 32px; margin-top: 22px; list-style: none; }
@@ -169,7 +169,6 @@ footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10
 @media (max-width: 620px) {
   .shell { width: calc(100% - 32px); }
   .bar { padding-top: 18px; }
-  .bar .pill { display: none; }
   .bar nav { gap: 4px; }
   .hero { padding-block: 32px 36px; }
   .hero-text img { width: 104px; }
