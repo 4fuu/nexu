@@ -43,15 +43,17 @@ async function startWith(opts: StartOptions = {}) {
     },
   };
   const nexNative: ModuleMock = {};
-  if (opts.origin !== undefined) nexNative["Nex.status"] = () => () => ({ state: "connected", origin: opts.origin, generation: 1 });
   if (opts.serverBinary !== undefined) nexNative["Nex.serverBinary"] = opts.serverBinary;
   if (opts.executablePath !== undefined) nexNative["Nex.executablePath"] = opts.executablePath;
   if (Object.keys(nexNative).length > 0) modules["nex-native"] = nexNative;
-  const app = await open("../App.tsx", {
+  const app = await open(opts.origin === undefined ? "../App.tsx" : "./ServerHarness.tsx", {
     width: 1100,
     height: 700,
     platform: "macos",
-    storage: { "nexu.settings.v1": JSON.stringify({ onboarded: true, askFullDiskAccess: false, revision: 7, ...(opts.settings ?? {}) }) },
+    storage: {
+      "nexu.settings.v1": JSON.stringify({ onboarded: true, askFullDiskAccess: false, revision: 7, ...(opts.settings ?? {}) }),
+      ...(opts.origin ? { "test.serverOrigin": opts.origin } : {}),
+    },
     modules,
   });
   await app.waitFor("id:pane-terminal", { timeout: 20000 });

@@ -8,11 +8,14 @@ import { expect, open, test } from "nsh/test";
 // `probe` stands in for TCC's folder, which the server lists to tell whether
 // it has the access: "/" can be listed, a missing folder can't.
 async function start(opts: { platform: "macos" | "windows"; granted: boolean | null; probe?: string; ask?: boolean }) {
-  const app = await open("../App.tsx", {
+  const app = await open("./ServerHarness.tsx", {
     platform: opts.platform,
     width: 1200,
     height: 720,
-    storage: { "nexu.settings.v1": JSON.stringify({ onboarded: true, revision: 7, askFullDiskAccess: opts.ask ?? true }) },
+    storage: {
+      "test.serverOrigin": "running",
+      "nexu.settings.v1": JSON.stringify({ onboarded: true, revision: 7, askFullDiskAccess: opts.ask ?? true }),
+    },
     modules: {
       "nex-native": { "Nex.fullDiskAccess": opts.granted, "Nex.fullDiskAccessProbe": opts.probe ?? "/" },
       // An installed Nexu: only that asks.

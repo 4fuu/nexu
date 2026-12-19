@@ -156,14 +156,17 @@ test("find in the terminal opens the find bar and Escape closes it", async () =>
 });
 
 test("Settings ▸ General shows the update card, and its switches persist", async () => {
-  const app = await start();
+  const app = await open("./App.tsx", {
+    ...desktop,
+    modules: { "nsh/updater": { shellInfo: { version: "1.0.0", build: 1 }, checkForUpdate: () => null } },
+  });
+  await app.waitFor("id:tab-0", { timeout: 20000 });
   await app.press("id:toolbar-palette");
   await app.type("id:palette-input", "settings");
   await app.submit("id:palette-input");
   const settings = app.window("settings");
   await app.waitFor("id:page-general");
-  // A development run has nothing to update: Check Now stays disabled.
-  expect(app.shows("id:update-check")).toBe(true);
+  expect(app.accessibility("id:update-check")?.disabled).toBe(false);
   await app.press("id:auto-download-updates");
   await app.waitUntil(() => JSON.parse(app.storage()["nexu.settings.v1"] ?? "{}").autoDownloadUpdates === false);
   settings.dispose();

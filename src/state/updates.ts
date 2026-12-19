@@ -195,7 +195,7 @@ export async function checkForUpdates(opts: { quiet?: boolean } = {}): Promise<v
     }
     if (found.canInstall && settings().autoDownloadUpdates) {
       busy = false;
-      await download(found, opts.quiet ?? false);
+      await download(found, opts.quiet ? "quiet" : "notify");
       return;
     }
     updateState.set({ kind: "available", update: found });
@@ -209,7 +209,8 @@ export async function checkForUpdates(opts: { quiet?: boolean } = {}): Promise<v
   }
 }
 
-async function download(update: AppUpdate, quiet: boolean): Promise<boolean> {
+async function download(update: AppUpdate, mode: "quiet" | "notify" | "restart"): Promise<boolean> {
+  const quiet = mode === "quiet";
   if (busy) return false;
   if (isScoopInstall()) {
     tellScoop(quiet);
@@ -225,7 +226,7 @@ async function download(update: AppUpdate, quiet: boolean): Promise<boolean> {
     let onQuit = false;
     // An embedded server ends with the app, and Scoop owns its installation:
     // never schedule either to replace the app in the background on quit.
-    if (settings().autoInstallUpdates && hasDetachedServer() && !isScoopInstall()) {
+    if (mode !== "restart" && settings().autoInstallUpdates && hasDetachedServer() && !isScoopInstall()) {
       await installOnQuit();
       onQuit = true;
     }
@@ -256,7 +257,7 @@ export async function installUpdate(): Promise<void> {
       void openUrl(RELEASES_URL);
       return;
     }
-    if (!(await download(st.update, false))) return;
+    if (!(await download(st.update, "restart"))) return;
   } else if (st.kind !== "ready") {
     return;
   }
