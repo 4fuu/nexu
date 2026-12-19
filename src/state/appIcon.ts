@@ -1,6 +1,6 @@
-// The app's icon, as Settings ▸ General ▸ App Icon picks it: one of the
+// Nexu's app icon, as Settings ▸ General ▸ App Icon picks it: one of the
 // variants in assets/icons (rendered to assets/icon/variants), applied while
-// the app runs (Nex.setAppIcon) and shown wherever Nex shows its mark. The
+// the app runs (Nex.setAppIcon) and shown wherever Nexu shows its mark. The
 // packaged app's own icon (nsh.json "icon") is the default, Green Graphite.
 
 import { effect, platform } from "nsh";

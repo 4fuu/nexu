@@ -1,4 +1,4 @@
-// Nex's own mark, as Settings ▸ General shows it beside the update status
+// Nexu's own mark, as Settings ▸ General shows it beside the update status
 // and the first launch while a shell starts: the app's icon (the one chosen
 // in Settings ▸ General ▸ App Icon), and a badge on its
 // corner saying where the update stands (Rex's icon with a green check).
@@ -21,7 +21,7 @@ export function AppMark(props: { size?: number; badge?: AppMarkBadge }) {
   const s = () => props.size ?? 38;
   return (
     <View style={{ width: s(), height: s() }}>
-      <Image src={appIconDef().image} accessibilityLabel="Nex" style={{ width: s(), height: s() }} />
+      <Image src={appIconDef().image} accessibilityLabel="Nexu" style={{ width: s(), height: s() }} />
       {props.badge ? (
         <View
           class={`absolute -right-[3px] -bottom-[3px] w-[17px] h-[17px] rounded-full items-center justify-center border-2 border-card ${BADGE[props.badge].fill}`}
