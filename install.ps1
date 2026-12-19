@@ -12,6 +12,13 @@ $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 if ($env:OS -ne 'Windows_NT') { throw 'This installer requires Windows. Use install.sh on macOS and Linux.' }
 
+function Test-ScoopManagedPath([string]$Dir) {
+    $normalized = ($Dir -replace '\\', '/').TrimEnd([char[]]@('/')).ToLowerInvariant()
+    if ($normalized -match '(^|/)scoop/apps/nexu(/|$)') { return $true }
+    if ($normalized -match '(^|/)apps/nexu/(current|[0-9]{4}\.[0-9]{1,4}\.[0-9]{1,2})(/|$)') { return $true }
+    return $false
+}
+
 $architecture = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
 if ($architecture -eq 'AMD64') {
     $arch = 'x86_64'
@@ -33,10 +40,18 @@ $legacyDefault = [IO.Path]::GetFullPath((Join-Path (Join-Path $env:LOCALAPPDATA 
 if ($normalizedDir -ieq $legacyDefault) {
     throw "Refusing to use the Nex path $InstallDir for Nexu."
 }
+if (Test-ScoopManagedPath $normalizedDir) {
+    throw "Refusing to modify Scoop-managed Nexu at $InstallDir; use scoop update nexu."
+}
 $exe = Join-Path $InstallDir 'Nexu.exe'
 $server = Join-Path $InstallDir 'nexud.exe'
-$programs = [Environment]::GetFolderPath('Programs')
+$programs = if (-not [string]::IsNullOrWhiteSpace($env:NEXU_SHORTCUT_DIR)) {
+    $env:NEXU_SHORTCUT_DIR
+} else {
+    [Environment]::GetFolderPath('Programs')
+}
 if ([string]::IsNullOrWhiteSpace($programs)) { $programs = Join-Path $env:LOCALAPPDATA 'Programs' }
+$programs = [IO.Path]::GetFullPath($programs)
 $shortcut = Join-Path $programs 'Nexu.lnk'
 # Sessions outlive the window in this server, and Windows cannot replace a
 # program that is running: say how to end them, never end them unasked.
@@ -81,7 +96,19 @@ if ($Uninstall) {
     $removed = "$InstallDir.removed-" + [Guid]::NewGuid().ToString('N')
     try { Move-Item -LiteralPath $InstallDir -Destination $removed } catch { throw $stopFirst }
     Remove-Item -LiteralPath $removed -Recurse -Force
-    Remove-Item -LiteralPath $shortcut -Force -ErrorAction SilentlyContinue
+    if (Test-Path -LiteralPath $shortcut -PathType Leaf) {
+        $removeShortcut = $false
+        try {
+            $shell = New-Object -ComObject WScript.Shell
+            $existingShortcut = $shell.CreateShortcut($shortcut)
+            $removeShortcut = ($existingShortcut.TargetPath -ieq $exe)
+        } catch {
+            $removeShortcut = $false
+        }
+        if ($removeShortcut) {
+            Remove-Item -LiteralPath $shortcut -Force -ErrorAction SilentlyContinue
+        }
+    }
     Write-Host 'Removed Nexu. Settings were kept.'
     return
 }
@@ -191,6 +218,7 @@ try {
         }
     }
 
+    New-Item -ItemType Directory -Path $programs -Force | Out-Null
     $shell = New-Object -ComObject WScript.Shell
     $link = $shell.CreateShortcut($shortcut)
     $link.TargetPath = $exe

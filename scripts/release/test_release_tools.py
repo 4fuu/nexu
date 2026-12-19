@@ -7,6 +7,8 @@ import base64
 import io
 import json
 import plistlib
+import re
+import struct
 import sys
 import tarfile
 import tempfile
@@ -22,10 +24,20 @@ VERSION = "2026.1219.1"
 BUILD = 254401
 
 
+def pe_bytes(machine: int) -> bytes:
+    data = bytearray(0x80)
+    data[0:2] = b"MZ"
+    struct.pack_into("<I", data, 0x3C, 0x40)
+    data[0x40:0x44] = b"PE\0\0"
+    struct.pack_into("<H", data, 0x44, machine)
+    return bytes(data)
+
+
 def metadata_files(info: dict, *, configured: bool = True) -> dict[str, bytes]:
+    machine = info.get("machine")
     files = {
-        info["exe"]: b"executable",
-        info["server"]: b"server",
+        info["exe"]: pe_bytes(machine) if machine is not None else b"executable",
+        info["server"]: pe_bytes(machine) if machine is not None else b"server",
         info["app"]: json.dumps(
             {"name": "Nexu", "id": "com.4fuu.nexu", "version": VERSION, "appearance": "system"}
         ).encode(),
@@ -52,6 +64,8 @@ def metadata_files(info: dict, *, configured: bool = True) -> dict[str, bytes]:
                     "CFBundleVersion": str(BUILD),
                 }
             )
+        elif machine is not None:
+            files[name] = pe_bytes(machine)
         else:
             files[name] = b"file:" + name.encode()
     return files
@@ -195,6 +209,59 @@ class VerifyPackagesTest(unittest.TestCase):
             dist = make_dist(Path(tmp), mutate=mutate)
             with self.assertRaisesRegex(vp.VerifyError, "CFBundleIdentifier"):
                 vp.verify_dist(dist, VERSION, BUILD, PUBLIC_KEY)
+
+    def test_rejects_cross_architecture_windows_archive_in_both_modes(self) -> None:
+        for configured in (True, False):
+            with self.subTest(configured=configured), tempfile.TemporaryDirectory() as tmp:
+                dist = make_dist(Path(tmp), configured=configured)
+                x64 = dist / "nexu-windows-x86_64.zip"
+                arm = dist / "nexu-windows-aarch64.zip"
+                arm.write_bytes(x64.read_bytes())
+                (dist / f"Nexu-{VERSION}-windows-aarch64.zip").write_bytes(arm.read_bytes())
+                with self.assertRaisesRegex(
+                    vp.VerifyError,
+                    r"nexu-windows-aarch64\.zip: Nexu/Nexu\.exe PE machine is 0x8664, expected 0xaa64",
+                ):
+                    vp.verify_dist(dist, VERSION, BUILD, PUBLIC_KEY if configured else None)
+
+    def test_rejects_each_wrong_windows_pe_machine_in_mixed_archives(self) -> None:
+        for configured in (True, False):
+            for platform in ("windows-x86_64", "windows-aarch64"):
+                info = vp.PLATFORMS[platform]
+                other = "windows-aarch64" if platform == "windows-x86_64" else "windows-x86_64"
+                wrong = vp.PLATFORMS[other]["machine"]
+                for pe_name in info["pe"]:
+                    with (
+                        self.subTest(configured=configured, platform=platform, file=pe_name),
+                        tempfile.TemporaryDirectory() as tmp,
+                    ):
+                        def mutate(p, platform_info, files, *, target=platform, pe_name=pe_name, wrong=wrong):
+                            if p == target:
+                                files[pe_name] = pe_bytes(wrong)
+
+                        dist = make_dist(Path(tmp), mutate=mutate, configured=configured)
+                        pattern = (
+                            re.escape(Path(info["stable"]).name)
+                            + r": "
+                            + re.escape(pe_name)
+                            + rf" PE machine is 0x{wrong:04x}, expected 0x{info['machine']:04x}"
+                        )
+                        with self.assertRaisesRegex(vp.VerifyError, pattern):
+                            vp.verify_dist(dist, VERSION, BUILD, PUBLIC_KEY if configured else None)
+
+    def test_rejects_non_pe_windows_payload_in_both_modes(self) -> None:
+        for configured in (True, False):
+            with self.subTest(configured=configured), tempfile.TemporaryDirectory() as tmp:
+                def mutate(platform, info, files):
+                    if platform == "windows-aarch64":
+                        files["Nexu/OpenConsole.exe"] = b"not a PE file"
+
+                dist = make_dist(Path(tmp), mutate=mutate, configured=configured)
+                with self.assertRaisesRegex(
+                    vp.VerifyError,
+                    r"nexu-windows-aarch64\.zip: Nexu/OpenConsole\.exe is not a PE executable",
+                ):
+                    vp.verify_dist(dist, VERSION, BUILD, PUBLIC_KEY if configured else None)
 
 
 if __name__ == "__main__":

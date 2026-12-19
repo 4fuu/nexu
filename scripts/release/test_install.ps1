@@ -56,7 +56,12 @@ try {
     New-Item -ItemType Directory -Path $env:LOCALAPPDATA -Force | Out-Null
     $env:FAKE_RELEASES = Join-Path $root 'releases'
     $env:FAKE_LATEST = '2026.1219.1'
+    $env:NEXU_SHORTCUT_DIR = Join-Path $root 'start-menu'
+    $shortcutPath = Join-Path $env:NEXU_SHORTCUT_DIR 'Nexu.lnk'
+    $shortcutKey = $shortcutPath.ToLowerInvariant()
     $global:ShortcutCreated = $false
+    $global:Shortcuts = @{}
+    Assert-True ($shortcutPath.StartsWith([IO.Path]::GetFullPath($root), [StringComparison]::OrdinalIgnoreCase)) 'shortcut test path is not isolated'
 
     function Invoke-RestMethod {
         param([switch]$UseBasicParsing, [string]$Uri)
@@ -78,15 +83,49 @@ try {
         if (($args -contains '-ComObject') -and ($args -contains 'WScript.Shell')) {
             $shell = [pscustomobject]@{}
             $shell | Add-Member -MemberType ScriptMethod -Name CreateShortcut -Value {
-                param($path)
-                $global:ShortcutCreated = $true
-                $link = [pscustomobject]@{ TargetPath = ''; WorkingDirectory = ''; IconLocation = '' }
-                $link | Add-Member -MemberType ScriptMethod -Name Save -Value { }
+                param([string]$path)
+                $full = [IO.Path]::GetFullPath($path)
+                $key = $full.ToLowerInvariant()
+                $existing = if ($global:Shortcuts.ContainsKey($key)) { $global:Shortcuts[$key] } else { $null }
+                $target = ''
+                $working = ''
+                $icon = ''
+                if ($null -ne $existing) {
+                    $target = $existing.TargetPath
+                    $working = $existing.WorkingDirectory
+                    $icon = $existing.IconLocation
+                }
+                $link = [pscustomobject]@{
+                    TargetPath = $target
+                    WorkingDirectory = $working
+                    IconLocation = $icon
+                    _Path = $full
+                }
+                $link | Add-Member -MemberType ScriptMethod -Name Save -Value {
+                    $key = ([IO.Path]::GetFullPath($this._Path)).ToLowerInvariant()
+                    $global:Shortcuts[$key] = [pscustomobject]@{
+                        TargetPath = $this.TargetPath
+                        WorkingDirectory = $this.WorkingDirectory
+                        IconLocation = $this.IconLocation
+                    }
+                    $global:ShortcutCreated = $true
+                    $dir = Split-Path -Parent $this._Path
+                    if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+                    Set-Content -LiteralPath $this._Path -Value $this.TargetPath -NoNewline
+                }
                 return $link
             }
             return $shell
         }
         Microsoft.PowerShell.Utility\New-Object @args
+    }
+
+    function New-FakeNexu([string]$Dir) {
+        New-Item -ItemType Directory -Path (Join-Path $Dir 'nsh') -Force | Out-Null
+        Set-Content -LiteralPath (Join-Path $Dir 'Nexu.exe') -Value 'old-exe' -NoNewline
+        Set-Content -LiteralPath (Join-Path $Dir 'nexud.exe') -Value 'old-server' -NoNewline
+        Set-Content -LiteralPath (Join-Path (Join-Path $Dir 'nsh') 'app.json') -Value (@{ name = 'Nexu'; id = 'com.4fuu.nexu'; version = '2026.1219.1' } | ConvertTo-Json -Compress) -NoNewline
+        Set-Content -LiteralPath (Join-Path $Dir 'keep.txt') -Value 'keep' -NoNewline
     }
 
     $v1 = '2026.1219.1'
@@ -132,8 +171,11 @@ try {
     $appJson = Get-Content -LiteralPath (Join-Path (Join-Path $install1 'nsh') 'app.json') -Raw | ConvertFrom-Json
     Assert-True ($appJson.id -eq 'com.4fuu.nexu' -and $appJson.version -eq $v1) 'installed app.json mismatch'
     Assert-True $global:ShortcutCreated 'shortcut was not created'
+    Assert-True (Test-Path -LiteralPath $shortcutPath -PathType Leaf) 'isolated shortcut file was not created'
+    Assert-True ($global:Shortcuts[$shortcutKey].TargetPath -eq (Join-Path $install1 'Nexu.exe')) 'shortcut target mismatch'
     Install-Nexu @('-InstallDir', $install1, '-Uninstall')
     Assert-True (-not (Test-Path -LiteralPath $install1)) 'install dir remained after uninstall'
+    Assert-True (-not (Test-Path -LiteralPath $shortcutPath)) 'own shortcut remained after uninstall'
 
     # 2. ARM64 selects the arm64 archive.
     $env:PROCESSOR_ARCHITECTURE = 'ARM64'
@@ -168,6 +210,30 @@ try {
     Assert-Throws { Install-Nexu @('-Version', $v1, '-InstallDir', $unknown) } 'is not Nexu; nothing was replaced'
     Assert-Throws { Install-Nexu @('-InstallDir', $unknown, '-Uninstall') } 'does not hold Nexu'
     Assert-True (Test-Path -LiteralPath (Join-Path $unknown 'keep.txt')) 'unknown directory changed'
+
+    # Scoop-managed paths are refused for both install and uninstall.
+    foreach ($scoopDir in @(
+        (Join-Path $root 'scoop/apps/nexu/current'),
+        (Join-Path $root 'tools/apps/nexu/2026.1219.1')
+    )) {
+        New-FakeNexu $scoopDir
+        Assert-Throws { Install-Nexu @('-Version', $v1, '-InstallDir', $scoopDir) } 'Scoop-managed'
+        Assert-Throws { Install-Nexu @('-InstallDir', $scoopDir, '-Uninstall') } 'Scoop-managed'
+        Assert-True ((Get-Content -LiteralPath (Join-Path $scoopDir 'keep.txt') -Raw) -eq 'keep') 'Scoop directory was changed'
+    }
+
+    # Uninstalling one installation preserves a shortcut targeting another.
+    $installA = Join-Path $root 'programs-shortcut-a/Nexu'
+    Install-Nexu @('-Version', $v1, '-InstallDir', $installA)
+    Assert-True ($global:Shortcuts[$shortcutKey].TargetPath -eq (Join-Path $installA 'Nexu.exe')) 'shortcut should target installation A'
+    $installB = Join-Path $root 'programs-shortcut-b/Nexu'
+    New-Item -ItemType Directory -Path (Split-Path -Parent $installB) -Force | Out-Null
+    Copy-Item -LiteralPath $installA -Destination $installB -Recurse
+    Install-Nexu @('-InstallDir', $installB, '-Uninstall')
+    Assert-True (Test-Path -LiteralPath $shortcutPath -PathType Leaf) 'uninstalling B removed A shortcut'
+    Assert-True ($global:Shortcuts[$shortcutKey].TargetPath -eq (Join-Path $installA 'Nexu.exe')) 'A shortcut target changed while uninstalling B'
+    Install-Nexu @('-InstallDir', $installA, '-Uninstall')
+    Assert-True (-not (Test-Path -LiteralPath $shortcutPath)) 'uninstalling A did not remove its shortcut'
 
     # 4. Failed upgrades keep the installed version.
     $install4 = Join-Path $root 'programs4/Nexu'
@@ -215,5 +281,6 @@ try {
     $env:LOCALAPPDATA = $null
     $env:FAKE_RELEASES = $null
     $env:FAKE_LATEST = $null
+    $env:NEXU_SHORTCUT_DIR = $null
     Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue
 }

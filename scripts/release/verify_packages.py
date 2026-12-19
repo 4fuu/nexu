@@ -2,11 +2,11 @@
 """Verify the four Nexu release archives and write SHA256SUMS.
 
 Checks the stable and versioned archive pairs, safe archive paths, required
-files, app metadata (and, for configured builds, embedded updater metadata
-with version, build, id, repository and update public key) and macOS
-Info.plist values before anything is signed or published. With
-``--unconfigured`` it verifies test packages built without an update source
-and rejects any embedded updater configuration.
+files, Windows PE machine types, app metadata (and, for configured builds,
+embedded updater metadata with version, build, id, repository and update
+public key) and macOS Info.plist values before anything is signed or
+published. With ``--unconfigured`` it verifies test packages built without an
+update source and rejects any embedded updater configuration.
 """
 
 from __future__ import annotations
@@ -38,6 +38,9 @@ PLATFORMS = {
         "updater": "Nexu/nsh/assets/nsh-updater.json",
         "app": "Nexu/nsh/app.json",
         "extra": ["Nexu/conpty.dll", "Nexu/OpenConsole.exe"],
+        "pe": ["Nexu/Nexu.exe", "Nexu/nexud.exe", "Nexu/conpty.dll", "Nexu/OpenConsole.exe"],
+        "machine": 0x8664,
+        "machine_name": "x86_64",
     },
     "windows-aarch64": {
         "stable": "nexu-windows-aarch64.zip",
@@ -48,6 +51,9 @@ PLATFORMS = {
         "updater": "Nexu/nsh/assets/nsh-updater.json",
         "app": "Nexu/nsh/app.json",
         "extra": ["Nexu/conpty.dll", "Nexu/OpenConsole.exe"],
+        "pe": ["Nexu/Nexu.exe", "Nexu/nexud.exe", "Nexu/conpty.dll", "Nexu/OpenConsole.exe"],
+        "machine": 0xAA64,
+        "machine_name": "aarch64",
     },
     "macos-aarch64": {
         "stable": "nexu-macos-aarch64.tar.gz",
@@ -118,6 +124,17 @@ def sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
+def pe_machine(data: bytes, archive: str, name: str) -> int:
+    if len(data) < 0x40 or data[:2] != b"MZ":
+        raise VerifyError(f"{archive}: {name} is not a PE executable (missing MZ header)")
+    offset = int.from_bytes(data[0x3C:0x40], "little")
+    if offset + 6 > len(data):
+        raise VerifyError(f"{archive}: {name} is not a PE executable (truncated PE header)")
+    if data[offset : offset + 4] != b"PE\0\0":
+        raise VerifyError(f"{archive}: {name} is not a PE executable (missing PE signature)")
+    return int.from_bytes(data[offset + 4 : offset + 6], "little")
+
+
 def safe_member(name: str, top: str, archive: str) -> str:
     normalized = name.replace("\\", "/")
     if normalized.startswith("/") or re.match(r"^[A-Za-z]:", normalized):
@@ -181,6 +198,16 @@ def verify_metadata(
     missing = [name for name in required if name not in files]
     if missing:
         raise VerifyError(f"{archive}: missing {', '.join(missing)}")
+
+    if "machine" in info:
+        expected_machine = info["machine"]
+        for name in info["pe"]:
+            actual = pe_machine(files[name], archive, name)
+            if actual != expected_machine:
+                raise VerifyError(
+                    f"{archive}: {name} PE machine is 0x{actual:04x}, "
+                    f"expected 0x{expected_machine:04x} ({info['machine_name']})"
+                )
 
     if public_key is None:
         if info["updater"] in files:

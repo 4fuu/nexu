@@ -144,6 +144,9 @@ x64 / ARM64) use only:
 
 - `NEXU_VERSION` (or `--version` / `-Version`)
 - `NEXU_INSTALL_DIR` (or `--dir` / `-InstallDir`)
+- `NEXU_SHORTCUT_DIR` (Windows only: optional override for the Start Menu
+  Programs directory; the isolated tests point it at a temporary directory so
+  they never inspect or remove a real user shortcut)
 
 They do not read Nex's `NEX_VERSION` or `NEX_INSTALL_DIR`. Defaults:
 
@@ -161,6 +164,33 @@ installers manage only `com.4fuu.nexu.desktop`, its icon and the
 `nexu managed block` in Omarchy's menu, leaving Nex's desktop files, links,
 and `nex managed block` untouched. Uninstall refuses while `nexud --status`
 reports running sessions, matching the lock-file behavior on Windows.
+
+`install.ps1` also refuses to install or uninstall into a Scoop-managed Nexu
+directory (`.../scoop/apps/nexu/...` or another root's
+`.../apps/nexu/current` / `.../apps/nexu/<version>`), directing Scoop users to
+`scoop update nexu`. Its uninstall removes `Nexu.lnk` only when the shortcut's
+target is that installation's `Nexu.exe`; a shortcut targeting another Nexu
+installation is preserved.
+
+Unix upgrades unpack the new version into `.nexu-install.*`, then move the
+existing app into a separate `.nexu-previous.*` backup outside the cleaned
+staging directory. The backup is removed only after the new app is moved in
+and verified. If moving the new app fails, the old version is restored; if
+that restore also fails, the old app remains in the `.nexu-previous.*`
+directory reported in the error message, and staging cleanup does not delete
+it.
+
+## Archive verification layout
+
+Windows archives follow the NSH layout (`Nexu/Nexu.exe`, `Nexu/nsh/app.json`,
+and `Nexu/nsh/assets/nsh-updater.json` in configured builds) with the two
+ConPTY files placed beside the executable by `scripts/fetch-conpty.sh`
+(`Nexu/conpty.dll` and `Nexu/OpenConsole.exe`).
+`scripts/release/verify_packages.py` parses the PE headers of all four files
+and requires machine `0x8664` (x86_64) in
+`nexu-windows-x86_64.zip` and `0xaa64` (aarch64) in
+`nexu-windows-aarch64.zip`, in both configured and unconfigured modes.
+Cross-architecture copies and mixed-architecture archives are rejected.
 
 ## Scoop
 
@@ -234,10 +264,15 @@ Scoop manifest. `test_release_tools.py` tests archive verification and failure
 paths (missing server, wrong public key, wrong embedded build, unsafe path,
 mismatched stable/versioned archives, wrong macOS identity, unconfigured
 builds with no updater and rejection of embedded updater metadata in that
-mode). `test_install.sh` and `test_install.ps1` use isolated temporary homes
-and fake download endpoints to verify install, uninstall, x64/ARM64 selection,
-coexistence with Nex, refusals, and preservation of the installed version
-after checksum, missing file, wrong-product, and unsafe-path failures.
+mode, plus PE machine checks for all four Windows files in both architectures
+and release modes, including cross-architecture and mixed-file archives).
+`test_install.sh` and `test_install.ps1` use isolated temporary homes,
+temporary shortcut directories and fake download endpoints to verify install,
+uninstall, x64/ARM64 selection, coexistence with Nex, refusals, Scoop-managed
+path refusal, shortcut preservation/removal, successful rollback, Unix
+double-failure backup preservation and reported path, and preservation of the
+installed version after checksum, missing file, wrong-product, and unsafe-path
+failures.
 `tests/update-notice.test.tsx` covers the update UI, fixed release-page
 fallback, unconfigured builds, Scoop detection from the app executable with
 mismatched server paths, and embedded/detached server install behavior.
