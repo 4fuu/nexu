@@ -2,7 +2,7 @@
 // capsule buttons in their variants, icon buttons for the toolbar, pane
 // headers and popovers, and link buttons.
 
-import { Text, type JSX } from "nsh";
+import { Text, type ContextMenuEvent, type JSX, type ViewRef } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import { Icon, type IconTone } from "./icon";
 import type { IconName } from "./icons";
@@ -135,10 +135,14 @@ export function IconButton(props: {
   /** The glyph's size, where the variant's draws it too large or small. */
   size?: number;
   testID?: string;
+  ref?: ViewRef | ((ref: ViewRef) => void);
+  onContextMenu?: (e: ContextMenuEvent) => void;
 }) {
   const v = () => ICON_VARIANT[props.variant ?? "plain"];
   return (
     <BaseButton
+      ref={props.ref}
+      onContextMenu={props.onContextMenu}
       testID={props.testID}
       accessibilityLabel={props.label}
       tooltip={props.disabled ? undefined : props.label}

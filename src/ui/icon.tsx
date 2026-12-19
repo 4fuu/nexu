@@ -18,6 +18,8 @@ export function Icon(props: {
   /** What screen readers say; without it the icon is decorative. */
   label?: string;
   strokeWidth?: number;
+  /** State classes for a glyph inside a `group` (hover/focus colour). */
+  class?: string;
 }) {
   return (
     <View style={{ opacity: props.opacity ?? 1 }} accessibilityElementsHidden={!props.label}>
@@ -26,7 +28,7 @@ export function Icon(props: {
         size={props.size ?? 16}
         strokeWidth={props.strokeWidth ?? strokeFor(props.size ?? 16)}
         label={props.label}
-        class={iconClass(props.tone, props.color)}
+        class={`${iconClass(props.tone, props.color)} ${props.class ?? ""}`}
       />
     </View>
   );

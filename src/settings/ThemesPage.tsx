@@ -5,16 +5,16 @@
 // the theme editor, a right click on a tile edits, duplicates or deletes
 // it, and "Import Theme" reads a Ghostty or iTerm theme file.
 
-import { Picker, Scroll, Text, View } from "nsh";
+import { cleanup, Picker, Scroll, Text, View } from "nsh";
 import { AlertDialog } from "nsh/base";
-import { Menu } from "nsh/desktop";
+import { currentWindow, Menu } from "nsh/desktop";
 import { appearance, omarchyTheme } from "../state/appearance";
 import { addImportedTheme, deleteCustomTheme, duplicateTheme, editTheme, newTheme, savedThemes } from "../state/customThemes";
 import { setSetting, settings } from "../state/settings";
 import { builtInThemes, type TerminalTheme } from "../state/themes";
 import { parseThemesFromFile, ThemeImportError } from "../state/themeImport";
 import { showToast } from "../state/toasts";
-import { Button, Card, CardRule, Row, Section, SectionHeader, ThemeArt, Tile, TileCaption } from "../ui";
+import { Button, Card, CardRule, closeWindowMenuFor, drawnMenus, MenuItem, MenuSeparator, openWindowMenu, popupMenuWidth, Row, Section, SectionHeader, ThemeArt, Tile, TileCaption } from "../ui";
 import { ThemeEditor } from "./ThemeEditor";
 
 const DEFAULT_ID = { light: "merino-light", dark: "merino-dark" } as const;
@@ -47,8 +47,45 @@ function tileMenu(t: TerminalTheme, at: { x: number; y: number }) {
 
 function ThemeTile(props: { theme: TerminalTheme; mode: "light" | "dark" }) {
   const current = () => (props.mode === "dark" ? settings().darkTheme : settings().lightTheme);
+  const windows = drawnMenus();
+  const windowId = windows ? currentWindow().id : "settings";
+  let menuId: number | null = null;
+  cleanup(() => {
+    if (menuId != null) closeWindowMenuFor(windowId, menuId, "unmount");
+  });
+  const menuLabels = () => (props.theme.builtIn ? ["Duplicate…"] : ["Edit…", "Duplicate…", "Delete…"]);
+  const menuWidth = () => popupMenuWidth(menuLabels());
+  const openAt = (x: number, y: number) => {
+    const width = menuWidth();
+    menuId = openWindowMenu(windowId, {
+      x,
+      y,
+      width,
+      maxWidth: width,
+      onClose: () => {
+        menuId = null;
+      },
+      content: props.theme.builtIn ? (
+        <MenuItem label="Duplicate…" onSelect={() => duplicateTheme(props.theme)} />
+      ) : (
+        <>
+          <MenuItem label="Edit…" onSelect={() => editTheme(props.theme.id)} />
+          <MenuItem label="Duplicate…" onSelect={() => duplicateTheme(props.theme)} />
+          <MenuSeparator />
+          <MenuItem label="Delete…" onSelect={() => void confirmDelete(props.theme)} />
+        </>
+      ),
+    });
+  };
   return (
-    <View testID={`theme-tile-${props.theme.id}`} onContextMenu={(e) => void tileMenu(props.theme, e.pagePosition)}>
+    <View
+      testID={`theme-tile-${props.theme.id}`}
+      onContextMenu={
+        windows
+          ? (e) => openAt(e.pagePosition.x, e.pagePosition.y)
+          : (e) => void tileMenu(props.theme, e.pagePosition)
+      }
+    >
       <Tile
         width={112}
         height={68}

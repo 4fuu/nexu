@@ -4,20 +4,20 @@
 // on the server. The focused pane's terminal has the keyboard.
 
 import { cleanup, Clipboard, computed, effect, LayoutAnimation, openUrl, signal, Text, untracked, View } from "nsh";
-import { Menu } from "nsh/desktop";
+import { currentWindow, Menu } from "nsh/desktop";
 import { NexTerminal, type NexTerminalRef } from "nex-native";
 import * as A from "../nex/actions";
 import { currentSession, currentTab, focusedPaneId, paneInfo } from "../nex/client";
 import { layoutPanes, type TabInfo } from "../nex/types";
 import { terminalTheme, appearance } from "../state/appearance";
 import { mix, shaded } from "../state/themes";
-import { bindingsOf, commandsById, openFind } from "../state/commands";
+import { bindingsOf, commandsById, copySelectionFrom, openFindIn, pasteClipboardInto } from "../state/commands";
 import { measureTabTargets, setPaneDragHandlers, tabDropKey, tabTargetAt } from "../state/paneDrag";
 import { requestClosePane } from "../state/closing";
 import { BASE_LINE, blinkPeriod, settings } from "../state/settings";
 import { showToast } from "../state/toasts";
 import { dialogsOpen, find, openPalette, overlay, registerTerminal, selectedPanes, settingsOpen, terminalFocused, terminalRef, unregisterTerminal, windowFocused, windowMaximized, hoveredPane } from "../state/ui";
-import { color, colorTransition, duration, motion, glassAlpha, glassOn, IconButton, shortcutLabel, terminalFamilies, translucent, WindowControls, AppMark, popTransition, paneGlassEdge, paneGlassGlow, ProgramGlyph, shadow } from "../ui";
+import { color, colorTransition, closeWindowMenuFor, drawnMenus, duration, motion, glassAlpha, glassOn, IconButton, MenuItem, MenuSeparator, openWindowMenu, popupMenuWidth, shortcutLabel, terminalFamilies, translucent, WindowControls, AppMark, popTransition, paneGlassEdge, paneGlassGlow, ProgramGlyph, shadow } from "../ui";
 import { FindBar } from "../overlays/FindBar";
 import { computeRects, dragShares, withShares, type DividerRect } from "./layout";
 import { paneTitle, paneTitleParts } from "./titles";
@@ -48,8 +48,8 @@ function terminalMenu(pane: number, hasSelection: boolean, at?: { x: number; y: 
   const multi = (currentTab() ? layoutPanes(currentTab()!.layout).length : 1) > 1;
   return Menu.popup(
     [
-      { label: "Copy", shortcut: shortcutOf("pane.copy"), disabled: !hasSelection, onSelect: () => commandsById.get("pane.copy")!.run() },
-      { label: "Paste", shortcut: shortcutOf("pane.paste"), onSelect: () => commandsById.get("pane.paste")!.run() },
+      { label: "Copy", shortcut: shortcutOf("pane.copy"), disabled: !hasSelection, onSelect: () => void copySelectionFrom(pane) },
+      { label: "Paste", shortcut: shortcutOf("pane.paste"), onSelect: () => void pasteClipboardInto(pane) },
       { label: "Select All", onSelect: () => terminalRef(pane)?.selectAll() },
       { type: "separator" },
       { label: "Split Right", shortcut: shortcutOf("pane.splitRight"), onSelect: () => A.split(pane, "Right") },
@@ -58,7 +58,7 @@ function terminalMenu(pane: number, hasSelection: boolean, at?: { x: number; y: 
       { label: "Split Up", shortcut: shortcutOf("pane.splitUp"), onSelect: () => A.split(pane, "Up") },
       { label: "Zoom Pane", shortcut: shortcutOf("pane.zoom"), disabled: !multi, onSelect: () => A.zoom(pane) },
       { type: "separator" },
-      { label: "Find…", shortcut: shortcutOf("find.find"), onSelect: () => openFind() },
+      { label: "Find…", shortcut: shortcutOf("find.find"), onSelect: () => openFindIn(pane) },
       { label: "Go to Directory…", shortcut: shortcutOf("pane.goToDirectory"), onSelect: () => openPalette({ kind: "goToDirectory", pane, insert: false }) },
       { label: "Insert Path…", shortcut: shortcutOf("pane.insertPath"), onSelect: () => openPalette({ kind: "goToDirectory", pane, insert: true }) },
       { label: "Rename Pane…", onSelect: () => openPalette({ kind: "renamePane", pane }) },
@@ -68,6 +68,109 @@ function terminalMenu(pane: number, hasSelection: boolean, at?: { x: number; y: 
       { label: "Reset Terminal", onSelect: () => terminalRef(pane)?.sendText("\x1bc") },
     ],
     at,
+  );
+}
+
+const PANE_MENU_LABELS = [
+  "Copy",
+  "Paste",
+  "Select All",
+  "Split Right",
+  "Split Left",
+  "Split Down",
+  "Split Up",
+  "Zoom Pane",
+  "Find…",
+  "Go to Directory…",
+  "Insert Path…",
+  "Rename Pane…",
+  "Close Pane",
+  "Clear Terminal",
+  "Reset Terminal",
+];
+const PANE_MENU_SHORTCUTS = [
+  "pane.copy",
+  "pane.paste",
+  null,
+  "pane.splitRight",
+  "pane.splitLeft",
+  "pane.splitDown",
+  "pane.splitUp",
+  "pane.zoom",
+  "find.find",
+  "pane.goToDirectory",
+  "pane.insertPath",
+  null,
+  "pane.close",
+  null,
+  null,
+];
+function paneMenuWidth(): number {
+  return popupMenuWidth(PANE_MENU_LABELS, 0, PANE_MENU_SHORTCUTS.map((id) => (id ? shortcutOf(id) : null)));
+}
+
+interface PaneMenuState {
+  pane: number;
+  hasSelection: boolean;
+  token: number;
+  prior: number | null;
+}
+
+function PaneMenuItems(props: { pane: () => number | null; hasSelection: () => boolean }) {
+  const pane = () => props.pane();
+  const multi = () => {
+    const t = currentTab();
+    return (t ? layoutPanes(t.layout).length : 1) > 1;
+  };
+  const withPane = (run: (pane: number) => void) => () => {
+    const p = pane();
+    if (p != null) run(p);
+  };
+  return (
+    <>
+      <MenuItem
+        testID="pane-menu-copy"
+        label="Copy"
+        shortcut={shortcutOf("pane.copy")}
+        disabled={!props.hasSelection()}
+        onSelect={withPane((p) => void copySelectionFrom(p))}
+      />
+      <MenuItem
+        testID="pane-menu-paste"
+        label="Paste"
+        shortcut={shortcutOf("pane.paste")}
+        onSelect={withPane((p) => void pasteClipboardInto(p))}
+      />
+      <MenuItem label="Select All" onSelect={withPane((p) => terminalRef(p)?.selectAll())} />
+      <MenuSeparator />
+      <MenuItem label="Split Right" shortcut={shortcutOf("pane.splitRight")} onSelect={withPane((p) => A.split(p, "Right"))} />
+      <MenuItem label="Split Left" shortcut={shortcutOf("pane.splitLeft")} onSelect={withPane((p) => A.split(p, "Left"))} />
+      <MenuItem label="Split Down" shortcut={shortcutOf("pane.splitDown")} onSelect={withPane((p) => A.split(p, "Down"))} />
+      <MenuItem label="Split Up" shortcut={shortcutOf("pane.splitUp")} onSelect={withPane((p) => A.split(p, "Up"))} />
+      <MenuItem
+        label="Zoom Pane"
+        shortcut={shortcutOf("pane.zoom")}
+        disabled={!multi()}
+        onSelect={withPane((p) => A.zoom(p))}
+      />
+      <MenuSeparator />
+      <MenuItem label="Find…" shortcut={shortcutOf("find.find")} onSelect={withPane((p) => openFindIn(p))} />
+      <MenuItem
+        label="Go to Directory…"
+        shortcut={shortcutOf("pane.goToDirectory")}
+        onSelect={withPane((p) => openPalette({ kind: "goToDirectory", pane: p, insert: false }))}
+      />
+      <MenuItem
+        label="Insert Path…"
+        shortcut={shortcutOf("pane.insertPath")}
+        onSelect={withPane((p) => openPalette({ kind: "goToDirectory", pane: p, insert: true }))}
+      />
+      <MenuItem label="Rename Pane…" onSelect={withPane((p) => openPalette({ kind: "renamePane", pane: p }))} />
+      <MenuSeparator />
+      <MenuItem label="Close Pane" shortcut={shortcutOf("pane.close")} onSelect={withPane((p) => requestClosePane(p))} />
+      <MenuItem label="Clear Terminal" onSelect={withPane((p) => void A.clearScrollback(p, true))} />
+      <MenuItem label="Reset Terminal" onSelect={withPane((p) => terminalRef(p)?.sendText("\x1bc"))} />
+    </>
   );
 }
 
@@ -97,6 +200,14 @@ function PaneCard(props: {
   onDragEnd?: (at: { x: number; y: number }) => void;
   /** The pointer moved during a drag the terminal started (page points). */
   onDragMove?: (at: { x: number; y: number }) => void;
+  /** Opens the pane's drawn context menu at `at` (points of the pane area),
+   * with an optional asynchronous selection query on `query`. */
+  onOpenMenu?: (pane: number, at: { x: number; y: number }, hasSelection: boolean, query?: NexTerminalRef) => void;
+  /** The pane is gone: its menu, if open, closes. */
+  onPaneGone?: (pane: number) => void;
+  /** Whether a drawn pane menu is open: focus do not move to the terminal
+   * while the menu owns the keyboard. */
+  menuOpen?: () => boolean;
   /** Floats above the split layout (Rex's floating layer): raised on a
    * shadow, on its theme's opaque ground. */
   floating?: boolean;
@@ -107,6 +218,7 @@ function PaneCard(props: {
   const multi = () => !!props.floating || layoutPanes(props.tab.layout).length > 1;
   const zoomed = () => props.tab.zoomed === props.id;
   const compact = () => settings().paneStyle === "compact";
+  const contentInset = () => (props.floating || !compact() ? 1 : 0);
   // Hovered: over its terminal (which says so itself: the pointer over a
   // native view is the view's, and its parent may hear a leave as the
   // pointer goes into it), or over the rest of the pane.
@@ -124,6 +236,7 @@ function PaneCard(props: {
   cleanup(() => {
     if (hoveredPane() === props.id) hoveredPane.set(null);
     if (terminalFocused() === props.id) terminalFocused.set(null);
+    props.onPaneGone?.(props.id);
   });
   const headerShown = () => {
     // The pane holding the window's buttons keeps its header.
@@ -224,7 +337,16 @@ function PaneCard(props: {
           // too) drags the window, a click there still focuses the pane.
           desktop={{ windowDrag: props.titleBar ? true : undefined }}
           onPress={() => A.focusPane(props.id)}
-          onContextMenu={() => terminalMenu(props.id, !!selectedPanes()[props.id])}
+          onContextMenu={(e: any) => {
+            if (!drawnMenus()) return void terminalMenu(props.id, !!selectedPanes()[props.id]);
+            const pos = e?.position ?? { x: 0, y: 0 };
+            const inset = contentInset();
+            props.onOpenMenu?.(
+              props.id,
+              { x: props.x + inset + pos.x, y: props.y + inset + pos.y },
+              !!selectedPanes()[props.id],
+            );
+          }}
         >
           {/* The title: what the pane drags by (elsewhere, Super-drag on the
               terminal), lit on hover (Rex). A lone pane has nowhere to go:
@@ -281,7 +403,7 @@ function PaneCard(props: {
           // A pane focused before its terminal was made (a float just
           // opened, a pane just floated): the area's focus effect found no
           // terminal (or the one it left), so take the keyboard now.
-          const free = () => focused() && overlay() == null && find() == null;
+          const free = () => focused() && overlay() == null && find() == null && !props.menuOpen?.();
           if (r && untracked(free)) setTimeout(() => untracked(free) && r.focus(), 0);
         }}
         class="flex-1"
@@ -339,11 +461,22 @@ function PaneCard(props: {
             setTimeout(() => {
               const p = focusedPaneId();
               if (p == null || p === props.id || pressedPane === props.id) return;
-              if (overlay() == null && find() == null) terminalRef(p)?.focus();
+              if (overlay() == null && find() == null && !props.menuOpen?.()) terminalRef(p)?.focus();
             }, 0);
           }
         }}
-        onContextMenu={async () => terminalMenu(props.id, !!(await ref?.hasSelection()))}
+        onContextMenu={async (e) => {
+          if (!drawnMenus()) return terminalMenu(props.id, !!(await ref?.hasSelection()));
+          const inset = contentInset();
+          const header = headerShown() ? HEADER : 0;
+          const local = e ?? { x: 0, y: 0 };
+          props.onOpenMenu?.(
+            props.id,
+            { x: props.x + inset + local.x, y: props.y + inset + header + local.y },
+            !!selectedPanes()[props.id],
+            ref,
+          );
+        }}
         onSelectionChange={(e) => selectedPanes.update((m) => ({ ...m, [props.id]: e.selected }))}
         onCopy={(e) => {
           if (settings().copyOnSelect) Clipboard.writeText(e.text);
@@ -415,6 +548,8 @@ function Divider(props: { d: DividerRect; onDragStart: (d: DividerRect, at: numb
 
 export function PaneArea(props: { windowControls: boolean; leadingInset?: number; titleBar?: boolean }) {
   const size = signal({ w: 0, h: 0 });
+  const areaOrigin = signal({ x: 0, y: 0 });
+  const windowId = drawnMenus() ? currentWindow().id : "main";
   const drag = signal<{ d: DividerRect; start: number; shares: number[] } | null>(null);
   // Docking: a pane dragged by its header onto another pane's edge (beside
   // it there) or middle (swap). Points are the area's: the page's less the
@@ -519,15 +654,69 @@ export function PaneArea(props: { windowControls: boolean; leadingInset?: number
     const t = tab();
     return t ? layoutPanes(t.layout) : [];
   });
+  const paneMenu = signal<PaneMenuState | null>(null);
+  let menuToken = 0;
+  let menuId: number | null = null;
+  const openPaneMenu = (pane: number, x: number, y: number, hasSelection: boolean, query?: NexTerminalRef) => {
+    const token = ++menuToken;
+    const current = paneMenu();
+    const prior = untracked(() => terminalFocused()) ?? current?.prior ?? untracked(() => focusedPaneId());
+    paneMenu.set({ pane, hasSelection, token, prior });
+    const width = paneMenuWidth();
+    const origin = areaOrigin();
+    menuId = openWindowMenu(windowId, {
+      x: origin.x + x,
+      y: origin.y + y,
+      width,
+      maxWidth: width,
+      content: (
+        <PaneMenuItems
+          pane={() => paneMenu()?.pane ?? null}
+          hasSelection={() => !!paneMenu()?.hasSelection}
+        />
+      ),
+      onClose: (reason) => {
+        const now = paneMenu();
+        if (!now || now.token !== token) return;
+        paneMenu.set(null);
+        menuId = null;
+        if (reason === "cancel") {
+          const focused = terminalFocused();
+          if (now.prior != null && (focused == null || focused === now.prior) && paneInfo(now.prior)) {
+            terminalRef(now.prior)?.focus();
+          }
+        }
+      },
+    });
+    if (!query) return;
+    void query.hasSelection().then(
+      (selected) => {
+        const now = paneMenu();
+        if (!now || now.token !== token) return;
+        if (now.hasSelection !== selected) paneMenu.set({ ...now, hasSelection: selected });
+      },
+      () => {},
+    );
+  };
+  const paneGone = (pane: number) => {
+    if (paneMenu()?.pane !== pane) return;
+    menuToken++;
+    paneMenu.set(null);
+    if (menuId != null) {
+      closeWindowMenuFor(windowId, menuId, "unmount");
+      menuId = null;
+    }
+  };
+  const menuOpen = () => !!paneMenu();
 
   // The focused pane's terminal takes the keyboard whenever focus moves
-  // and nothing else (an overlay, Settings) has it.
+  // and nothing else (an overlay, Settings, a pane menu) has it.
   effect(() => {
     const p = focusedPaneId();
     // The server has answered (or moved the focus itself): a press waits
     // no longer.
     pressedPane = null;
-    const busy = overlay() != null || find() != null;
+    const busy = overlay() != null || find() != null || menuOpen();
     if (p == null || busy) return;
     untracked(() => {
       setTimeout(() => terminalRef(p)?.focus(), 0);
@@ -541,7 +730,12 @@ export function PaneArea(props: { windowControls: boolean; leadingInset?: number
       testID="pane-area"
       class="flex-1"
       ref={(r: any) => (areaRef = r)}
-      onLayout={(e) => size.set({ w: e.bounds.size.width, h: e.bounds.size.height })}
+      onLayout={(e) => {
+        size.set({ w: e.bounds.size.width, h: e.bounds.size.height });
+        void areaRef?.measure?.().then((m: any) => {
+          if (m) areaOrigin.set({ x: m.pagePosition.x, y: m.pagePosition.y });
+        });
+      }}
       onMouseMove={(e: any) => {
         if (dock()) return moveDock(e.pagePosition ?? e.position);
         const dr = drag();
@@ -586,6 +780,9 @@ export function PaneArea(props: { windowControls: boolean; leadingInset?: number
               titleBar={!!props.titleBar && (!!z() || (r()?.y ?? 1) === 0)}
               // The pane at the top left keeps clear of macOS's traffic lights.
               leadingInset={(props.leadingInset ?? 0) > 0 && (z() || ((r()?.y ?? 1) === 0 && (r()?.x ?? 1) === 0)) ? props.leadingInset : 0}
+              onOpenMenu={(pane, at, hasSelection, query) => openPaneMenu(pane, at.x, at.y, hasSelection, query)}
+              onPaneGone={paneGone}
+              menuOpen={menuOpen}
             />
           );
         }}
@@ -617,6 +814,9 @@ export function PaneArea(props: { windowControls: boolean; leadingInset?: number
               h={Math.round(b()[3] * size().h)}
               visible={!f().minimized && size().w > 0}
               floating
+              onOpenMenu={(pane, at, hasSelection, query) => openPaneMenu(pane, at.x, at.y, hasSelection, query)}
+              onPaneGone={paneGone}
+              menuOpen={menuOpen}
             />
           );
         }}

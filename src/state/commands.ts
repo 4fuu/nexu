@@ -82,7 +82,14 @@ const multiPane = () => {
 };
 
 async function copySelection() {
-  const t = terminalRef(pane());
+  const p = pane();
+  if (p != null) await copySelectionFrom(p);
+}
+
+/** Copies the selection of pane `paneId`, even if it is not the focused or
+ * hovered pane (the pane's context menu). */
+export async function copySelectionFrom(paneId: number) {
+  const t = terminalRef(paneId);
   if (!t) return;
   const text = await t.selection();
   if (text) await Clipboard.writeText(text);
@@ -95,7 +102,14 @@ async function copySelection() {
  * terminal's paste and those programs take Alt+V instead. Into the pane
  * under the pointer, else the focused one. */
 async function pasteClipboard() {
-  const t = terminalRef(pointedPane());
+  const p = pointedPane();
+  if (p != null) await pasteClipboardInto(p);
+}
+
+/** Pastes the clipboard into pane `paneId`, even if it is not the focused
+ * or hovered pane (the pane's context menu). */
+export async function pasteClipboardInto(paneId: number) {
+  const t = terminalRef(paneId);
   if (!t) return;
   const files = await Clipboard.readFiles();
   if (files.length) return t.pasteFiles(files);
@@ -252,8 +266,14 @@ export function openDiagnostics() {
 export function openFind() {
   const p = pane();
   if (p == null) return;
+  openFindIn(p);
+}
+
+/** Opens Find in pane `paneId`, even if it is not the focused pane (the
+ * pane's context menu). */
+export function openFindIn(paneId: number) {
   const f = find();
-  find.set({ pane: p, query: f?.pane === p ? f.query : "", regex: f?.regex ?? false, count: 0, current: -1 });
+  find.set({ pane: paneId, query: f?.pane === paneId ? f.query : "", regex: f?.regex ?? false, count: 0, current: -1 });
 }
 
 function findStep(backwards: boolean) {

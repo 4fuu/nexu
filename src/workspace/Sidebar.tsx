@@ -8,21 +8,22 @@
 // here: there is no toolbar above the panes, which start at the window's
 // top.
 
-import { cleanup, computed, LayoutAnimation, platform, Scroll, signal, Text, View } from "nsh";
+import { cleanup, computed, LayoutAnimation, platform, Scroll, signal, Text, View, type ViewRef } from "nsh";
 import { registerTabTarget, tabDropKey } from "../state/paneDrag";
 import { TitleBar } from "nsh/base";
-import { Menu } from "nsh/desktop";
+import { currentWindow, Menu } from "nsh/desktop";
 import * as A from "../nex/actions";
-import { currentSessionId, currentTab, sessions } from "../nex/client";
+import { currentSessionId, currentTab, paneInfo, sessions } from "../nex/client";
 import type { SessionInfo, TabInfo } from "../nex/types";
 import { requestCloseSession, requestCloseTab } from "../state/closing";
 import { bindingsOf, commandsById, openSettings } from "../state/commands";
 import { setSetting, settings } from "../state/settings";
-import { newTabWithShell, shellChoices } from "../state/shell";
-import { openPalette, overlay, ownWindowControls, windowMaximized } from "../state/ui";
-import { color, colorTransition, duration, glassOn, IconButton, motion, selectedGlass, sidebarBevel, translucent, WindowControls, shortcutLabel, StatusDot, TabIconStack } from "../ui";
+import { shellChoices } from "../state/shell";
+import { openPalette, overlay, ownWindowControls, terminalFocused, terminalRef, windowMaximized } from "../state/ui";
+import { color, colorTransition, closeWindowMenuFor, drawnMenus, duration, glassOn, IconButton, MenuItem, MenuSeparator, motion, openWindowMenu, popupMenuWidth, selectedGlass, sidebarBevel, translucent, WindowControls, shortcutLabel, StatusDot, TabIconStack } from "../ui";
 import { tabActivity, tabTitle, tabTitleParts, tabTooltip } from "./titles";
 import { TitleLabel } from "./TitleLabel";
+import { NewTabShellControl } from "./ShellMenu";
 
 /** The sidebar's default width, and how narrow and wide its edge drags it. */
 export const SIDEBAR_WIDTH = 260;
@@ -152,19 +153,78 @@ function hint(id: string, fallback?: string): string {
 function TabRow(props: { session: SessionInfo; tab: TabInfo; index: number }) {
   const lit = computed(() => currentSessionId() === props.session.id && currentTab()?.id === props.tab.id);
   const hovered = signal(false);
+  const windows = drawnMenus();
+  const windowId = windows ? currentWindow().id : "main";
   // A pane dragged here moves into this tab.
   let el: any;
+  let moreRef: ViewRef | null = null;
+  let openedByMore = false;
+  let priorTerminal: number | null = null;
+  let menuId: number | null = null;
   const dropKey = `sidebar-tab-${props.tab.id}`;
   cleanup(registerTabTarget(dropKey, props.tab.id, () => el));
+  cleanup(() => {
+    if (menuId != null) closeWindowMenuFor(windowId, menuId, "unmount");
+  });
   const dropLit = () => tabDropKey() === dropKey;
   const activity = () => tabActivity(props.tab);
-  const menu = () =>
+  const menuLabels = () => ["Rename Tab…", props.tab.muted ? "Unmute Tab" : "Mute Tab", "Close Tab"];
+  const menuWidth = () => popupMenuWidth(menuLabels());
+  const muted = () => props.tab.muted;
+  const nativeMenu = () =>
     Menu.popup([
       { label: "Rename Tab…", onSelect: () => openPalette({ kind: "renameTab", tab: props.tab.id }) },
       { label: props.tab.muted ? "Unmute Tab" : "Mute Tab", onSelect: () => A.muteTab(props.tab.id, !props.tab.muted) },
       { type: "separator" },
       { label: "Close Tab", onSelect: () => requestCloseTab(props.tab.id) },
     ]);
+  const openAt = (x: number, y: number, fromMore: boolean) => {
+    openedByMore = fromMore;
+    priorTerminal = terminalFocused();
+    const width = menuWidth();
+    menuId = openWindowMenu(windowId, {
+      x,
+      y,
+      width,
+      maxWidth: width,
+      onClose: (reason) => {
+        if (reason === "cancel") {
+          if (openedByMore && moreRef) moreRef.focus();
+          else if (priorTerminal != null && paneInfo(priorTerminal)) terminalRef(priorTerminal)?.focus();
+        }
+        openedByMore = false;
+        priorTerminal = null;
+        menuId = null;
+      },
+      content: (
+        <>
+          <MenuItem label="Rename Tab…" onSelect={() => openPalette({ kind: "renameTab", tab: props.tab.id })} />
+          <MenuItem
+            label={muted() ? "Unmute Tab" : "Mute Tab"}
+            onSelect={() => A.muteTab(props.tab.id, !props.tab.muted)}
+          />
+          <MenuSeparator />
+          <MenuItem label="Close Tab" onSelect={() => requestCloseTab(props.tab.id)} />
+        </>
+      ),
+    });
+  };
+  const openBelowRow = () => {
+    openedByMore = true;
+    priorTerminal = terminalFocused();
+    void el?.measure?.().then((m: any) => {
+      if (!m) {
+        openedByMore = false;
+        return;
+      }
+      openAt(m.pagePosition.x, m.pagePosition.y + m.bounds.size.height, true);
+    });
+  };
+  const openMenu = (fromMore: boolean) => {
+    if (!windows) return void nativeMenu();
+    if (fromMore) openBelowRow();
+    else openAt(0, 0, false);
+  };
   // Lit: Rex's pill of glass; else a wash on hover (with the same 1 pt rim,
   // clear, so the row doesn't shift when lit).
   const fill = () => (lit() ? "" : glassOn() ? "hover:bg-glass-hover" : "hover:bg-tab-hover");
@@ -191,14 +251,25 @@ function TabRow(props: { session: SessionInfo; tab: TabInfo; index: number }) {
         currentSessionId.set(props.session.id);
         void A.selectTab(props.tab.id);
       }}
-      onContextMenu={() => void menu()}
+      onContextMenu={
+        windows
+          ? (e) => openAt(e.pagePosition.x, e.pagePosition.y, false)
+          : () => void nativeMenu()
+      }
     >
       <TabIconStack tab={props.tab} active={lit()} size={22} />
       <TitleLabel class="flex-1" parts={tabTitleParts(props.tab)} mainClass={lit() ? "font-medium text-foreground" : "text-tab-foreground-inactive"} />
       {hovered() ? (
         <IconButton testID={`sidebar-tab-close-${props.index}`} variant="tab" icon="close" label={hint("tab.close", "Close Tab")} onPress={() => requestCloseTab(props.tab.id)} />
       ) : lit() ? (
-        <IconButton testID={`sidebar-tab-more-${props.index}`} variant="tab" icon="dots" label="Tab Menu" onPress={() => void menu()} />
+        <IconButton
+          ref={windows ? (r) => (moreRef = r) : undefined}
+          testID={`sidebar-tab-more-${props.index}`}
+          variant="tab"
+          icon="dots"
+          label="Tab Menu"
+          onPress={() => openMenu(true)}
+        />
       ) : settings().activityInTabs && activity() !== "Idle" ? (
         <View class="w-6 items-center">
           <StatusDot activity={activity()} />
@@ -211,13 +282,45 @@ function TabRow(props: { session: SessionInfo; tab: TabInfo; index: number }) {
 function SessionGroup(props: { session: SessionInfo; index: number }) {
   const current = computed(() => currentSessionId() === props.session.id);
   const hovered = signal(false);
-  const menu = () =>
+  const windows = drawnMenus();
+  const windowId = windows ? currentWindow().id : "main";
+  let menuId: number | null = null;
+  let priorTerminal: number | null = null;
+  cleanup(() => {
+    if (menuId != null) closeWindowMenuFor(windowId, menuId, "unmount");
+  });
+  const menuLabels = () => ["New Tab", "Rename Session…", "Close Session"];
+  const menuWidth = () => popupMenuWidth(menuLabels());
+  const nativeMenu = () =>
     Menu.popup([
       { label: "New Tab", onSelect: () => void A.newTab({ session: props.session.id }) },
       { label: "Rename Session…", onSelect: () => openPalette({ kind: "renameSession", session: props.session.id }) },
       { type: "separator" },
       { label: "Close Session", onSelect: () => requestCloseSession(props.session.id) },
     ]);
+  const openAt = (x: number, y: number) => {
+    priorTerminal = terminalFocused();
+    const width = menuWidth();
+    menuId = openWindowMenu(windowId, {
+      x,
+      y,
+      width,
+      maxWidth: width,
+      onClose: (reason) => {
+        if (reason === "cancel" && priorTerminal != null && paneInfo(priorTerminal)) terminalRef(priorTerminal)?.focus();
+        priorTerminal = null;
+        menuId = null;
+      },
+      content: (
+        <>
+          <MenuItem label="New Tab" onSelect={() => void A.newTab({ session: props.session.id })} />
+          <MenuItem label="Rename Session…" onSelect={() => openPalette({ kind: "renameSession", session: props.session.id })} />
+          <MenuSeparator />
+          <MenuItem label="Close Session" onSelect={() => requestCloseSession(props.session.id)} />
+        </>
+      ),
+    });
+  };
   return (
     <View class={props.index > 0 ? "mt-4" : ""}>
       <View
@@ -229,7 +332,11 @@ function SessionGroup(props: { session: SessionInfo; index: number }) {
         onMouseEnter={() => hovered.set(true)}
         onMouseLeave={() => hovered.set(false)}
         onPress={() => currentSessionId.set(props.session.id)}
-        onContextMenu={() => void menu()}
+        onContextMenu={
+          windows
+            ? (e) => openAt(e.pagePosition.x, e.pagePosition.y)
+            : () => void nativeMenu()
+        }
       >
         <Text class={`flex-1 line-clamp-1 text-[12px] ${current() ? "text-fg-secondary" : "text-fg-muted"}`}>{props.session.name}</Text>
         {hovered() ? (
@@ -251,8 +358,6 @@ export function SessionSidebar() {
   const shown = () => expanded() && settings().sidebarVisible;
   let listEl: any;
   cleanup(registerTabTarget("sidebar-bar", null, () => listEl));
-  const shellMenu = () =>
-    void Menu.popup(shellChoices().map((c) => ({ label: c.name, onSelect: () => newTabWithShell(c.id) })));
   // Narrowed, the title bar drops secondary buttons (Activity, then Command
   // Palette) instead of clipping + against the sidebar's edge.
   const titleRoom = () =>
@@ -315,12 +420,7 @@ export function SessionSidebar() {
               onPress={() => openPalette()}
             />
           ) : null}
-          <View class="flex-row items-center" onContextMenu={shellChoices().length > 0 ? shellMenu : undefined}>
-            <IconButton variant="toolbar" testID="toolbar-new-tab" icon="plus" label={hint("tab.new")} onPress={() => void A.newTab()} />
-            {shellChoices().length > 1 ? (
-              <IconButton variant="menu" testID="toolbar-new-tab-shell" icon="chevronDown" label="New Tab with Shell" onPress={shellMenu} />
-            ) : null}
-          </View>
+          <NewTabShellControl newTabLabel={hint("tab.new")} />
           </View>
         </View>
       </TitleBar>
