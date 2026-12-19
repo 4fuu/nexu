@@ -1,7 +1,11 @@
-// Renders the app's icons from assets/icons/*.svg: assets/icon/icon-macos.png
-// and assets/icon/icon.png (the default, Green Graphite, 1024 px, bundled by
-// `nsh package` for macOS and for Windows and Linux) and
-// assets/icon/variants/<id>-macos.png (512 px, the Dock's icon while Nex runs).
+// Renders Nexu's app icons from assets/icons/*.svg:
+// - assets/icon/variants/<id>.png (256 px, full-bleed: the picker, Nexu's mark
+//   and Windows' runtime icon)
+// - assets/icon/variants/<id>-macos.png (512 px, inset on a transparent canvas
+//   as the Dock's icons are)
+// - assets/icon/icon.png and assets/icon/icon-macos.png (the default, Green
+//   Graphite, 1024 px, bundled by `nsh package` for Windows and Linux and for
+//   macOS)
 //
 // Apple's macOS template puts the tile at 824 of 1024 pixels, centered, with
 // the rest for the shadow. The SVGs already draw the tile with a margin (28…484
@@ -19,19 +23,29 @@ const root = join(import.meta.dir, "..");
 const TILE = { from: 28, to: 484 }; // the tile in the SVGs' 512 viewBox
 const SHARE = 824 / 1024;
 
-function render(svgPath: string, out: string, size: number) {
+function render(svg: string, out: string, size: number) {
+  writeFileSync(out, new Resvg(svg, { fitTo: { mode: "width", value: size } }).render().asPng());
+}
+
+function renderFull(svgPath: string, out: string, size: number) {
+  render(readFileSync(svgPath, "utf8"), out, size);
+}
+
+function renderMacos(svgPath: string, out: string, size: number) {
   const tile = TILE.to - TILE.from;
   const width = tile / SHARE;
   const x = (TILE.from + TILE.to) / 2 - width / 2;
   const svg = readFileSync(svgPath, "utf8").replace(/viewBox="[^"]+"/, `viewBox="${x} ${x} ${width} ${width}"`);
-  writeFileSync(out, new Resvg(svg, { fitTo: { mode: "width", value: size } }).render().asPng());
+  render(svg, out, size);
 }
 
 const icons = join(root, "assets/icons");
+const variants = join(root, "assets/icon/variants");
 for (const file of readdirSync(icons).filter((f) => f.endsWith(".svg"))) {
   const id = file.replace(/^nex-icon-/, "").replace(/\.svg$/, "");
-  render(join(icons, file), join(root, "assets/icon/variants", `${id}-macos.png`), 512);
+  renderFull(join(icons, file), join(variants, `${id}.png`), 256);
+  renderMacos(join(icons, file), join(variants, `${id}-macos.png`), 512);
 }
 const byDefault = join(icons, "nex-icon-green-graphite.svg");
-render(byDefault, join(root, "assets/icon/icon-macos.png"), 1024);
-writeFileSync(join(root, "assets/icon/icon.png"), new Resvg(readFileSync(byDefault, "utf8"), { fitTo: { mode: "width", value: 1024 } }).render().asPng());
+renderMacos(byDefault, join(root, "assets/icon/icon-macos.png"), 1024);
+renderFull(byDefault, join(root, "assets/icon/icon.png"), 1024);
