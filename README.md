@@ -1,100 +1,35 @@
-<p align="center"><img src="assets/icons/nex-icon-green-graphite.svg" alt="Nex" width="128"></p>
+<img src="assets/icon/icon.png" alt="" width="96">
 
-<h1 align="center">Nex</h1>
+# Nexu
 
-<p align="center">
-  <b>A cross-platform terminal for macOS, Windows and Linux.</b><br>
-  English · <a href="README.zh-CN.md">简体中文</a>
-</p>
+English · [简体中文](README.zh-CN.md)
 
-<table>
-  <tr><td colspan="2"><img src="website/public/window-sidebar.webp" alt="Nex: sessions in the sidebar, and a tab split into three panes"></td></tr>
-  <tr>
-    <td width="50%"><img src="website/public/window-toolbar.webp" alt="The tabs along the top of the window"></td>
-    <td width="50%"><img src="website/public/window-compact.webp" alt="Compact panes, edge to edge with thin lines between them"></td>
-  </tr>
-</table>
+Nexu is a terminal for Windows, macOS and Linux, forked from [Nex](https://github.com/huacnlee/nex). It groups tabs and split panes into persistent sessions and uses Ghostty's terminal engine. Nexu keeps its settings, sessions and release channel separate from Nex.
 
-Nex is an open-source clone of [Rex](https://www.superlogical.com/rex), built to try out what [NSH](https://nsh.dev) can
-do.
+## Try Nexu
 
-## Install
+Check [Nexu releases](https://github.com/4fuu/nexu/releases) for packages. Until the first release, build from source. The upstream installers install Nex.
 
-macOS (Apple silicon) and Linux (x86_64):
+Install [NSH](https://nsh.dev) 0.10, stable Rust and the [platform dependencies used by CI](.github/workflows/ci.yml). See [Windows development notes](CONTRIBUTING.md#commands) for ConPTY. From a desktop terminal:
 
 ```sh
-curl -fsSL https://huacnlee.github.io/nex/install.sh | sh
+git clone https://github.com/4fuu/nexu.git
+cd nexu
+nsh run
 ```
 
-Windows (x86_64 and arm64), in PowerShell:
+Open a tab with Ctrl+Shift+T (⌘T on macOS) and run `echo Nexu`. See Settings → Shortcuts for the active keymap, including Omarchy on Linux.
 
-```powershell
-irm https://huacnlee.github.io/nex/install.ps1 | iex
-```
+## Windows Glass
 
-Nex then updates itself.
+Choose **Settings → Interface → Appearance → Glass**. Lower **Window tint opacity** to see more of the desktop behind the whole window. Raise **Terminal background opacity** to keep text readable without darkening the toolbar. These controls adjust the two layers of colour, not the system blur radius. Focus the terminal window to see the result.
 
-## Features
+## Development
 
-- **Your programs keep running** when you close the window. Open Nex again and they are where you left them.
-- **Sessions, tabs and splits** to keep each project together.
-- **Share sessions with Rex**: `nexd --rex-listen` serves the Rex control API and terminal stream, so the `rex` CLI and Rex app can use Nex sessions.
-- **Command Palette** for every action: type a few letters of its name.
-- **Agent activity**: see which coding agents are working, waiting for you or done.
-- **Themes**: built-in themes (compatible with Rex's `SuperDesignTokens` format), a theme editor, and import for Rex, Ghostty, or iTerm2 themes.
-- **Ghostty's terminal engine** inside.
+See the [contribution guide](CONTRIBUTING.md), [upstream sync procedure](docs/upstream-sync.md) and [release guide](docs/RELEASING.md).
 
-## Plugins
+## Credits and licensing
 
-Settings ▸ Plugins installs plugins from the [Rex plugin marketplace](https://rexpluginmarketplace.com/) with one press: DiffDeck, Linear, Jira and Homemade. Nex downloads the plugin from its author's GitHub repository, loads it and opens its settings, where you enter what it needs, such as an API key (kept in the macOS Keychain). Its actions appear in the Command Palette, and each can have a shortcut. The same page updates plugins, turns them off and uninstalls them.
+Nexu builds on Jason Lee's [Nex](https://github.com/huacnlee/nex), [Native Shell](https://nsh.dev), [Ghostty](https://ghostty.org) and [Lucide](https://lucide.dev). The design follows [Rex](https://www.superlogical.com/rex). Nexu is independent of Nex and Superlogical.
 
-A Rex window opens as a tab in Nex. Plugins that need the `rex` command, Rex's server or floating panes don't work yet, so the page doesn't list them.
-
-To load a plugin of your own, put it in `~/.config/nex/plugins/<name>/init.lua` (on Windows, `%APPDATA%\nex\plugins\`) and turn it on in Settings ▸ Plugins. `~/.config/nex/init.lua` works too, as in Rex.
-
-## Shortcuts
-
-| Action | macOS | Windows / Linux |
-|---|---|---|
-| Command Palette | ⇧⌘P | Ctrl+Shift+P |
-| New tab | ⌘T | Ctrl+Shift+T |
-| Split right / down | ⌘D / ⇧⌘D | Ctrl+Shift+D / Ctrl+Shift+E |
-| Zoom pane | ⇧⌘Enter | Ctrl+Shift+Z |
-| Change session | ⌘K | Ctrl+Shift+K |
-| Find | ⌘F | Ctrl+Shift+F |
-
-See and change all of them in Settings → Shortcuts, where you can also choose the [Omarchy](https://omarchy.org) keymap
-(the default on Linux).
-
-## Privacy
-
-Nex counts, anonymously, which of its screens are opened and a few actions such as splitting a pane, with its version and
-your system's. It never sends what is in a terminal, nor names or paths. Turn it off in Settings → General → Share
-anonymous usage.
-
-## Uninstall
-
-macOS and Linux:
-
-```sh
-curl -fsSL https://huacnlee.github.io/nex/install.sh | sh -s -- --uninstall
-```
-
-Windows:
-
-```powershell
-& ([scriptblock]::Create((irm https://huacnlee.github.io/nex/install.ps1))) -Uninstall
-```
-
-## Contributing
-
-See [CONTRIBUTING.md](CONTRIBUTING.md).
-
-## Credits
-
-[Native Shell](https://nsh.dev), [Ghostty](https://ghostty.org)'s libghostty-vt, [Lucide](https://lucide.dev) icons, and
-the design and theme palettes of [Rex](https://www.superlogical.com/rex).
-
-The built-in Rex theme palettes and `--super-*` design token definitions (`src/state/rex-themes.json`) are Copyright © Superlogical; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
-
-Nex is an independent project, not affiliated with, endorsed by or supported by Superlogical or the authors of Rex.
+See the [MIT license](LICENSE) and [third-party notices](THIRD_PARTY_NOTICES.md). The built-in Rex theme palettes and `--super-*` design token definitions are Copyright © Superlogical.

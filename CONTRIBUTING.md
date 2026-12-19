@@ -1,19 +1,10 @@
-# Contributing to Nex
+# Contributing to Nexu
 
-Nex is a TSX app on [NSH](https://nsh.dev) with Rust of its own: a session server and a libghostty terminal view.
+Nexu is a TSX app on [NSH](https://nsh.dev) with a Rust session server and a libghostty terminal view. Internal crate and module names retain the `nex` prefix to simplify [syncing with Nex](docs/upstream-sync.md).
 
-## Design follows Rex
+## Design references
 
-Nex is a clone of [Rex](https://www.superlogical.com/rex). Its interaction design and UI design follow Rex on purpose:
-layout, spacing, colours, controls, tabs and their hover and close buttons, menus, shortcuts and how each of them
-behaves. Rex's screenshots and the specs in `docs/design` are the reference.
-
-We don't accept changes to Rex's design, even when they look like an improvement: a pull request that makes Nex look
-or behave differently from Rex will be closed. Welcome instead:
-
-- Fixes where Nex differs from Rex. Show the Rex screenshot, or the spec in `docs/design`, it should match.
-- Bug fixes and performance work that leave the design as it is.
-- Platform support Rex lacks (Windows, Linux), kept as close to Rex's look and feel as the platform allows.
+Use the [Rex](https://www.superlogical.com/rex) screenshots and specs in `docs/design` as the baseline. For Nexu-specific changes such as Windows Glass controls, explain the platform need and show how the change fits the existing interface.
 
 ## Layout
 
@@ -38,7 +29,7 @@ docs/performance.md     benchmarks and how to rerun them
 
 ## How it works
 
-- **Session server** (`nex-core::server`). It runs inside the app, or as `nexd` when installed, so programs outlive
+- **Session server** (`nex-core::server`). It runs inside the app, or as `nexud` when installed, so programs outlive
   the window. Each pane is a program in a pseudo-terminal (ConPTY on Windows) with an emulator thread owning its
   libghostty terminal: it answers the program's queries, records title, directory (OSC 7), prompts (OSC 133),
   notifications (OSC 9/777), progress (OSC 9;4) and activity (OSC 7501), and streams output to the app. Attaching
@@ -55,47 +46,39 @@ docs/performance.md     benchmarks and how to rerun them
 nsh check                    # cargo check + TypeScript
 nsh run                      # the app (Win32 on Windows)
 scripts/demo.sh              # demo mode for recording (scripts/demo.ps1 on Windows), see below
-NEX_HOME=$TMP/nex NEX_NO_DAEMON=1 nsh test        # headless behavior tests, isolated from your own sessions
+NEXU_HOME="$(mktemp -d)" NEXU_NO_DAEMON=1 nsh test  # headless tests in a separate session directory
 nsh test tests/visual.test.tsx --target windows   # screenshots of the real window
-cd crates/nex-core && cargo test                  # core: protocol, emulator, layout, server
-cd ext/nex-native && cargo test                   # terminal view: paint, keys
-cd crates/nexd && cargo build --release           # the session server; put nexd beside the app or on PATH
+cargo test --manifest-path crates/nex-core/Cargo.toml
+cargo test --manifest-path ext/nex-native/Cargo.toml
+cargo build --release --manifest-path crates/nexd/Cargo.toml  # put nexud beside the app
 ```
 
-Demo mode (`scripts/demo.sh`, `scripts/demo.ps1`) builds `crates/nex-demo` and starts Nex with `NEX_DEMO` naming it,
-on a throwaway `NEX_HOME` and server: three sessions of scripted work around NSH (an agent working on it beside an
+Demo mode (`scripts/demo.sh`, `scripts/demo.ps1`) builds `crates/nex-demo` and starts Nexu with `NEXU_DEMO` naming it,
+on a throwaway `NEXU_HOME` and server: three sessions of scripted work around NSH (an agent working on it beside an
 introduction to it and its example app hot reloading, packaging for six platforms, git), an agent waiting for a
 permission (Enter answers it), a deploy. Nothing of your own sessions, paths or host name shows.
 
-Environment: `NEX_HOME` (where the server writes its endpoint), `NEX_NO_DAEMON` (never start `nexd`),
-`NEX_SHELL` (the shell new panes start), `NEX_SERVER_BIN` (where `nexd` is), `NEX_REX_LISTEN` (Rex control
-endpoints, like `nexd --rex-listen`), `NEX_REX_ALLOW_ANONYMOUS` (allow non-loopback TCP Rex listeners).
+Environment: `NEXU_HOME` (where the server writes its endpoint), `NEXU_NO_DAEMON` (never start `nexud`), `NEXU_SHELL` (the shell new panes start), `NEXU_SERVER_BIN` (where `nexud` is), `NEXU_REX_LISTEN` (Rex control endpoints), `NEXU_REX_ALLOW_ANONYMOUS` (allow non-loopback TCP Rex listeners).
 
-`nexd --rex-listen unix://PATH` (or `HOST:PORT`, plus `--rex-allow-anonymous` for non-loopback TCP) serves the Rex
+`nexud --rex-listen unix://PATH` (or `HOST:PORT`, plus `--rex-allow-anonymous` for non-loopback TCP) serves the Rex
 control API and terminal data stream (`rex.data.terminal.v1`) for the `rex` CLI and Rex app. The Rex protocol has no
 transport authentication; keep TCP listeners on loopback or behind a trusted tunnel. The endpoint also appears in
-`nexd --status`.
+`nexud --status`.
 
 On Windows MSVC, libghostty-vt's prebuilt library links with `rust-lld` (`.cargo/config.toml`); no Zig is needed.
 
-On Windows, Nex runs shells through the current ConPTY (Microsoft's `conpty.dll` and `OpenConsole.exe`), not the one
+On Windows, Nexu runs shells through the current ConPTY (Microsoft's `conpty.dll` and `OpenConsole.exe`), not the one
 Windows ships, which mangles a prompt's OSC 133 marks (Nushell then scrolls the screen a line per key typed).
-`scripts/fetch-conpty.sh <dir>` puts it beside a program: the release does it for `Nex.exe`; do it once for the
-development host (`.nsh/rust/target/debug`) and beside `nexd.exe` when you install it.
+`scripts/fetch-conpty.sh <dir>` puts it beside a program: the release does it for `Nexu.exe`; do it once for the
+development host (`.nsh/rust/target/debug`) and beside `nexud.exe` when you install it.
 
 ## Releases
 
-A tag `vX.Y.Z` builds the packages and publishes the release (`.github/workflows/release.yml`), with the updater's
-manifest: `latest.json`, signed with the key whose public half is `nsh.json`'s `updater.publicKey`. Installed apps
-check it at `releases/latest/download/latest.json` and refuse an unsigned or altered one. The secret half is the
-repository secret `NEX_UPDATE_KEY` (the text of `nsh keygen`'s `.secret` file); keep a copy offline: a new key means
-installed apps stop updating until they are reinstalled.
+Follow the [Nexu release guide](docs/RELEASING.md) for versioning, package checks and updater signing. Never reuse Nex's update configuration.
 
 ## Website
 
-`website/` is https://huacnlee.github.io/nex/ (Astro, with [Bun](https://bun.sh)): `bun install`, then `bun run dev`,
-`bun run build` and `bun run test`. `.github/workflows/website.yml` publishes it from `main`. It serves the repository's
-own `install.sh` and `install.ps1`.
+In `website/`, use [Bun](https://bun.sh) to run `bun install`, then `bun run dev`, `bun run build` and `bun run test`. The Website workflow checks changes automatically. Only a manual run from `main` can publish the site and installers.
 
 ## Rules
 
@@ -124,11 +107,11 @@ responsible for the result. Before opening one:
   `cargo test` for `crates/nex-core` and `ext/nex-native`.
 - A visible change has before / after screenshots of the real window (`--target windows` or `macos`), and, where it
   follows Rex's design, the screenshot in `docs/screenshots` it was measured against.
-- The pull request title says what changed for someone using Nex: release notes are made from pull request titles.
+- The pull request title says what changed for someone using Nexu.
 
 The description follows `.github/pull_request_template.md`. A change to the session server's protocol
 (`crates/nex-core/src/proto.rs`) says so: new requests are appended at the end of `Request` (postcard numbers them by
-position), and a running `nexd` must be restarted for the app to use them.
+position), and a running `nexud` must be restarted for the app to use them.
 
 ## Commits and pull request titles
 
@@ -138,12 +121,12 @@ Commit subjects and pull request titles name the area first, then say what chang
 <area>: <What the change does>
 ```
 
-- The area is the part of Nex the change is mostly about, in lower case: `panes`, `sidebar`, `toolbar`, `palette`,
+- The area is the part of Nexu the change is mostly about, in lower case: `panes`, `sidebar`, `toolbar`, `palette`,
   `settings`, `onboarding`, `keymap` (commands and shortcuts), `theme` (tokens and colours), `ui` (the design
   system in `src/ui`), `terminal` (`ext/nex-native`), `server` (`crates/nex-core`, `nexd`), `windows`, `macos`,
   `update`, `docs`, `ci`. Name one area only: when a change spans several, name the part it is mostly about.
 - The sentence starts with a capital letter, uses the imperative mood, has no trailing period and fits in about 72
-  characters with its area. It says what the change does for someone using Nex, not which files moved:
+  characters with its area. It says what the change does for someone using Nexu, not which files moved:
   `panes: Dock a pane dragged onto another's edge`, not `panes: Update Panes.tsx`.
 - No conventional prefixes (`fix:`, `feat:`, `chore:`). Pull requests are squash merged and GitHub appends their
   number: `sidebar: Resize by dragging its edge (#12)`.

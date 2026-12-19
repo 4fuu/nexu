@@ -1,88 +1,35 @@
-<p align="center"><img src="assets/icons/nex-icon-green-graphite.svg" alt="Nex" width="128"></p>
+<img src="assets/icon/icon.png" alt="" width="96">
 
-<h1 align="center">Nex</h1>
+# Nexu
 
-<p align="center">
-  <b>跨平台终端，支持 macOS、Windows 和 Linux。</b><br>
-  <a href="README.md">English</a> · 简体中文
-</p>
+[English](README.md) · 简体中文
 
-<table>
-  <tr><td colspan="2"><img src="website/public/window-sidebar.webp" alt="Nex：侧栏里的会话，以及分成三个面板的标签页"></td></tr>
-  <tr>
-    <td width="50%"><img src="website/public/window-toolbar.webp" alt="标签页排在窗口顶部"></td>
-    <td width="50%"><img src="website/public/window-compact.webp" alt="紧凑模式：面板铺到窗口边缘，之间只有细线"></td>
-  </tr>
-</table>
+Nexu 是基于 [Nex](https://github.com/huacnlee/nex) 的独立终端，支持 Windows、macOS 和 Linux。它使用 Ghostty 终端引擎，支持持久会话、标签页和分屏。Nexu 与 Nex 分别管理设置、会话和更新渠道。
 
-Nex 是一个 [Rex](https://www.superlogical.com/rex) 的开源克隆版本，用于实验 [NSH](https://nsh.dev) 的能力。
+## 运行 Nexu
 
-## 安装
+安装包见 [Nexu 发布页](https://github.com/4fuu/nexu/releases)。首次发布前请从源码运行。上游的安装脚本会安装 Nex。
 
-macOS（Apple 芯片）和 Linux（x86_64）：
+安装 [NSH](https://nsh.dev) 0.10、稳定版 Rust 和 [CI 中对应平台的依赖](.github/workflows/ci.yml)。Windows 用户请先查看 [ConPTY 配置说明](CONTRIBUTING.md#commands)。在桌面环境的终端中运行：
 
 ```sh
-curl -fsSL https://huacnlee.github.io/nex/install.sh | sh
+git clone https://github.com/4fuu/nexu.git
+cd nexu
+nsh run
 ```
 
-Windows（x86_64 和 arm64），在 PowerShell 中运行：
+按 Ctrl+Shift+T（macOS 上按 ⌘T）新建标签页，运行 `echo Nexu`，应看到 `Nexu`。当前快捷键可在 Settings → Shortcuts 查看，Linux 默认使用 Omarchy 键位。
 
-```powershell
-irm https://huacnlee.github.io/nex/install.ps1 | iex
-```
+## 调整 Windows 玻璃效果
 
-之后 Nex 会自行更新。
-
-## 功能
-
-- **关闭窗口，程序不会停。** 再次打开 Nex，一切还在原来的位置。
-- **会话、标签页和分屏**，把每个项目的终端放在一起。
-- **命令面板**，输入几个字母就能找到任何操作。
-- **代理状态**，一眼看出哪个编码代理在工作、在等你，或者已经完成。
-- **主题**，内置兼容 Rex `SuperDesignTokens` 格式的主题与主题编辑器，也支持导入 Rex、Ghostty 与 iTerm2 主题。
-- **内置 Ghostty 的终端引擎。**
-
-## 快捷键
-
-| 操作 | macOS | Windows / Linux |
-|---|---|---|
-| 命令面板 | ⇧⌘P | Ctrl+Shift+P |
-| 新建标签页 | ⌘T | Ctrl+Shift+T |
-| 向右 / 向下分屏 | ⌘D / ⇧⌘D | Ctrl+Shift+D / Ctrl+Shift+E |
-| 放大面板 | ⇧⌘Enter | Ctrl+Shift+Z |
-| 切换会话 | ⌘K | Ctrl+Shift+K |
-| 查找 | ⌘F | Ctrl+Shift+F |
-
-全部快捷键都可以在“设置 → 快捷键”中查看和修改，也可以在那里换成 [Omarchy](https://omarchy.org) 键位（Linux 默认使用）。
-
-## 隐私
-
-Nex 会匿名统计打开了哪些界面，以及分屏等少量操作，并附上 Nex 和系统的版本。终端里的内容、名称和路径都不会发送。
-可以在 Settings → General → Share anonymous usage 关闭。
-
-## 卸载
-
-macOS 和 Linux：
-
-```sh
-curl -fsSL https://huacnlee.github.io/nex/install.sh | sh -s -- --uninstall
-```
-
-Windows：
-
-```powershell
-& ([scriptblock]::Create((irm https://huacnlee.github.io/nex/install.ps1))) -Uninstall
-```
+在 **Settings → Interface → Appearance** 选择 **Glass**。调低 **Window tint opacity** 可以让整个窗口透出更多桌面背景。文字看不清时，单独调高 **Terminal background opacity** 就能加深终端底色，不影响工具栏。两个滑块调节的是两层底色的不透明度，系统的模糊半径不变。切回终端窗口查看效果。
 
 ## 参与开发
 
-见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+查看[贡献指南](CONTRIBUTING.md)、[上游同步流程](docs/upstream-sync.md)和[发布说明](docs/RELEASING.md)。
 
-## 致谢
+## 致谢与许可
 
-[Native Shell](https://nsh.dev)、[Ghostty](https://ghostty.org) 的 libghostty-vt、[Lucide](https://lucide.dev) 图标，以及
-[Rex](https://www.superlogical.com/rex) 的设计与主题配色方案。
+Nexu 基于 Jason Lee 的 [Nex](https://github.com/huacnlee/nex)、[Native Shell](https://nsh.dev)、[Ghostty](https://ghostty.org) 和 [Lucide](https://lucide.dev)，界面设计参考 [Rex](https://www.superlogical.com/rex)。Nexu 独立于 Nex 和 Superlogical。
 
-内置的 Rex 主题色板与 `--super-*` 设计 token 定义（`src/state/rex-themes.json`）版权归 Superlogical 所有，详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
-
-Nex 是独立项目，与 Superlogical 及 Rex 的作者没有关联，也未获得其认可或支持。
+详见 [MIT 许可证](LICENSE)和[第三方声明](THIRD_PARTY_NOTICES.md)。内置的 Rex 主题色板与 `--super-*` 设计 token 定义版权归 Superlogical 所有。
