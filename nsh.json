@@ -1,8 +1,8 @@
 {
-  "name": "Nex",
-  "id": "com.huacnlee.nex",
-  "version": "0.3.0",
-  "build": 1,
+  "name": "Nexu",
+  "id": "com.4fuu.nexu",
+  "version": "2026.1219.1",
+  "build": 254401,
   "appearance": "system",
   "theme": "theme.json",
   "icon": {
@@ -17,9 +17,5 @@
     "nsh-icon": "^0.2.4",
     "nsh-icon-lucide": "^0.2.4",
     "nsmetry": "^0.1.1"
-  },
-  "updater": {
-    "github": "huacnlee/nex",
-    "publicKey": "DPbPbZIWiulNo1fuxHNDLAvk0k6ZDN8ORWMBwS+pB/s="
   }
 }

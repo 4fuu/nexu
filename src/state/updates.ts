@@ -1,10 +1,14 @@
-// Updates of the app itself (Settings ▸ General, "Check for Updates…"):
+// Updates of Nexu itself (Settings ▸ General, "Check for Updates…"):
 // checked at launch and every few hours from the GitHub releases named in
 // nsh.json's "updater", downloaded in the background, and installed when
-// the app quits or on "Install Update and Relaunch". Sessions run in the
-// server, so a relaunch keeps them going.
+// the app quits or on "Install Update and Relaunch". A build whose nsh.json
+// has no "updater" (the committed file) has updates disabled. A Scoop
+// install is upgraded by Scoop itself and never replaces its own files.
+// Sessions live in nexud when a detached server is present; in embedded
+// mode they end with the app, so updates there never schedule an automatic
+// install on quit and never promise that running sessions are kept.
 
-import { computed, openUrl, signal } from "nsh";
+import { appInfo, computed, openUrl, signal } from "nsh";
 import { checkForUpdate, downloadUpdate, installAndRestart, installOnQuit, shellInfo, type AppUpdate } from "nsh/updater";
 import { Nex } from "nex-native";
 import { setSetting, settings } from "./settings";
@@ -13,6 +17,8 @@ import { showToast } from "./toasts";
 export type UpdateState =
   /** A development run, or a build without an updater: nothing to check. */
   | { kind: "unavailable" }
+  /** Managed by Scoop: only `scoop update nexu` upgrades it. */
+  | { kind: "scoop" }
   | { kind: "idle" }
   | { kind: "checking" }
   | { kind: "upToDate" }
@@ -37,17 +43,28 @@ export interface UpdateNotice {
   action?: string;
 }
 
+const SCOOP_HINT = "Run scoop update nexu to update Nexu.";
+
 /** What the update notice says now; null: none. */
 export const updateNotice = computed((): UpdateNotice | null => {
   const s = updateState();
   if (!telling()) return null;
   switch (s.kind) {
     case "available":
-      return { text: `Nex ${s.update.version} is available`, busy: false, ready: false, action: s.update.canInstall ? "Update Now" : "Download" };
+      return { text: `Nexu ${s.update.version} is available`, busy: false, ready: false, action: s.update.canInstall ? "Update Now" : "Download" };
     case "downloading":
       return { text: s.progress ? `Downloading update… ${Math.round(s.progress * 100)}%` : "Downloading update…", busy: true, ready: false };
     case "ready":
-      return { text: "Update ready. Your terminal tabs won't be lost", busy: false, ready: true, action: "Relaunch Now" };
+      return {
+        text: hasDetachedServer()
+          ? s.onQuit ? "Update ready. It installs when Nexu quits." : "Update ready. Restart Nexu to finish."
+          : "Update ready. Restarting ends running sessions.",
+        busy: false,
+        ready: true,
+        action: "Relaunch Now",
+      };
+    case "scoop":
+      return { text: SCOOP_HINT, busy: false, ready: false };
     default:
       return null;
   }
@@ -66,7 +83,7 @@ export function installedVersion(): string | null {
 }
 
 /** This build's version: the packaged app's version when installed, else
- * the native crate's version in a development run. */
+ * the version the app was built with. */
 export function appVersion(): string {
   try {
     const v = shellInfo().version;
@@ -74,12 +91,48 @@ export function appVersion(): string {
   } catch {
     // Development run or test without nsh/updater.
   }
+  try {
+    const v = appInfo().version;
+    if (v) return v;
+  } catch {
+    // Test without app info.
+  }
   return Nex.version();
 }
 
-/** Whether this run can update itself at all (a packaged build). */
+/** Whether this run can update itself at all (a packaged build with updater config). */
 export function updatesAvailableHere(): boolean {
   return installedVersion() != null;
+}
+
+/** A Scoop-managed executable lives under <root>/scoop/apps/nexu/ (or any
+ * custom Scoop root's apps/nexu/current or versioned directory). */
+export function isScoopPath(path: string | null | undefined): boolean {
+  if (!path) return false;
+  const normalized = path.replace(/\\/g, "/").toLowerCase();
+  return (
+    normalized.includes("/scoop/apps/nexu/") ||
+    normalized.startsWith("scoop/apps/nexu/") ||
+    /(?:^|\/)apps\/nexu\/(?:current|\d{4}\.\d{1,4}\.\d{1,2})\//.test(normalized)
+  );
+}
+
+function serverBinary(): string | null {
+  try {
+    return Nex.serverBinary() ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** Whether this app was installed by Scoop (which owns its upgrades). */
+export function isScoopInstall(): boolean {
+  return isScoopPath(serverBinary());
+}
+
+/** Whether sessions run in a server outside this app process. */
+export function hasDetachedServer(): boolean {
+  return serverBinary() !== null;
 }
 
 const HOURS = 60 * 60 * 1000;
@@ -95,8 +148,19 @@ export function startUpdates() {
     updateState.set({ kind: "unavailable" });
     return;
   }
+  if (isScoopInstall()) {
+    updateState.set({ kind: "scoop" });
+    return;
+  }
   setTimeout(() => void checkForUpdates({ quiet: true }), 8000);
   setInterval(() => void checkForUpdates({ quiet: true }), INTERVAL);
+}
+
+function tellScoop(quiet: boolean) {
+  updateState.set({ kind: "scoop" });
+  if (quiet) return;
+  telling.set(true);
+  showToast({ kind: "info", title: "Updates are managed by Scoop", body: SCOOP_HINT }, 5000);
 }
 
 /**
@@ -106,6 +170,10 @@ export function startUpdates() {
  */
 export async function checkForUpdates(opts: { quiet?: boolean } = {}): Promise<void> {
   if (busy) return;
+  if (isScoopInstall()) {
+    tellScoop(opts.quiet ?? false);
+    return;
+  }
   const st = updateState();
   // A downloaded update stays ready; checking again would only find it again.
   if (st.kind === "ready" || st.kind === "downloading") {
@@ -114,7 +182,9 @@ export async function checkForUpdates(opts: { quiet?: boolean } = {}): Promise<v
   }
   if (!updatesAvailableHere()) {
     updateState.set({ kind: "unavailable" });
-    if (!opts.quiet) showToast({ kind: "info", title: "Updates are checked in installed builds" }, 3000);
+    if (!opts.quiet) {
+      showToast({ kind: "info", title: "Updates are disabled in this build", body: "This build has no update source configured." }, 3500);
+    }
     return;
   }
   busy = true;
@@ -124,7 +194,7 @@ export async function checkForUpdates(opts: { quiet?: boolean } = {}): Promise<v
     setSetting("lastUpdateCheck", Date.now());
     if (!found) {
       updateState.set({ kind: "upToDate" });
-      if (!opts.quiet) showToast({ kind: "success", title: "Nex is up to date" }, 2500);
+      if (!opts.quiet) showToast({ kind: "success", title: "Nexu is up to date" }, 2500);
       return;
     }
     if (found.canInstall && settings().autoDownloadUpdates) {
@@ -145,6 +215,10 @@ export async function checkForUpdates(opts: { quiet?: boolean } = {}): Promise<v
 
 async function download(update: AppUpdate, quiet: boolean): Promise<boolean> {
   if (busy) return false;
+  if (isScoopInstall()) {
+    tellScoop(quiet);
+    return false;
+  }
   busy = true;
   if (!quiet) telling.set(true);
   updateState.set({ kind: "downloading", update, progress: 0 });
@@ -153,7 +227,9 @@ async function download(update: AppUpdate, quiet: boolean): Promise<boolean> {
       updateState.set({ kind: "downloading", update, progress: total ? received / total : null });
     });
     let onQuit = false;
-    if (settings().autoInstallUpdates) {
+    // An embedded server ends with the app, and Scoop owns its installation:
+    // never schedule either to replace the app in the background on quit.
+    if (settings().autoInstallUpdates && hasDetachedServer() && !isScoopInstall()) {
       await installOnQuit();
       onQuit = true;
     }
@@ -172,24 +248,33 @@ async function download(update: AppUpdate, quiet: boolean): Promise<boolean> {
 
 /** Downloads the update found (when it has not been) and relaunches into it.
  * Where this run cannot replace the app (`canInstall` false: a read-only or
- * translocated location), it opens the update's download page instead. */
+ * translocated location), it opens the Nexu releases page instead. */
 export async function installUpdate(): Promise<void> {
+  if (isScoopInstall()) {
+    tellScoop(false);
+    return;
+  }
   const st = updateState();
   if (st.kind === "available") {
     if (!st.update.canInstall) {
-      void openUrl(st.update.url ?? "https://github.com/huacnlee/nex/releases/latest");
+      void openUrl(st.update.url ?? "https://github.com/4fuu/nexu/releases/latest");
       return;
     }
     if (!(await download(st.update, false))) return;
   } else if (st.kind !== "ready") {
     return;
   }
+  if (isScoopInstall()) return;
   try {
     await installAndRestart();
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
     updateState.set({ kind: "error", message });
-    showToast({ kind: "error", title: "Couldn't install the update", body: message }, 5000);
+    showToast({
+      kind: "error",
+      title: "Couldn't install the update",
+      body: `${message} Nexu was left as it was; close programs or end sessions that may lock it, then try again later.`,
+    }, 6000);
   }
 }
 

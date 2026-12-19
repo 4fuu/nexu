@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Puts Microsoft's current ConPTY (conpty.dll and OpenConsole.exe, from the
-# Windows Terminal project, MIT licensed) next to Nex.exe or nexd.exe.
+# Windows Terminal project, MIT licensed) next to Nexu.exe or nexud.exe.
 #
 # Why: portable-pty loads a conpty.dll found beside the program before the
 # one Windows ships. The system's ConPTY reorders a shell's output around
@@ -9,7 +9,7 @@
 # line. The current ConPTY passes the shell's own sequences through, as
 # Windows Terminal and WezTerm run it.
 #
-#   scripts/fetch-conpty.sh <directory of Nex.exe or nexd.exe> [x64|arm64]
+#   scripts/fetch-conpty.sh <directory of Nexu.exe or nexud.exe> [x64|arm64]
 
 set -euo pipefail
 
