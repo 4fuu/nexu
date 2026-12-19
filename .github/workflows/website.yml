@@ -1,4 +1,4 @@
-# Builds and tests website/, and publishes it to https://huacnlee.github.io/nex/ from main.
+# Check the site on changes. Publish only on an explicit request from main.
 name: Website
 
 on:
@@ -43,7 +43,7 @@ jobs:
           path: website/dist
 
   deploy:
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
     needs: build
     runs-on: ubuntu-latest
     permissions:
