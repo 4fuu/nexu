@@ -4,13 +4,13 @@
 // defaults, and Revert returns to them. The filter finds commands by name
 // or by key ("ctrl+shift+t").
 
-import { cleanup, computed, platform, signal, Text, View, type KeyEvent } from "nsh";
-import { Menu } from "nsh/desktop";
+import { cleanup, computed, platform, signal, Text, View, type KeyEvent, type ViewRef } from "nsh";
+import { currentWindow, Menu } from "nsh/desktop";
 import { bindingsOf, commands, KEYMAPS, SUPER_KEYS, type Command, type CommandGroup } from "../state/commands";
 import { fuzzy } from "../state/fuzzy";
 import { setSetting, settings } from "../state/settings";
 import { recordingShortcut } from "../state/ui";
-import { Card, Footnote, IconButton, PopupSelect, Row, SearchField, Section, ShortcutChip, shortcutLabel } from "../ui";
+import { Card, closeWindowMenuFor, drawnMenus, Footnote, IconButton, MenuItem, openWindowMenu, PopupSelect, popupMenuWidth, Row, SearchField, Section, ShortcutChip, shortcutLabel } from "../ui";
 
 const GROUP_ORDER: CommandGroup[] = ["Window", "App", "Session", "Tab", "Pane", "Edit", "Find", "View"];
 
@@ -193,4 +193,62 @@ export function ShortcutsPage() {
 /** The Shortcuts page's Configuration menu (the title bar's "…"). */
 export function shortcutsMenu() {
   return Menu.popup([{ label: "Reset All Shortcuts", disabled: Object.keys(settings().shortcuts).length === 0, onSelect: () => setSetting("shortcuts", {}) }]);
+}
+
+/** The Shortcuts page's Configuration button: the drawn menu on Windows,
+ * the system's native menu elsewhere. */
+export function ShortcutsConfigButton() {
+  const windows = drawnMenus();
+  const windowId = windows ? currentWindow().id : "settings";
+  let buttonRef: ViewRef | null = null;
+  let menuId: number | null = null;
+  cleanup(() => {
+    if (menuId != null) closeWindowMenuFor(windowId, menuId, "unmount");
+  });
+  const disabled = () => Object.keys(settings().shortcuts).length === 0;
+  const openAt = (x: number, y: number) => {
+    const width = popupMenuWidth(["Reset All Shortcuts"]);
+    menuId = openWindowMenu(windowId, {
+      x,
+      y,
+      width,
+      maxWidth: width,
+      onClose: (reason) => {
+        if (reason === "cancel") buttonRef?.focus();
+        menuId = null;
+      },
+      content: (
+        <MenuItem
+          testID="shortcuts-reset"
+          label="Reset All Shortcuts"
+          disabled={disabled()}
+          onSelect={() => setSetting("shortcuts", {})}
+        />
+      ),
+    });
+  };
+  const openBelow = () => {
+    void (buttonRef as ViewRef | null)?.measure().then((m) => {
+      if (!m) return;
+      openAt(m.pagePosition.x, m.pagePosition.y + m.bounds.size.height);
+    });
+  };
+  return (
+    <IconButton
+      ref={windows ? (r) => (buttonRef = r) : undefined}
+      variant="toolbar"
+      icon="dots"
+      label="Configuration"
+      testID="shortcuts-menu"
+      onPress={() => {
+        if (windows) openBelow();
+        else void shortcutsMenu();
+      }}
+      onContextMenu={
+        windows
+          ? (e) => openAt(e.pagePosition.x, e.pagePosition.y)
+          : undefined
+      }
+    />
+  );
 }

@@ -5,7 +5,7 @@
 // pop-up menus: 10 pt corners, 4 pt inset, 24 pt rows, 13 pt labels, the
 // menu tokens and the accent highlight with a white label.
 
-import { Text, View, type JSX } from "nsh";
+import { platform, signal, Text, View, windowSize, type JSX } from "nsh";
 import {
   ContextMenu as BaseContextMenu,
   MenuItem as BaseMenuItem,
@@ -15,6 +15,11 @@ import {
 import { Icon } from "./icon";
 import { shortcutLabel } from "./panel";
 import { duration, motion, shadow } from "./tokens";
+
+/** The app's drawn menus replace the system's native popup menus on Windows. */
+export function drawnMenus(): boolean {
+  return platform.os === "windows";
+}
 
 const POPUP = "rounded-[10px] border border-menu-border bg-menu p-1";
 const ROW =
@@ -48,6 +53,108 @@ export function menuWidth(titles: string[], extra = 0, shortcuts: (string | null
   const title = Math.max(0, ...titles.map(textWidth));
   const shortcut = Math.max(0, ...shortcuts.map((s) => (s ? textWidth(shortcutLabel(s) ?? s) + 16 : 0)));
   return Math.min(420, Math.max(180, Math.ceil(title + shortcut) + 28 + extra));
+}
+
+/** A menu's width for these rows, kept inside the current window with an
+ * 8 pt margin on either side. */
+export function popupMenuWidth(titles: string[], extra = 0, shortcuts: (string | null | undefined)[] = []): number {
+  return Math.min(menuWidth(titles, extra, shortcuts), Math.max(140, windowSize().width - 16));
+}
+
+/** An open menu hosted by one window: positioned by its anchor point in
+ * window coordinates, with its own content and close callback. */
+export interface WindowMenuRequest {
+  x: number;
+  y: number;
+  width: number;
+  maxWidth?: number;
+  content?: JSX.Element;
+  onClose?: (reason?: string) => void;
+}
+
+interface OpenWindowMenu extends WindowMenuRequest {
+  id: number;
+}
+
+const windowMenus = signal<Record<string, OpenWindowMenu | null>>({});
+let nextWindowMenu = 0;
+
+/** Opens (or replaces) the drawn menu in `windowId`. Returns its id. */
+export function openWindowMenu(windowId: string, request: WindowMenuRequest): number {
+  const previous = windowMenus()[windowId];
+  const id = ++nextWindowMenu;
+  if (previous) {
+    windowMenus.update((m) => ({ ...m, [windowId]: null }));
+    previous.onClose?.("replace");
+  }
+  windowMenus.update((m) => ({ ...m, [windowId]: { ...request, id } }));
+  return id;
+}
+
+export function closeWindowMenu(windowId: string, reason?: string) {
+  const menu = windowMenus()[windowId];
+  if (!menu) return;
+  windowMenus.update((m) => ({ ...m, [windowId]: null }));
+  menu.onClose?.(reason);
+}
+
+/** Closes the window's menu only if `id` is the menu still open. */
+export function closeWindowMenuFor(windowId: string, id: number, reason?: string) {
+  if (windowMenus()[windowId]?.id !== id) return;
+  closeWindowMenu(windowId, reason);
+}
+
+/** Whether this window has a drawn menu open (its content is locked to
+ * pointer input while true). */
+export function menuLocked(windowId: string): boolean {
+  return !!windowMenus()[windowId];
+}
+
+/** The menu layer a window renders once at its root, outside its locked
+ * content: its invisible anchor sits at the menu point in window points. */
+export function MenuHost(props: { window: string }) {
+  const current = () => windowMenus()[props.window] ?? null;
+  return (
+    <ContextMenu
+      open={!!current()}
+      onOpenChange={(next, reason) => {
+        if (!next) closeWindowMenu(props.window, reason);
+      }}
+      width={current()?.width ?? 180}
+      maxWidth={current()?.maxWidth}
+      trigger={
+        <View
+          class="absolute"
+          style={{
+            left: current()?.x ?? 0,
+            top: Math.max(0, (current()?.y ?? 1) - 1),
+            width: 1,
+            height: 1,
+            opacity: 0,
+            pointerEvents: "none",
+          }}
+        />
+      }
+    >
+      {current()?.content ?? null}
+    </ContextMenu>
+  );
+}
+
+/** The full-window press catcher under an open menu: a press outside the
+ * menu reaches this instead of the app content, closing the menu first. */
+export function MenuScrim(props: { window: string }) {
+  return (
+    <>
+      {menuLocked(props.window) ? (
+        <View
+          testID={`${props.window}-menu-scrim`}
+          class="absolute inset-0"
+          onPress={() => closeWindowMenu(props.window, "pressOutside")}
+        />
+      ) : null}
+    </>
+  );
 }
 
 /** A menu that opens on secondary click (or a controlled `open`), or at

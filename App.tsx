@@ -22,7 +22,7 @@ import { startAppMenu } from "./src/state/appMenu";
 import { demoMode, startDemo } from "./src/state/demo";
 import { toasts } from "./src/state/toasts";
 import { mainWindow, overlay, ownWindowControls, windowFocused } from "./src/state/ui";
-import { color, glassBackdrop, glassGround, glassOn, windowMaterial } from "./src/ui";
+import { color, glassBackdrop, glassGround, glassOn, menuLocked, MenuHost, MenuScrim, windowMaterial } from "./src/ui";
 import { Toolbar } from "./src/workspace/Toolbar";
 import { EmptyState, PaneArea } from "./src/workspace/Panes";
 import { SessionSidebar, sidebarOpen, sidebarResizeEnd, sidebarResizeMove, sidebarSide } from "./src/workspace/Sidebar";
@@ -215,77 +215,84 @@ function Workspace() {
       style={glassOn() ? glassGround(color("chrome"), windowFocused()) : undefined}
       macos={{ backdrop: glassOn() ? glassBackdrop() : undefined }}
       testID="workspace"
-      // A pane dragged past the pane area: its moves and release.
-      onMouseMove={paneDragMove}
-      onMouseUp={paneDragEnd}
     >
-      {layoutMode() === "left" || layoutMode() === "right" ? (
-        // Rex's sidebar layout: the sidebar the window's full height on its
-        // side, the panes from the window's top beside it, no toolbar.
-        <View
-          class={`flex-1 ${layoutMode() === "right" ? "flex-row-reverse" : "flex-row"}`}
-          onMouseMove={sidebarResizeMove}
-          onMouseUp={sidebarResizeEnd}
-        >
-          <SessionSidebar />
-          {/* Compact: the panes run to the window's edges, hairlines between. */}
+      <MenuHost window="main" />
+      <View
+        class="flex-1"
+        style={menuLocked("main") ? { pointerEvents: "none" } : undefined}
+        // A pane dragged past the pane area: its moves and release.
+        onMouseMove={paneDragMove}
+        onMouseUp={paneDragEnd}
+      >
+        {layoutMode() === "left" || layoutMode() === "right" ? (
+          // Rex's sidebar layout: the sidebar the window's full height on its
+          // side, the panes from the window's top beside it, no toolbar.
           <View
-            class="flex-1"
-            style={compactPanes() ? undefined : layoutMode() === "right" ? { paddingTop: 8, paddingLeft: 8, paddingBottom: 8 } : { paddingTop: 8, paddingRight: 8, paddingBottom: 8 }}
+            class={`flex-1 ${layoutMode() === "right" ? "flex-row-reverse" : "flex-row"}`}
+            onMouseMove={sidebarResizeMove}
+            onMouseUp={sidebarResizeEnd}
           >
-            {/* On the right, the window's buttons are the sidebar's, and on
-                macOS the traffic lights sit over the first pane's header;
-                with the sidebar hidden (Compact), both are the panes'. */}
-            <PaneArea
-              windowControls={(layoutMode() === "left" || !sidebarOpen()) && ownWindowControls}
-              titleBar
-              leadingInset={layoutMode() === "right" || !sidebarOpen() ? trafficLightsInset : 0}
-            />
-            <Onboarding />
-          </View>
-        </View>
-      ) : layoutMode() === "below" ? (
-        // The tab bar under the panes: the panes start at the window's top
-        // (its buttons in the top right pane's header), the bar at its foot.
-        <>
-          <View
-            class={`flex-1 flex-row ${compactPanes() ? "border-b border-pane-border" : ""}`}
-            style={compactPanes() ? undefined : { paddingLeft: 8, paddingRight: 8, paddingTop: 8 }}
-          >
-            <View class="flex-1">
-              <PaneArea windowControls={ownWindowControls} leadingInset={trafficLightsInset} titleBar />
+            <SessionSidebar />
+            {/* Compact: the panes run to the window's edges, hairlines between. */}
+            <View
+              class="flex-1"
+              style={compactPanes() ? undefined : layoutMode() === "right" ? { paddingTop: 8, paddingLeft: 8, paddingBottom: 8 } : { paddingTop: 8, paddingRight: 8, paddingBottom: 8 }}
+            >
+              {/* On the right, the window's buttons are the sidebar's, and on
+                  macOS the traffic lights sit over the first pane's header;
+                  with the sidebar hidden (Compact), both are the panes'. */}
+              <PaneArea
+                windowControls={(layoutMode() === "left" || !sidebarOpen()) && ownWindowControls}
+                titleBar
+                leadingInset={layoutMode() === "right" || !sidebarOpen() ? trafficLightsInset : 0}
+              />
               <Onboarding />
             </View>
           </View>
-          <Toolbar position="below" />
-        </>
-      ) : (
-        <>
-          <Toolbar />
-          <View
-            class={`flex-1 flex-row ${compactPanes() ? "border-t border-pane-border" : ""}`}
-            style={compactPanes() ? undefined : { paddingLeft: 8, paddingRight: 8, paddingBottom: 8 }}
-          >
-            <View class="flex-1">
-              <PaneArea windowControls={false} />
-              <Onboarding />
+        ) : layoutMode() === "below" ? (
+          // The tab bar under the panes: the panes start at the window's top
+          // (its buttons in the top right pane's header), the bar at its foot.
+          <>
+            <View
+              class={`flex-1 flex-row ${compactPanes() ? "border-b border-pane-border" : ""}`}
+              style={compactPanes() ? undefined : { paddingLeft: 8, paddingRight: 8, paddingTop: 8 }}
+            >
+              <View class="flex-1">
+                <PaneArea windowControls={ownWindowControls} leadingInset={trafficLightsInset} titleBar />
+                <Onboarding />
+              </View>
             </View>
-          </View>
-        </>
-      )}
-      {currentSession() == null ? <EmptyState /> : null}
-      <If when={overlay()?.kind === "palette"}>
-        <CommandPalette />
-      </If>
-      <If when={overlay()?.kind === "switcher"}>
-        <SessionSwitcher />
-      </If>
-      <If when={overlay()?.kind === "activity"}>
-        <ActivityPopover />
-      </If>
-      <Toasts onShowPane={showPane} />
-      <ConfirmClose />
-      <DiskAccessRequest />
+            <Toolbar position="below" />
+          </>
+        ) : (
+          <>
+            <Toolbar />
+            <View
+              class={`flex-1 flex-row ${compactPanes() ? "border-t border-pane-border" : ""}`}
+              style={compactPanes() ? undefined : { paddingLeft: 8, paddingRight: 8, paddingBottom: 8 }}
+            >
+              <View class="flex-1">
+                <PaneArea windowControls={false} />
+                <Onboarding />
+              </View>
+            </View>
+          </>
+        )}
+        {currentSession() == null ? <EmptyState /> : null}
+        <If when={overlay()?.kind === "palette"}>
+          <CommandPalette />
+        </If>
+        <If when={overlay()?.kind === "switcher"}>
+          <SessionSwitcher />
+        </If>
+        <If when={overlay()?.kind === "activity"}>
+          <ActivityPopover />
+        </If>
+        <Toasts onShowPane={showPane} />
+        <ConfirmClose />
+        <DiskAccessRequest />
+      </View>
+      <MenuScrim window="main" />
     </View>
   );
 }

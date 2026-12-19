@@ -7,11 +7,11 @@ import { cleanup, computed, effect, platform, Scroll, signal, Text, untracked, V
 import { TitleBar } from "nsh/base";
 import { Window, type WindowRef } from "nsh/desktop";
 import { settingsOpen, settingsPage } from "../state/ui";
-import { AppIcon, color, glassBackdrop, glassOn, sidebarBevel, glassSurface, IconButton, NavPill, SearchField, secondaryWindowMaterial, type IconName } from "../ui";
+import { AppIcon, color, glassBackdrop, glassOn, menuLocked, MenuHost, MenuScrim, sidebarBevel, glassSurface, NavPill, SearchField, secondaryWindowMaterial, type IconName } from "../ui";
 import { InterfacePage, PanesPage, TabsPage } from "./InterfacePages";
 import { ThemesPage } from "./ThemesPage";
 import { AdvancedFontPage, TerminalPage } from "./TerminalPage";
-import { ShortcutsPage, shortcutsMenu } from "./ShortcutsPage";
+import { ShortcutsConfigButton, ShortcutsPage } from "./ShortcutsPage";
 import { NotificationsPage, StatusPage } from "./NotificationsPages";
 import { DeveloperPage } from "./DeveloperPage";
 import { PluginPage, PluginsPage } from "./PluginsPage";
@@ -195,9 +195,7 @@ function DetailTitleBar(props: { title: string }) {
         <Text role="header" class="flex-1 text-[15px] font-bold text-foreground">
           {props.title}
         </Text>
-        {settingsPage() === "shortcuts" ? (
-          <IconButton variant="toolbar" icon="dots" label="Configuration" testID="shortcuts-menu" onPress={() => void shortcutsMenu()} />
-        ) : null}
+        {settingsPage() === "shortcuts" ? <ShortcutsConfigButton /> : null}
       </View>
     </TitleBar>
   );
@@ -260,23 +258,27 @@ export function SettingsWindow() {
       backdrop={secondaryWindowMaterial().backdrop}
       closeOnEscape
     >
-      <View class="flex-1 flex-row" macos={{ backdrop: glassOn() ? glassBackdrop() : undefined }} testID="settings-window">
-        <Sidebar />
-        <View
-          class={`flex-1 ${glassOn() ? "" : "bg-settings-detail"}`}
-          style={{
-            borderLeftWidth: 1,
-            borderLeftColor: sidebarBevel().outer,
-            ...(glassOn() ? glassSurface(color("settings-detail"), 0.88, focused()) : {}),
-          }}
-        >
-          <DetailTitleBar title={title()} />
-          <Scroll class="flex-1" testID="settings-scroll" ref={(r) => (scroll = r)}>
-            <View class="self-center w-full max-w-[600px] px-5 pt-3 pb-8">
-              <Page />
-            </View>
-          </Scroll>
+      <View class="flex-1" macos={{ backdrop: glassOn() ? glassBackdrop() : undefined }} testID="settings-window">
+        <MenuHost window="settings" />
+        <View class="flex-1 flex-row" style={menuLocked("settings") ? { pointerEvents: "none" } : undefined}>
+          <Sidebar />
+          <View
+            class={`flex-1 ${glassOn() ? "" : "bg-settings-detail"}`}
+            style={{
+              borderLeftWidth: 1,
+              borderLeftColor: sidebarBevel().outer,
+              ...(glassOn() ? glassSurface(color("settings-detail"), 0.88, focused()) : {}),
+            }}
+          >
+            <DetailTitleBar title={title()} />
+            <Scroll class="flex-1" testID="settings-scroll" ref={(r) => (scroll = r)}>
+              <View class="self-center w-full max-w-[600px] px-5 pt-3 pb-8">
+                <Page />
+              </View>
+            </Scroll>
+          </View>
         </View>
+        <MenuScrim window="settings" />
       </View>
     </Window>
   );

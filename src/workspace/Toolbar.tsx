@@ -5,10 +5,10 @@
 // (traffic lights before, Windows' caption buttons after), and the bar
 // moves the window.
 
-import { cleanup, computed, platform, signal, Text, View } from "nsh";
+import { cleanup, computed, platform, signal, Text, View, type ViewRef } from "nsh";
 import { registerTabTarget, tabDropKey } from "../state/paneDrag";
 import { TitleBar } from "nsh/base";
-import { Menu } from "nsh/desktop";
+import { currentWindow, Menu } from "nsh/desktop";
 import * as A from "../nex/actions";
 import { currentSession, currentTab, paneInfo } from "../nex/client";
 import type { TabInfo } from "../nex/types";
@@ -16,8 +16,8 @@ import { layoutPanes } from "../nex/types";
 import { bindingsOf, commandsById } from "../state/commands";
 import { requestCloseTab } from "../state/closing";
 import { settings } from "../state/settings";
-import { openPalette, overlay, ownWindowControls, windowMaximized } from "../state/ui";
-import { color, colorTransition, glassOn, selectedGlass, translucent, Icon, IconButton, ProgressBar, shortcutLabel, TabIconStack, WindowControls } from "../ui";
+import { openPalette, overlay, ownWindowControls, terminalFocused, terminalRef, windowMaximized } from "../state/ui";
+import { color, colorTransition, closeWindowMenuFor, drawnMenus, glassOn, openWindowMenu, selectedGlass, translucent, Icon, IconButton, MenuItem, MenuSeparator, popupMenuWidth, ProgressBar, shortcutLabel, TabIconStack, WindowControls } from "../ui";
 import { tabProgress, tabTitle, tabTitleParts, tabTooltip } from "./titles";
 import { TitleLabel } from "./TitleLabel";
 import { setSidebarVisible, sidebarOpen } from "./Sidebar";
@@ -60,32 +60,123 @@ function dropLitStyle() {
 
 function TabPill(props: { tab: TabInfo; index: number }) {
   const hovered = signal(false);
+  const windows = drawnMenus();
+  const windowId = windows ? currentWindow().id : "main";
   // A pane dragged here moves into this tab.
   let el: any;
+  let moreRef: ViewRef | null = null;
+  let openedByMore = false;
+  let priorTerminal: number | null = null;
+  let menuId: number | null = null;
   const dropKey = `tab-${props.tab.id}`;
   cleanup(registerTabTarget(dropKey, props.tab.id, () => el));
+  cleanup(() => {
+    if (menuId != null) closeWindowMenuFor(windowId, menuId, "unmount");
+  });
   const dropLit = () => tabDropKey() === dropKey;
   const active = () => currentTab()?.id === props.tab.id;
   const fill = () => settings().tabsFill;
   const progress = () => tabProgress(props.tab);
   const title = () => tabTitle(props.tab);
+  const shortcut = (id: string) => bindingsOf(commandsById.get(id)!)[0];
+  const menuLabels = () => [
+    "Rename Tab…",
+    props.tab.muted ? "Unmute Tab" : "Mute Tab",
+    "Move Tab Left",
+    "Move Tab Right",
+    "Close Other Tabs",
+    "Close Tab",
+  ];
+  const menuWidth = () =>
+    popupMenuWidth(menuLabels(), 0, [shortcut("tab.moveBackward"), shortcut("tab.moveForward"), shortcut("tab.close")]);
+  const muted = () => props.tab.muted;
 
-  const menu = () =>
+  const nativeMenu = () =>
     Menu.popup([
       { label: "Rename Tab…", onSelect: () => openPalette({ kind: "renameTab", tab: props.tab.id }) },
       { label: props.tab.muted ? "Unmute Tab" : "Mute Tab", onSelect: () => A.muteTab(props.tab.id, !props.tab.muted) },
       { type: "separator" },
-      { label: "Move Tab Left", shortcut: bindingsOf(commandsById.get("tab.moveBackward")!)[0], disabled: props.index === 0, onSelect: () => A.moveTab(props.tab.id, props.index - 1) },
+      { label: "Move Tab Left", shortcut: shortcut("tab.moveBackward"), disabled: props.index === 0, onSelect: () => A.moveTab(props.tab.id, props.index - 1) },
       {
         label: "Move Tab Right",
-        shortcut: bindingsOf(commandsById.get("tab.moveForward")!)[0],
+        shortcut: shortcut("tab.moveForward"),
         disabled: props.index >= (currentSession()?.tabs.length ?? 1) - 1,
         onSelect: () => A.moveTab(props.tab.id, props.index + 1),
       },
       { type: "separator" },
       { label: "Close Other Tabs", disabled: (currentSession()?.tabs.length ?? 1) < 2, onSelect: () => closeOthers(props.tab.id) },
-      { label: "Close Tab", shortcut: bindingsOf(commandsById.get("tab.close")!)[0], onSelect: () => requestCloseTab(props.tab.id) },
+      { label: "Close Tab", shortcut: shortcut("tab.close"), onSelect: () => requestCloseTab(props.tab.id) },
     ]);
+
+  const openAt = (x: number, y: number, fromMore: boolean) => {
+    openedByMore = fromMore;
+    priorTerminal = terminalFocused();
+    const width = menuWidth();
+    menuId = openWindowMenu(windowId, {
+      x,
+      y,
+      width,
+      maxWidth: width,
+      onClose: (reason) => {
+        if (reason === "cancel") {
+          if (openedByMore && moreRef) moreRef.focus();
+          else if (priorTerminal != null && paneInfo(priorTerminal)) terminalRef(priorTerminal)?.focus();
+        }
+        openedByMore = false;
+        priorTerminal = null;
+        menuId = null;
+      },
+      content: (
+        <>
+          <MenuItem testID="tab-menu-rename" label="Rename Tab…" onSelect={() => openPalette({ kind: "renameTab", tab: props.tab.id })} />
+          <MenuItem
+            testID="tab-menu-mute"
+            label={muted() ? "Unmute Tab" : "Mute Tab"}
+            onSelect={() => A.muteTab(props.tab.id, !props.tab.muted)}
+          />
+          <MenuSeparator />
+          <MenuItem
+            testID="tab-menu-move-left"
+            label="Move Tab Left"
+            shortcut={shortcut("tab.moveBackward")}
+            disabled={props.index === 0}
+            onSelect={() => A.moveTab(props.tab.id, props.index - 1)}
+          />
+          <MenuItem
+            testID="tab-menu-move-right"
+            label="Move Tab Right"
+            shortcut={shortcut("tab.moveForward")}
+            disabled={props.index >= (currentSession()?.tabs.length ?? 1) - 1}
+            onSelect={() => A.moveTab(props.tab.id, props.index + 1)}
+          />
+          <MenuSeparator />
+          <MenuItem
+            testID="tab-menu-close-others"
+            label="Close Other Tabs"
+            disabled={(currentSession()?.tabs.length ?? 1) < 2}
+            onSelect={() => closeOthers(props.tab.id)}
+          />
+          <MenuItem testID="tab-menu-close" label="Close Tab" shortcut={shortcut("tab.close")} onSelect={() => requestCloseTab(props.tab.id)} />
+        </>
+      ),
+    });
+  };
+  const openBelowRow = () => {
+    openedByMore = true;
+    priorTerminal = terminalFocused();
+    void el?.measure?.().then((m: any) => {
+      if (!m) {
+        openedByMore = false;
+        return;
+      }
+      openAt(m.pagePosition.x, m.pagePosition.y + m.bounds.size.height, true);
+    });
+  };
+  const openMenu = (fromMore: boolean) => {
+    if (!windows) return void nativeMenu();
+    if (fromMore) openBelowRow();
+    else openAt(0, 0, false);
+  };
 
   return (
     <View
@@ -115,7 +206,11 @@ function TabPill(props: { tab: TabInfo; index: number }) {
         if (e?.clicks === 2) openPalette({ kind: "renameTab", tab: props.tab.id });
         else A.selectTab(props.tab.id);
       }}
-      onContextMenu={() => menu()}
+      onContextMenu={
+        windows
+          ? (e) => openAt(e.pagePosition.x, e.pagePosition.y, false)
+          : () => void nativeMenu()
+      }
     >
       <TabIconStack tab={props.tab} active={active()} size={22} />
       {settings().showTabNumbers ? <Text class="text-[11px] text-fg-muted">{props.index + 1}</Text> : null}
@@ -125,7 +220,13 @@ function TabPill(props: { tab: TabInfo; index: number }) {
       {hovered() ? (
         <IconButton testID={`tab-close-${props.index}`} icon="close" label="Close Tab" onPress={() => requestCloseTab(props.tab.id)} />
       ) : active() ? (
-        <IconButton testID={`tab-more-${props.index}`} icon="dots" label="Tab Menu" onPress={() => menu()} />
+        <IconButton
+          ref={windows ? (r) => (moreRef = r) : undefined}
+          testID={`tab-more-${props.index}`}
+          icon="dots"
+          label="Tab Menu"
+          onPress={() => openMenu(true)}
+        />
       ) : (
         <View class="w-6" />
       )}
