@@ -129,34 +129,32 @@ normalize_github_repo() {
 verify_origin_push_target() {
   local url slug
   local -a fetch_urls=() push_urls=()
+  if ! git remote get-url origin >/dev/null 2>&1; then
+    fail 1 "Remote origin is missing; fetch and push must both resolve to https://github.com/${FORK_REPO}.git."
+  fi
   while IFS= read -r url; do
     [[ -n "$url" ]] && fetch_urls+=("$url")
-  done < <(git config --get-all remote.origin.url || true)
+  done < <(git remote get-url --all origin)
   while IFS= read -r url; do
     [[ -n "$url" ]] && push_urls+=("$url")
-  done < <(git config --get-all remote.origin.pushurl || true)
-  if ((${#fetch_urls[@]} == 0)); then
-    fail 1 "Remote origin is missing; fetch and push must both target https://github.com/${FORK_REPO}.git."
-  fi
+  done < <(git remote get-url --push --all origin)
   if ((${#fetch_urls[@]} != 1)); then
-    fail 1 "Remote origin must have exactly one fetch URL for ${FORK_REPO}; found ${#fetch_urls[@]}."
+    fail 1 "Remote origin must resolve to exactly one fetch URL for ${FORK_REPO}; found ${#fetch_urls[@]}."
   fi
-  if ((${#push_urls[@]} > 1)); then
-    fail 1 "Remote origin must have exactly one push URL for ${FORK_REPO}; found ${#push_urls[@]}."
+  if ((${#push_urls[@]} != 1)); then
+    fail 1 "Remote origin must resolve to exactly one push URL for ${FORK_REPO}; found ${#push_urls[@]}."
   fi
   if ! slug=$(normalize_github_repo "${fetch_urls[0]}"); then
-    fail 1 "Remote origin fetch URL is not a github.com URL for ${FORK_REPO}; refusing to run against an unverified remote."
+    fail 1 "Remote origin fetch URL does not resolve to a github.com URL for ${FORK_REPO}; refusing to run against an unverified remote."
   fi
   if [[ "$slug" != "$FORK_REPO" ]]; then
     fail 1 "Remote origin fetch URL resolves to ${slug}, not ${FORK_REPO}; refusing to sync outside the fork."
   fi
-  if ((${#push_urls[@]} == 1)); then
-    if ! slug=$(normalize_github_repo "${push_urls[0]}"); then
-      fail 1 "Remote origin push URL is not a github.com URL for ${FORK_REPO}; refusing to push to an unverified remote."
-    fi
-    if [[ "$slug" != "$FORK_REPO" ]]; then
-      fail 1 "Remote origin push URL resolves to ${slug}, not ${FORK_REPO}; refusing to push outside the fork."
-    fi
+  if ! slug=$(normalize_github_repo "${push_urls[0]}"); then
+    fail 1 "Remote origin push URL does not resolve to a github.com URL for ${FORK_REPO}; refusing to push to an unverified remote."
+  fi
+  if [[ "$slug" != "$FORK_REPO" ]]; then
+    fail 1 "Remote origin push URL resolves to ${slug}, not ${FORK_REPO}; refusing to push outside the fork."
   fi
 }
 

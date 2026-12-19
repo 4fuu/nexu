@@ -198,9 +198,11 @@ class Scenario:
             "GITHUB_STEP_SUMMARY": str(self.summary_path),
             "FAKE_GH_LOG": str(self.gh_log),
             "FAKE_GH_STATE": str(self.gh_state),
+            "GIT_SSH_COMMAND": str(testcase.fake_ssh),
+            "FAKE_SSH_FORK": str(self.fork_bare),
+            "FAKE_SSH_UPSTREAM": str(self.upstream_bare),
         })
         testcase.add_instead_of("https://github.com/huacnlee/nex.git", self.upstream_bare)
-        testcase.add_instead_of("https://github.com/4fuu/nexu.git", self.fork_bare)
 
         self.t.git(self.t.tmp, "init", "--bare", "-q", "-b", upstream_default, str(self.upstream_bare))
         self.t.git(self.t.tmp, "init", "--bare", "-q", "-b", "main", str(self.fork_bare))
@@ -231,7 +233,7 @@ class Scenario:
 
         self.t.git(self.t.tmp, "clone", "-q", str(self.fork_bare), str(self.runner))
         self.t.configure_work(self.runner)
-        self.t.git(self.runner, "remote", "set-url", "origin", "https://github.com/4fuu/nexu.git")
+        self.t.git(self.runner, "remote", "set-url", "origin", "git@github.com:4fuu/nexu.git")
 
     def make_upstream_branch(self, branch: str, filename: str, content: str) -> str:
         self.t.git(self.upstream_work, "switch", "-q", "-c", branch)
@@ -348,6 +350,34 @@ class SyncUpstreamTests(unittest.TestCase):
         fake_gh = fake_bin / "gh"
         fake_gh.write_text(FAKE_GH_SCRIPT, encoding="utf-8")
         fake_gh.chmod(0o755)
+        self.fake_ssh = self.tmp / "fake-ssh"
+        self.fake_ssh.write_text(
+            """#!/bin/sh
+service=""
+for arg in "$@"; do
+  case "$arg" in
+    git-upload-pack*|git-receive-pack*) service=$arg ;;
+  esac
+done
+if [ -z "$service" ]; then
+  echo "fake-ssh: unsupported ssh command: $*" >&2
+  exit 128
+fi
+case "$service" in
+  *4fuu/nexu.git*) target=${FAKE_SSH_FORK:-} ;;
+  *huacnlee/nex.git*) target=${FAKE_SSH_UPSTREAM:-} ;;
+  *) echo "fake-ssh: unexpected repository: $service" >&2; exit 128 ;;
+esac
+if [ -z "$target" ]; then
+  echo "fake-ssh: missing target for: $service" >&2
+  exit 128
+fi
+command=${service%% *}
+exec "$command" "$target"
+""",
+            encoding="utf-8",
+        )
+        self.fake_ssh.chmod(0o755)
 
         env = os.environ.copy()
         for key in list(env):
@@ -568,9 +598,6 @@ class SyncUpstreamTests(unittest.TestCase):
         self.git(scenario.fork_work, "commit", "-q", "-m", "fork: Customize shared line")
         self.git(scenario.fork_work, "push", "-q", "fork", "main:main")
         fork_main = self.git(scenario.fork_work, "rev-parse", "HEAD").stdout.strip()
-        # Refresh the runner so its local main matches the updated fork branch.
-        self.git(scenario.runner, "fetch", "-q", "origin")
-
         upstream_one = scenario.advance_upstream(
             {"shared.txt": "line one\nupstream-change\nline three\n"},
             "upstream: Change shared line",
@@ -636,17 +663,24 @@ class SyncUpstreamTests(unittest.TestCase):
         scenario.advance_upstream({"upstream-new.txt": "new upstream file\n"}, "upstream: Add feature")
         fork_before = scenario.snapshot_refs(scenario.fork_bare)
         upstream_before = scenario.snapshot_refs(scenario.upstream_bare)
-        fork_url = f"https://github.com/{FORK_SLUG}.git"
-        parent_url = f"https://github.com/{UPSTREAM_SLUG}.git"
+        fork_ssh = f"git@github.com:{FORK_SLUG}.git"
+        parent_ssh = f"git@github.com:{UPSTREAM_SLUG}.git"
+
+        def set_origin_urls(fetch_urls: list[str], push_urls: list[str]) -> None:
+            self.git(scenario.runner, "config", "--unset-all", "remote.origin.url", check=False)
+            self.git(scenario.runner, "config", "--unset-all", "remote.origin.pushurl", check=False)
+            for fetch_url in fetch_urls:
+                self.git(scenario.runner, "config", "--add", "remote.origin.url", fetch_url)
+            for push_url in push_urls:
+                self.git(scenario.runner, "config", "--add", "remote.origin.pushurl", push_url)
 
         cases = [
-            ("wrong pushurl", fork_url, parent_url, "push URL resolves to huacnlee/nex"),
-            ("parent fetch url", parent_url, fork_url, "fetch URL resolves to huacnlee/nex"),
+            ("wrong pushurl", [fork_ssh], [parent_ssh], "push URL resolves to huacnlee/nex"),
+            ("parent fetch url", [parent_ssh], [fork_ssh], "fetch URL resolves to huacnlee/nex"),
         ]
-        for label, fetch_url, push_url, message in cases:
+        for label, fetch_urls, push_urls, message in cases:
             with self.subTest(label):
-                self.git(scenario.runner, "remote", "set-url", "origin", fetch_url)
-                self.git(scenario.runner, "remote", "set-url", "--push", "origin", push_url)
+                set_origin_urls(fetch_urls, push_urls)
                 run = scenario.run_sync()
                 self.assertNotEqual(run.returncode, 0, run.stdout + run.stderr)
                 self.assertIn(message, run.summary)
@@ -655,22 +689,56 @@ class SyncUpstreamTests(unittest.TestCase):
                 self.assertEqual(scenario.snapshot_refs(scenario.fork_bare), fork_before)
                 self.assertEqual(scenario.snapshot_refs(scenario.upstream_bare), upstream_before)
 
-        self.git(scenario.runner, "remote", "set-url", "origin", str(scenario.upstream_bare))
-        self.git(scenario.runner, "remote", "set-url", "--push", "origin", str(scenario.upstream_bare))
+        file_url = f"file://{scenario.fork_bare}"
+        set_origin_urls([file_url], [file_url])
         local_run = scenario.run_sync()
         self.assertNotEqual(local_run.returncode, 0)
-        self.assertIn("not a github.com URL", local_run.summary)
+        self.assertIn("does not resolve to a github.com URL", local_run.summary)
         self.assertEqual(local_run.gh_calls, [])
         self.assertEqual(scenario.snapshot_refs(scenario.fork_bare), fork_before)
         self.assertEqual(scenario.snapshot_refs(scenario.upstream_bare), upstream_before)
 
-        self.git(scenario.runner, "remote", "set-url", "origin", fork_url)
-        self.git(scenario.runner, "remote", "set-url", "--push", "origin", fork_url)
-        self.git(scenario.runner, "remote", "set-url", "--add", "--push", "origin", "https://github.com/other/nexu.git")
-        multi_run = scenario.run_sync()
-        self.assertNotEqual(multi_run.returncode, 0)
-        self.assertIn("exactly one push URL", multi_run.summary)
-        self.assertEqual(multi_run.gh_calls, [])
+        set_origin_urls([fork_ssh, "git@github.com:other/nexu.git"], [fork_ssh])
+        multi_fetch = scenario.run_sync()
+        self.assertNotEqual(multi_fetch.returncode, 0)
+        self.assertIn("exactly one fetch URL", multi_fetch.summary)
+        self.assertEqual(multi_fetch.gh_calls, [])
+        self.assertEqual(scenario.snapshot_refs(scenario.fork_bare), fork_before)
+        self.assertEqual(scenario.snapshot_refs(scenario.upstream_bare), upstream_before)
+
+        set_origin_urls([fork_ssh], [fork_ssh, "git@github.com:other/nexu.git"])
+        multi_push = scenario.run_sync()
+        self.assertNotEqual(multi_push.returncode, 0)
+        self.assertIn("exactly one push URL", multi_push.summary)
+        self.assertEqual(multi_push.gh_calls, [])
+        self.assertEqual(scenario.snapshot_refs(scenario.fork_bare), fork_before)
+        self.assertEqual(scenario.snapshot_refs(scenario.upstream_bare), upstream_before)
+
+    def test_refuses_push_instead_of_rewrite_without_writing(self) -> None:
+        scenario = Scenario(self, "push-instead-of")
+        scenario.advance_upstream({"upstream-new.txt": "new upstream file\n"}, "upstream: Add feature")
+        fork_before = scenario.snapshot_refs(scenario.fork_bare)
+        upstream_before = scenario.snapshot_refs(scenario.upstream_bare)
+        fetch_url = f"https://github.com/{FORK_SLUG}.git"
+        self.git(scenario.runner, "remote", "set-url", "origin", fetch_url)
+        self.git(
+            self.tmp,
+            "config",
+            "--global",
+            f"url.https://github.com/{UPSTREAM_SLUG}.pushInsteadOf",
+            f"https://github.com/{FORK_SLUG}",
+        )
+        self.assertEqual(self.git(scenario.runner, "remote", "get-url", "--all", "origin").stdout.strip(), fetch_url)
+        self.assertEqual(
+            self.git(scenario.runner, "remote", "get-url", "--push", "--all", "origin").stdout.strip(),
+            f"https://github.com/{UPSTREAM_SLUG}.git",
+        )
+
+        run = scenario.run_sync()
+        self.assertNotEqual(run.returncode, 0, run.stdout + run.stderr)
+        self.assertIn("push URL resolves to huacnlee/nex", run.summary)
+        self.assertIn(FORK_SLUG, run.summary)
+        self.assertEqual(run.gh_calls, [])
         self.assertEqual(scenario.snapshot_refs(scenario.fork_bare), fork_before)
         self.assertEqual(scenario.snapshot_refs(scenario.upstream_bare), upstream_before)
 

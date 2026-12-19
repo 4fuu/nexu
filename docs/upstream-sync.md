@@ -101,7 +101,7 @@ CI also runs on the push to `main` after a maintainer merges the pull request. T
 ## Safety properties
 
 - The PR target is pinned to this fork (`--repo 4fuu/nexu --base main --head sync`); it never uses the fork's default PR target, which can point at the parent repository `huacnlee/nex`.
-- Before any write, the script requires exactly one configured `remote.origin.url` and, when set, exactly one `remote.origin.pushurl`, each resolving to `github.com/4fuu/nexu` (HTTPS or SSH). It rejects running in the parent repository, local paths, wrong push URLs, and multiple URLs. Tests assert rejection without any ref or PR changes, and every `gh` call names this fork.
+- Before any write, the script resolves `git remote get-url --all origin` and `git remote get-url --push --all origin`; each must return exactly one HTTPS or SSH URL for `github.com/4fuu/nexu`. This catches `insteadOf`/`pushInsteadOf` rewrites as well as running in the parent repository, wrong push URLs, local or file URLs, and multiple URLs. Tests assert rejection without any ref or PR changes, and every `gh` call names this fork.
 - The upstream is fetched over its public HTTPS URL and is never configured as a push remote. Tests assert that upstream refs are unchanged.
 - Only `4fuu/nexu` at `refs/heads/main` may run the write-capable job (`if: github.repository == '4fuu/nexu' && github.ref == 'refs/heads/main'`), and the checkout explicitly uses `ref: main`. A manual dispatch from another branch containing upstream code is skipped rather than executed with a write token.
 - The script refuses a non-fast-forward update of `sync`; only the `upstream` mirror uses a lease-protected replacement when upstream itself changes its head.
@@ -109,7 +109,7 @@ CI also runs on the push to `main` after a maintainer merges the pull request. T
 
 ## Local verification
 
-The simulated-repository tests use local bare upstream and fork repositories (with Git URL rewriting in the test environment) plus a fake `gh` CLI; they do not call GitHub or modify repository settings. They cover no changes, repeated runs, normal merge and pull request update, fork `main` advancing, upstream default branch resolution, target isolation, wrong push URLs, parent fetch URLs, multiple push URLs, conflicts plus safe new recovery branches, squash merges, the manual pull request fallback when automatic PR creation is unavailable, and GitHub rejecting workflow-file changes on both mirror and sync pushes with actionable recovery guidance.
+The simulated-repository tests isolate local bare upstream and fork repositories at the transport layer (a fake SSH command for the fork and an upstream-only URL mapping) so production validation still resolves real GitHub URLs and rejects file URLs. They do not call GitHub or modify repository settings. They cover no changes, repeated runs, normal merge and pull request update, fork `main` advancing, upstream default branch resolution, target isolation, wrong push URLs, parent fetch URLs, file URLs, multiple URLs, `pushInsteadOf` rewrite rejection, branch collisions, conflicts plus safe new recovery branches, squash merges, the manual pull request fallback when automatic PR creation is unavailable, and GitHub rejecting workflow-file changes on both mirror and sync pushes with actionable recovery guidance.
 
 ```sh
 python3 tests/test_sync_upstream.py -v
