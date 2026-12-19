@@ -405,6 +405,11 @@ async function answer(id: number, kind: string, params: any) {
       }
       case "list_blocks":
         return reply(id, { blocks: blocks(num(params.session_id)) });
+      case "describe_block": {
+        const block = num(params.block_id ?? params.scope);
+        const b = blocks(null).find((x) => x.block_id === block);
+        return b ? reply(id, { block: b }) : fail(id, `there is no block ${params.block_id ?? params.scope}`);
+      }
       case "client_list":
         return reply(id, { clients: [{ client_id: "nex", info: { kind: "app", name: "Nex" } }] });
       case "select":

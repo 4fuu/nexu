@@ -260,7 +260,7 @@ function __nex_event(name, ctx, data)
   for _, h in ipairs({ unpack(list) }) do
     local ok, err = pcall(h.fn, ctx or {}, data or {})
     if not ok then
-      if err == "__nex_stop__" or err == STOP then error(err, 0) end
+      if err == "__nex_stop__" then error(err, 0) end
       rex.log("error", name .. " handler: " .. tostring(err))
     end
   end
