@@ -209,9 +209,8 @@ artifact and copy it to `bucket/nexu.json` on a branch for review.
 - Manual fallback for an update this run cannot install always opens
   `https://github.com/4fuu/nexu/releases/latest`, not a manifest-provided URL.
 - The ready notice no longer promises that tabs or sessions are lossless.
-- Embedded-server runs (no detached `nexud` binary) never schedule
-  `installOnQuit()` automatically and show that restarting ends running
-  sessions. Replacement failures leave Nexu as it was and tell the user to
+- Only an active connection to an external server permits automatic installation on quit. An embedded or unknown connection requires confirmation before restarting, even when the `nexud` binary is present.
+- Replacement failures leave Nexu as it was and tell the user to
   close locking programs or end sessions and retry later. Cross-version
   reconnect behavior on Windows still needs real-machine verification before
   claiming lossless updates.

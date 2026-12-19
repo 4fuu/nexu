@@ -216,7 +216,10 @@ fn try_endpoint(ep: &Endpoint) -> bool {
 /// when one is installed, else a server in this process.
 pub fn ensure_local_server() -> io::Result<(Endpoint, Origin)> {
     match paths::read_endpoint_checked() {
-        Ok(Some(ep)) if try_endpoint(&ep) => return Ok((ep, Origin::Running)),
+        Ok(Some(ep)) if try_endpoint(&ep) => {
+            let origin = if ep.pid == std::process::id() { Origin::Embedded } else { Origin::Running };
+            return Ok((ep, origin));
+        }
         Ok(_) => {}
         Err(e) => return Err(io::Error::new(io::ErrorKind::InvalidData, e.to_string())),
     }

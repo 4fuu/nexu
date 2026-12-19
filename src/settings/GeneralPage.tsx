@@ -9,6 +9,7 @@ import { setSetting, settings } from "../state/settings";
 import {
   appVersion,
   checkForUpdates,
+  hasDetachedServer,
   installedVersion,
   installUpdate,
   lastCheckedLabel,
@@ -68,13 +69,14 @@ function UpdateCard() {
     const s = st();
     switch (s.kind) {
       case "unavailable":
-        return "A development build: installed builds update themselves.";
+        return "This build has no update source configured.";
       case "scoop":
         return "Run scoop update nexu to update Nexu.";
       case "available":
         return s.update.notes?.split("\n").find((l) => l.trim())?.replace(/^#+\s*/, "") ?? `You have ${installedVersion() ?? appVersion()}.`;
       case "ready":
-        return s.onQuit ? "Installs when Nexu quits. Sessions keep running." : "Restart to install it. Sessions keep running.";
+        if (!hasDetachedServer()) return "Restarting may end running sessions. Save your work first.";
+        return s.onQuit ? "Installs when Nexu quits." : "Restart to install it.";
       case "error":
         return s.message;
       case "downloading":
@@ -118,6 +120,8 @@ function UpdateCard() {
 
 export function GeneralPage() {
   const s = settings;
+  const updatesDisabled = () => updateState().kind === "scoop" || updateState().kind === "unavailable";
+  const installDisabled = () => updatesDisabled() || !s().autoDownloadUpdates || !hasDetachedServer();
   return (
     <View testID="page-general">
       <Section>
@@ -126,25 +130,27 @@ export function GeneralPage() {
           <Row
             label="Download updates automatically"
             description="Downloads new versions in the background."
+            disabled={updatesDisabled()}
             control={
               <Switch
                 testID="auto-download-updates"
                 label="Download updates automatically"
-                checked={s().autoDownloadUpdates}
+                checked={!updatesDisabled() && s().autoDownloadUpdates}
+                disabled={updatesDisabled()}
                 onChange={(v) => setSetting("autoDownloadUpdates", v)}
               />
             }
           />
           <Row
             label="Install updates when Nexu quits"
-            description="Your sessions keep running in the server."
-            disabled={!s().autoDownloadUpdates}
+            description="Requires a separate session server."
+            disabled={installDisabled()}
             control={
               <Switch
                 testID="auto-install-updates"
                 label="Install updates when Nexu quits"
-                checked={s().autoInstallUpdates}
-                disabled={!s().autoDownloadUpdates}
+                checked={!installDisabled() && s().autoInstallUpdates}
+                disabled={installDisabled()}
                 onChange={(v) => setSetting("autoInstallUpdates", v)}
               />
             }

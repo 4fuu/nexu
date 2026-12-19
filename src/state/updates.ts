@@ -11,8 +11,10 @@
 import { appInfo, computed, openUrl, signal } from "nsh";
 import { checkForUpdate, downloadUpdate, installAndRestart, installOnQuit, shellInfo, type AppUpdate } from "nsh/updater";
 import { Nex } from "nex-native";
+import { status } from "../nex/client";
 import { setSetting, settings } from "./settings";
 import { showToast } from "./toasts";
+import { confirmClose, settingsOpen } from "./ui";
 
 export type UpdateState =
   /** A development run, or a build without an updater: nothing to check. */
@@ -118,14 +120,6 @@ export function isScoopPath(path: string | null | undefined): boolean {
   );
 }
 
-function serverBinary(): string | null {
-  try {
-    return Nex.serverBinary() ?? null;
-  } catch {
-    return null;
-  }
-}
-
 /** Whether this app was installed by Scoop (which owns its upgrades). */
 export function isScoopInstall(): boolean {
   return isScoopPath(Nex.executablePath());
@@ -133,7 +127,8 @@ export function isScoopInstall(): boolean {
 
 /** Whether sessions run in a server outside this app process. */
 export function hasDetachedServer(): boolean {
-  return serverBinary() !== null;
+  const connection = status();
+  return connection.state === "connected" && (connection.origin === "spawned" || connection.origin === "running");
 }
 
 const HOURS = 60 * 60 * 1000;
@@ -265,7 +260,21 @@ export async function installUpdate(): Promise<void> {
   } else if (st.kind !== "ready") {
     return;
   }
-  if (isScoopInstall()) return;
+  if (!hasDetachedServer()) {
+    settingsOpen.set(false);
+    confirmClose.set({
+      title: "Restart Nexu to update?",
+      body: "Restarting may end running sessions. Save your work before continuing.",
+      confirm: "Restart and Update",
+      run: () => void restartForUpdate(),
+    });
+    return;
+  }
+  await restartForUpdate();
+}
+
+async function restartForUpdate() {
+  if (isScoopInstall() || updateState().kind !== "ready") return;
   try {
     await installAndRestart();
   } catch (e) {

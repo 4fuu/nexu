@@ -22,6 +22,7 @@ type StartOptions = {
   update?: object | null;
   shellInfo?: object;
   serverBinary?: string | null;
+  origin?: "spawned" | "running" | "embedded" | null;
   executablePath?: string | null;
   checkForUpdate?: () => unknown;
   downloadUpdate?: () => unknown;
@@ -42,6 +43,7 @@ async function startWith(opts: StartOptions = {}) {
     },
   };
   const nexNative: ModuleMock = {};
+  if (opts.origin !== undefined) nexNative["Nex.status"] = () => () => ({ state: "connected", origin: opts.origin, generation: 1 });
   if (opts.serverBinary !== undefined) nexNative["Nex.serverBinary"] = opts.serverBinary;
   if (opts.executablePath !== undefined) nexNative["Nex.executablePath"] = opts.executablePath;
   if (Object.keys(nexNative).length > 0) modules["nex-native"] = nexNative;
@@ -63,7 +65,7 @@ async function openUpdatesInPalette(app: Awaited<ReturnType<typeof open>>) {
 }
 
 async function start(settings: object = {}, update: object = UPDATE) {
-  const { app, calls } = await startWith({ settings, update });
+  const { app, calls } = await startWith({ settings, update, origin: "running" });
   await openUpdatesInPalette(app);
   await app.waitFor("id:update-notice");
   return { app, calls };
@@ -130,6 +132,13 @@ test("a Scoop app executable suppresses updates even when the server path is els
   await app.waitFor("text:Run scoop update nexu to update Nexu.");
   expect(app.shows("id:update-notice-action")).toBe(false);
   await app.press("id:update-notice-close");
+  await app.keyboard.press("cmd+,");
+  await app.waitFor("id:page-general", { timeout: 10000 });
+  expect(app.shows("text:Updates are managed by Scoop")).toBe(true);
+  expect(app.shows("text:Nexu is up to date")).toBe(false);
+  for (const id of ["update-check", "auto-download-updates", "auto-install-updates"]) {
+    expect(app.accessibility(`id:${id}`)?.disabled).toBe(true);
+  }
   expect(checks).toBe(0);
   expect(calls).toEqual([]);
 }, 60000);
@@ -162,6 +171,7 @@ test("a failed download reports the error and does not install", async () => {
 test("a failed install leaves Nexu as it was and asks to try later", async () => {
   const { app, calls } = await startWith({
     settings: { autoDownloadUpdates: false },
+    origin: "spawned",
     installAndRestart: () => {
       throw new Error("file locked");
     },
@@ -177,17 +187,35 @@ test("a failed install leaves Nexu as it was and asks to try later", async () =>
 test("an embedded server never schedules an install on quit and warns that sessions end", async () => {
   const { app, calls } = await startWith({
     settings: { autoDownloadUpdates: true, autoInstallUpdates: true },
-    serverBinary: null,
+    origin: "embedded",
+    serverBinary: "C:\\Nexu\\nexud.exe",
   });
   await openUpdatesInPalette(app);
   await app.waitFor("text:Update ready. Restarting ends running sessions.");
+  await app.press("id:update-notice-action");
+  await app.waitFor("id:confirm-close");
+  await app.press("id:confirm-keep");
+  expect(calls).toEqual(["download"]);
+  await app.press("id:update-notice-action");
+  await app.press("id:confirm-close-action");
+  await app.waitUntil(() => calls.includes("restart"));
+  expect(calls).toEqual(["download", "restart"]);
+}, 60000);
+
+test("manual update with unknown session origin requires confirmation after download", async () => {
+  const { app, calls } = await startWith({ settings: { autoDownloadUpdates: false }, origin: null });
+  await openUpdatesInPalette(app);
+  await app.waitFor("text:Update Now");
+  await app.press("id:update-notice-action");
+  await app.waitFor("id:confirm-close");
   expect(calls).toEqual(["download"]);
 }, 60000);
 
 test("a detached server schedules install on quit when the setting is on", async () => {
   const { app, calls } = await startWith({
     settings: { autoDownloadUpdates: true, autoInstallUpdates: true },
-    serverBinary: "/home/me/.local/share/Nexu/nexud",
+    origin: "spawned",
+    serverBinary: null,
   });
   await openUpdatesInPalette(app);
   await app.waitFor("text:Update ready. It installs when Nexu quits.");
