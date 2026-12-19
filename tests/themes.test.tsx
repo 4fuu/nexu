@@ -1,6 +1,7 @@
 // Theme import (Ghostty, iTerm2, JSON) as pure functions, and the theme
 // editor's flows through Settings ▸ Themes in a headless app.
 
+import { platform } from "nsh";
 import { expect, open, test } from "nsh/test";
 import { builtInThemes, chromeTokens, findTheme, parseRexColor, terminalThemeJson } from "../src/state/themes";
 import { glassAlpha, glassGround, glassSurface } from "../src/ui/glass";
@@ -265,9 +266,34 @@ test("parses Rex SuperDesignTokens JSON (single entry, semantic objects, and arr
   expect(findTheme("glacier-mist")?.id).toBe("glacier-mint");
 });
 
-test("terminal panes stay opaque under glass and chrome uses Rex tokens directly", () => {
-  expect(glassAlpha.pane).toBe(1);
-  expect(glassAlpha.paneLight).toBe(1);
+test("Windows Glass saves separate window and terminal opacities across style changes", async () => {
+  const app = await open("../App.tsx", {
+    platform: "windows",
+    width: 1200,
+    height: 800,
+    storage: { "nex.settings.v1": JSON.stringify({ onboarded: true, revision: 8, interfaceStyle: "classic" }) },
+  });
+  await app.waitFor("id:toolbar-palette", { timeout: 20000 });
+  await app.press("id:toolbar-palette");
+  await app.type("id:palette-input", "settings");
+  await app.press("id:palette-row-app.settings");
+  await app.waitFor("id:settings-nav-interface", { timeout: 10000 });
+  await app.press("id:settings-nav-interface");
+  await app.waitFor("id:style-glass");
+  expect(app.count("id:windowTintOpacity")).toBe(0);
+  await app.press("label:Glass");
+  await app.waitFor("id:windowTintOpacity");
+  await app.drag("label:Window tint opacity", { x: -180, y: 0 });
+  await app.drag("label:Terminal background opacity", { x: 180, y: 0 });
+  await app.press("label:Classic");
+  expect(app.count("id:terminalBackgroundOpacity")).toBe(0);
+  const saved = () => JSON.parse(app.storage()["nex.settings.v1"] ?? "{}");
+  await app.waitUntil(() => saved().interfaceStyle === "classic" && saved().terminalBackgroundOpacity === 100);
+  expect(saved().windowTintOpacity).toBe(0);
+});
+
+test("glass uses platform defaults and chrome uses Rex tokens directly", () => {
+  expect(glassAlpha.pane).toBe(platform.os === "windows" ? 0.2 : 1);
   const buttercream = findTheme("buttercream-diner")!;
   expect(buttercream.background).toBe("#fbf3dd");
   expect(buttercream.foreground).toBe("#4d3f33");

@@ -1,6 +1,6 @@
 // Settings ▸ Interface, and its Tabs and Panes pages.
 
-import { View } from "nsh";
+import { platform, View } from "nsh";
 import {
   setSetting,
   settings,
@@ -15,7 +15,7 @@ import {
   type ToolbarLayout,
   type Visibility,
 } from "../state/settings";
-import { Caption, Card, DisclosureRow, InterfaceStyleArt, PopupSelect, Row, SchemeArt, Section, Segmented, Stepper, Switch, TabIconStack, Tile, Value } from "../ui";
+import { Caption, Card, DisclosureRow, glassOn, InterfaceStyleArt, PopupSelect, Row, SchemeArt, Section, Segmented, Slider, Stepper, Switch, TabIconStack, Tile, Value } from "../ui";
 import { goTo } from "./SettingsWindow";
 
 const VISIBILITY = [
@@ -24,11 +24,40 @@ const VISIBILITY = [
   { value: "hidden" as Visibility, label: "Hidden" },
 ];
 
+function OpacityRow(props: { label: string; setting: "windowTintOpacity" | "terminalBackgroundOpacity" }) {
+  return (
+    <Row
+      label={props.label}
+      control={
+        <View class="flex-row items-center gap-3">
+          <Slider
+            label={props.label}
+            testID={props.setting}
+            min={0}
+            max={100}
+            step={1}
+            width={160}
+            value={settings()[props.setting]}
+            onChange={(v) => setSetting(props.setting, v)}
+          />
+          <View class="w-10 items-end">
+            <Value mono text={`${settings()[props.setting]}%`} />
+          </View>
+        </View>
+      }
+    />
+  );
+}
+
 export function InterfacePage() {
   const s = settings;
+  const showOpacity = () => platform.os === "windows" && glassOn();
   return (
     <View testID="page-interface">
-      <Section title="Appearance">
+      <Section
+        title="Appearance"
+        footnote={showOpacity() ? "The window tint sits behind all panes. Lower both values to see more of the desktop when Nex is active." : undefined}
+      >
         <Card>
           {/* Rex: Color scheme, a divider, then Interface style. */}
           <View class="pt-2.5 pb-2 flex-row">
@@ -73,6 +102,12 @@ export function InterfacePage() {
             </View>
           </View>
           <Row label="Tint with theme" control={<Switch label="Tint with theme" checked={s().tintWithTheme} onChange={(v) => setSetting("tintWithTheme", v)} />} />
+          {showOpacity() ? (
+            <>
+              <OpacityRow label="Window tint opacity" setting="windowTintOpacity" />
+              <OpacityRow label="Terminal background opacity" setting="terminalBackgroundOpacity" />
+            </>
+          ) : null}
         </Card>
       </Section>
       <Section title="Toolbar">

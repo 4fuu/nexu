@@ -53,6 +53,8 @@ export interface Settings {
   colorScheme: ColorScheme;
   interfaceStyle: InterfaceStyle;
   tintWithTheme: boolean;
+  windowTintOpacity: number;
+  terminalBackgroundOpacity: number;
   // Interface ▸ Toolbar
   toolbarBehavior: Visibility;
   // Interface ▸ Panes
@@ -194,6 +196,8 @@ export const defaultSettings: Settings = {
   // Liquid Glass where the system draws it (macOS); Classic elsewhere.
   interfaceStyle: platform.os === "macos" ? "glass" : "classic",
   tintWithTheme: true,
+  windowTintOpacity: 60,
+  terminalBackgroundOpacity: 20,
   toolbarBehavior: "alwaysShow",
   paneStyle: "comfortable",
   paneHeaderBehavior: "alwaysShow",

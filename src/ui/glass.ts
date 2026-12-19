@@ -7,9 +7,8 @@
 // - Earlier macOS: no Liquid Glass (`glassEffect` and `glassTintColor` draw
 //   nothing), so the grounds lie on a blur of what is behind the window
 //   (`glassBackdrop`) under a wash of their own colour.
-// - Windows 11: Acrylic, the desktop behind blurred by the compositor, as
-//   an accent: the window and its panes keep nearly all of their colour,
-//   and what is behind only tints them.
+// - Windows 11: a window tint over Acrylic, then each pane's background
+//   over the tint. Both opacities are adjustable.
 // - Elsewhere: the same tints over an opaque window.
 //
 // Colours stay theme tokens: glass only lowers their opacity.
@@ -30,12 +29,9 @@ const preLiquidMac = mac && parseInt(platform.version, 10) < 26;
 
 /** How much of each surface's own colour stays over the glass. */
 export const glassAlpha = {
-  /** The window ground around the panes: a wash of the theme over the
-   * material. On Windows the same as the panes': Acrylic's own grey makes a
-   * thinner wash read lighter than the panes, so the window and its panes
-   * would look like two materials; at one opacity they are one sheet of
-   * glass, the panes told apart by the theme's step and their hairline. */
-  ground: mac ? 0.8 : 0.84,
+  get ground() {
+    return windows ? settings().windowTintOpacity / 100 : mac ? 0.8 : 0.84;
+  },
   /** How much `glassTintColor` alpha macOS's `NSGlassEffectView` gets on a
    * light tinted surface (gentle hue tint without turning Liquid Glass muddy). */
   tintLight: 0.28,
@@ -44,12 +40,9 @@ export const glassAlpha = {
    * while letting ambient colour and depth show through. */
   groundWashDark: 0.66,
   groundWashLight: 0.56,
-  /** A pane's terminal ground stays opaque (Rex keeps Liquid Glass on the
-   * sidebar, toolbar, pane gaps and overlays, never washing out a terminal
-   * theme's background behind the text). */
-  pane: 1,
-  /** The same in a light theme. */
-  paneLight: 1,
+  get pane() {
+    return windows ? settings().terminalBackgroundOpacity / 100 : 1;
+  },
   /** Popovers over glass. Off macOS there is no blur to lean on (see
    * `frosted`), so they keep nearly all of their colour. On macOS the wash
    * keeps the list crisp over bright or busy terminals while still breathing. */

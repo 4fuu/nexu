@@ -166,7 +166,7 @@ function PaneCard(props: {
   };
   const paneGround = () => {
     const bg = paneTheme().background;
-    const alpha = darkGround(bg) ? glassAlpha.pane : glassAlpha.paneLight;
+    const alpha = glassAlpha.pane;
     return windowFocused() && alpha < 1 ? translucent(bg, alpha) : bg;
   };
   /** Ringed as the active pane (Settings ▸ Interface ▸ Panes). */
