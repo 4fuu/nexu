@@ -75,15 +75,19 @@ To enable production releases, the maintainer responsible for keys must:
 3. Protect `v*` tags so only maintainers can create them and only on reviewed
    commits on `main`. The workflow also refuses tags that are not ancestors of
    `origin/main`, and refuses repositories other than `4fuu/nexu`.
-4. Publish a protected tag `vYYYY.MDD.N`. No tag, merge, or release is created
-   by the pull-request workflow.
+4. Push a protected tag `vYYYY.MDD.N`. No tag, merge, or release is created
+   by the pull-request workflow, and manual `workflow_dispatch` runs never
+   sign, publish, or propose bucket updates, even when dispatched on a tag.
 
 Without `NEXU_UPDATE_PUBLIC_KEY`, a push to main skips packaging. A manual
 `workflow_dispatch` run without the key still packages and verifies all four
 platforms with updates disabled (`verify_packages.py --unconfigured` checks
 that no updater metadata is embedded), uploads the verified test archives as
-the `nexu-verified-test-packages` artifact, and never runs notes, signing, or
-publishing. On a tag, a missing public key fails in the plan job; a missing
+the `nexu-verified-test-packages` artifact, and never runs notes, signing,
+publishing, or bucket updates. A manual dispatch on a configured tag can
+build and verify the configured packages, but notes, signing, publishing, and
+the bucket job are restricted to `push` events on tags, so it cannot publish.
+On a pushed tag, a missing public key fails in the plan job; a missing
 `NEXU_UPDATE_KEY` or a key pair that does not match fails in the signing job
 before anything is published. The signing job never checks out or runs
 repository code: it uses only the verified artifact, the pinned NSH CLI, and
@@ -109,22 +113,23 @@ The workflow's stages are separated:
   the pinned Scoop manifest candidate `nexu.json`, and upload the release
   artifact. Unconfigured runs use `--unconfigured`, reject embedded updater
   metadata, write `SHA256SUMS`, and upload `nexu-verified-test-packages`.
-- `notes`: tag-only; generates GitHub release notes with contents write and no
-  signing secret, uploading them for the signer and publisher.
-- `sign`: downloads the verified artifact and notes in a protected environment,
-  checks the Ed25519 pair, signs `latest.json`, verifies the manifest signature,
-  URLs and archive digests, and uploads the signed set.
-- `publish`: has no signing secret and no checkout. It serializes all releases
-  with a job concurrency group, re-checks that the release does not exist and
-  no newer release is already published, creates a draft with all assets,
-  verifies the uploaded asset list, re-checks release ordering immediately
-  before publishing, and publishes as latest. No draft is deleted
-  automatically: a failed upload or ambiguous same-tag draft is left for
-  manual review instead of risking another run's release. Inspect and remove
-  a stale draft manually before retrying. An older tag whose job finishes
-  after a newer release is refused instead of rolling `latest.json` back.
-- `bucket`: tag-only, after publish. Downloads the verified release artifact
-  and opens or updates a pull request on a versioned
+- `notes`: pushed-tag-only; generates GitHub release notes with contents write
+  and no signing secret, uploading them for the signer and publisher.
+- `sign`: pushed-tag-only; downloads the verified artifact and notes in a
+  protected environment, checks the Ed25519 pair, signs `latest.json`, verifies
+  the manifest signature, URLs and archive digests, and uploads the signed set.
+- `publish`: pushed-tag-only; has no signing secret and no checkout. It
+  serializes all releases with a job concurrency group, re-checks that the
+  release does not exist and no newer release is already published, creates a
+  draft with all assets, verifies the uploaded asset list, re-checks release
+  ordering immediately before publishing, and publishes as latest. No draft
+  is deleted automatically: a failed upload or ambiguous same-tag draft is
+  left for manual review instead of risking another run's release. Inspect and
+  remove a stale draft manually before retrying. An older tag whose job
+  finishes after a newer release is refused instead of rolling `latest.json`
+  back.
+- `bucket`: pushed-tag-only, after publish. Downloads the verified release
+  artifact and opens or reuses a pull request on a versioned
   `nexu/scoop-bucket-<version>` branch that adds or updates `bucket/nexu.json`.
   It never pushes to `main`.
 
@@ -181,16 +186,20 @@ only shows `Run scoop update nexu to update Nexu.` This check does not rely on
 `Nexu.exe`, `nexud.exe`, shortcut and command never overwrite Nex's Scoop
 install, shortcut, or shim.
 
-This repository is also the reviewable Scoop bucket source: after a release,
-the `bucket` workflow job proposes `bucket/nexu.json` in a pull request from
-`nexu/scoop-bucket-<version>` against `main`. The file is intentionally not
-committed as a placeholder before the first release. Merge the reviewed PR
-to put `bucket/nexu.json` on `main`, after which installs can use
+This repository is also the reviewable Scoop bucket source: after a pushed
+tag is published, the `bucket` workflow job proposes `bucket/nexu.json` in a
+pull request from `nexu/scoop-bucket-<version>` against `main`. The file is
+intentionally not committed as a placeholder before the first release. If the
+review branch does not exist, the job pushes it normally. If it already exists,
+the job reuses it only when its tree exactly matches the generated commit;
+if the branch has diverged (for example after a manual review commit), the job
+stops with an explicit error and never force-pushes over it. Merge the
+reviewed PR to put `bucket/nexu.json` on `main`, after which installs can use
 `scoop bucket add nexu https://github.com/4fuu/nexu` and `scoop install nexu`.
 The workflow never writes `main` directly. If the repository disallows GitHub
-Actions from creating pull requests, the job still pushes the review branch;
-open the PR manually, or download the verified `nexu.json` release artifact and
-copy it to `bucket/nexu.json` on a branch for review.
+Actions from creating pull requests, the job still pushes the new review
+branch; open the PR manually, or download the verified `nexu.json` release
+artifact and copy it to `bucket/nexu.json` on a branch for review.
 
 ## Update UI safety
 

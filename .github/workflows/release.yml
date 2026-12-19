@@ -2,7 +2,8 @@
 # (x86_64). A `vYYYY.MDD.N` tag publishes one GitHub release with signed
 # `latest.json`; a push to main only builds workflow artifacts when the Nexu
 # update public key is configured. A manual workflow_dispatch without the key
-# builds verified test packages with updates disabled and never publishes.
+# builds verified test packages with updates disabled and never publishes;
+# manual runs, even on a tag, never sign, publish, or propose a bucket update.
 # Without both NEXU_UPDATE_PUBLIC_KEY and NEXU_UPDATE_KEY matching, no release
 # is signed or published.
 #
@@ -378,7 +379,7 @@ jobs:
 
   notes:
     needs: [plan, verify]
-    if: github.ref_type == 'tag' && needs.plan.outputs.configured == 'true'
+    if: github.event_name == 'push' && github.ref_type == 'tag' && needs.plan.outputs.configured == 'true'
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -404,7 +405,7 @@ jobs:
 
   sign:
     needs: [plan, verify, notes]
-    if: github.ref_type == 'tag' && needs.plan.outputs.configured == 'true'
+    if: github.event_name == 'push' && github.ref_type == 'tag' && needs.plan.outputs.configured == 'true'
     runs-on: ubuntu-24.04
     environment: nexu-release
     permissions:
@@ -566,7 +567,7 @@ jobs:
 
   publish:
     needs: [plan, sign]
-    if: github.ref_type == 'tag' && needs.plan.outputs.configured == 'true'
+    if: github.event_name == 'push' && github.ref_type == 'tag' && needs.plan.outputs.configured == 'true'
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -756,7 +757,7 @@ jobs:
 
   bucket:
     needs: [plan, verify, publish]
-    if: github.ref_type == 'tag' && needs.plan.outputs.configured == 'true'
+    if: github.event_name == 'push' && github.ref_type == 'tag' && needs.plan.outputs.configured == 'true'
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -793,14 +794,22 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git commit -m "Update Scoop bucket manifest for Nexu $VERSION"
-          if git fetch --no-tags origin "refs/heads/$branch:refs/remotes/origin/$branch" 2>/dev/null; then
-            git push --force-with-lease="refs/heads/$branch:refs/remotes/origin/$branch" origin "HEAD:refs/heads/$branch"
+          local_tree="$(git rev-parse "HEAD^{tree}")"
+          remote_ref="$(git ls-remote --heads origin "refs/heads/$branch")"
+          if [ -n "$remote_ref" ]; then
+            git fetch --no-tags origin "refs/heads/$branch"
+            remote_tree="$(git rev-parse "FETCH_HEAD^{tree}")"
+            if [ "$remote_tree" != "$local_tree" ]; then
+              echo "::error::Scoop bucket review branch $branch already exists with different contents; refusing to overwrite or reuse it. Review or remove that branch manually."
+              exit 1
+            fi
+            echo "Reusing existing Scoop bucket branch $branch with matching contents"
           else
             git push origin "HEAD:refs/heads/$branch"
           fi
           existing="$(gh pr list --repo "$REPOSITORY" --head "$branch" --state open --json number --jq '.[0].number // empty')"
           if [ -n "$existing" ]; then
-            echo "Updated existing Scoop bucket PR #$existing"
+            echo "Reusing existing Scoop bucket PR #$existing"
             exit 0
           fi
           gh pr create --repo "$REPOSITORY" --base main --head "$branch" \
