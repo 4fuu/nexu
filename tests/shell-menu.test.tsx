@@ -15,17 +15,66 @@ const CHOICES = [
 
 const SAVED = { onboarded: true, keymap: "default", sidebarVisible: false, revision: 8 };
 
-async function start(settings: object = {}, choices = CHOICES, size = { width: 1000, height: 700 }): Promise<App> {
+async function start(
+  settings: object = {},
+  choices = CHOICES,
+  size: { width: number; height: number; uiScale?: number } = { width: 1000, height: 700 },
+): Promise<App> {
   const app = await open("../App.tsx", {
     platform: "windows",
     width: size.width,
     height: size.height,
+    ...(size.uiScale ? { uiScale: size.uiScale } : {}),
     colorScheme: "dark",
     storage: { "nex.settings.v1": JSON.stringify({ ...SAVED, ...settings }) },
     modules: { "nex-native": { "Nex.shells": JSON.stringify(choices) } },
   });
   await app.waitFor("id:pane-terminal", { timeout: 20000 });
   return app;
+}
+
+function longChoices() {
+  return Array.from({ length: 20 }, (_, i) => ({
+    id: `zh-${i + 1}`,
+    name: `第${i + 1}个用于企业级自动化部署与运维的中文 PowerShell 终端配置`,
+    command: ["/bin/sh", "-l"],
+  }));
+}
+
+async function verifyLongMenu(uiScale?: number) {
+  const app = await start({}, longChoices(), { width: 640, height: 360, uiScale });
+  await app.press("id:toolbar-new-tab-shell");
+  await app.waitFor("id:shell-menu-zh-1");
+  const inside = (r: { x: number; y: number; width: number; height: number }) =>
+    r.x >= 5 && r.x + r.width + 5 <= 640 && r.y >= 5 && r.y + r.height + 5 <= 360;
+  const first = app.layout("id:shell-menu-zh-1")!;
+  expect(inside(first)).toBe(true);
+
+  // Scrolling reaches the end of the main list.
+  await app.scroll("id:shell-menu-zh-1", 2000);
+  await app.wait(100);
+  const endRow = app.layout("text:Default Shell")!;
+  expect(inside(endRow)).toBe(true);
+  expect(endRow.clipped).toBe(false);
+
+  // The keyboard reaches the last shell in the Default Shell submenu.
+  await app.keyboard.press("end");
+  await app.keyboard.press("right");
+  await app.waitFor("id:shell-default-auto");
+  // The submenu scrolls too, so its last option is fully in the window.
+  await app.scroll("id:shell-default-auto", 2000);
+  await app.wait(100);
+  const scrolledLast = app.layout("id:shell-default-zh-20")!;
+  expect(inside(scrolledLast)).toBe(true);
+  expect(scrolledLast.clipped).toBe(false);
+  await app.keyboard.press("end");
+  await app.wait(150);
+  const last = app.layout("id:shell-default-zh-20")!;
+  expect(inside(last)).toBe(true);
+  expect(last.clipped).toBe(false);
+  await app.keyboard.press("enter");
+  await app.waitUntil(() => stored(app).shell === "zh-20");
+  await app.waitFor("id:shell-menu-zh-1", { state: "gone" });
 }
 
 const stored = (app: App) => JSON.parse(app.storage()["nex.settings.v1"] ?? "{}");
@@ -140,7 +189,7 @@ test("a shell chosen from the Shell dropdown starts a new tab with that shell", 
   await app.waitFor("id:shell-menu-nu", { state: "gone" });
 });
 
-test("the menu flips above a toolbar at the bottom edge", async () => {
+test("the menu flips above a toolbar at the bottom edge and clears the buttons", async () => {
   const app = await start({ toolbarLayout: "below" }, CHOICES, { width: 640, height: 360 });
   const trigger = app.layout("id:toolbar-new-tab-shell")!;
   await app.press("id:toolbar-new-tab-shell");
@@ -148,7 +197,24 @@ test("the menu flips above a toolbar at the bottom edge", async () => {
   const item = app.layout("id:shell-menu-pwsh")!;
   expect(item.y >= 0 && item.y + item.height <= 360).toBe(true);
   expect(item.x >= 0 && item.x + item.width <= 640).toBe(true);
-  expect(item.y + item.height <= trigger.y).toBe(true);
+  // The panel's border and p-1 (5 pt) end at least 3 pt above the trigger.
+  expect(item.y + item.height + 5 <= trigger.y - 3).toBe(true);
+  await app.keyboard.press("escape");
+  await app.waitUntil(() => !app.shows("id:shell-menu-pwsh"));
+
+  const plus = app.layout("id:toolbar-new-tab")!;
+  await app.rightClick("id:toolbar-new-tab-shell");
+  await app.waitFor("id:shell-menu-pwsh");
+  const fromShell = app.layout("id:shell-menu-pwsh")!;
+  expect(fromShell.y + fromShell.height + 5 <= trigger.y - 3).toBe(true);
+  await app.keyboard.press("escape");
+  await app.waitUntil(() => !app.shows("id:shell-menu-pwsh"));
+
+  await app.rightClick("id:toolbar-new-tab");
+  await app.waitFor("id:shell-menu-pwsh");
+  await app.waitUntil(() => app.count("id:shell-menu-pwsh") === 1);
+  const fromPlus = app.layout("id:shell-menu-pwsh")!;
+  expect(fromPlus.y + fromPlus.height + 5 <= plus.y - 3).toBe(true);
 });
 
 test("the sidebar toolbar's Shell menu is the drawn menu too, and right-click works with one shell", async () => {
@@ -168,4 +234,117 @@ test("the sidebar toolbar's Shell menu is the drawn menu too, and right-click wo
   await app.press("id:shell-default-pwsh");
   await app.waitUntil(() => stored(app).shell === "pwsh");
   await app.waitFor("id:shell-menu-pwsh", { state: "gone" });
+
+  // Right-clicking the lone + opens at its pointer too, and Escape returns focus to +.
+  await app.rightClick("id:toolbar-new-tab");
+  await app.waitFor("id:shell-menu-pwsh");
+  await app.keyboard.press("escape");
+  await app.waitUntil(() => !app.shows("id:shell-menu-pwsh"));
+  await app.keyboard.press("enter");
+  await app.waitFor("id:sidebar-tab-1", { timeout: 10000 });
+});
+
+test("right-clicking either toolbar button opens at its pointer and Escape restores focus to it", async () => {
+  const app = await start({ sidebarVisible: true, toolbarLayout: "left" }, CHOICES, { width: 760, height: 500 });
+  await app.waitFor("id:sidebar-tab-0", { timeout: 20000 });
+  const plus = app.layout("id:toolbar-new-tab")!;
+  const shell = app.layout("id:toolbar-new-tab-shell")!;
+
+  await app.rightClick("id:toolbar-new-tab");
+  await app.waitFor("id:shell-menu-pwsh");
+  const atPlus = app.layout("id:shell-menu-pwsh")!;
+  // Opening at the pointer: the first item starts one border+padding (5 pt)
+  // from the pointer's x, and offset (4 pt) + 5 pt below its y.
+  expect(Math.abs(atPlus.x - (plus.x + plus.width / 2 + 5))).toBeLessThanOrEqual(1);
+  expect(Math.abs(atPlus.y - (plus.y + plus.height / 2 + 9))).toBeLessThanOrEqual(1);
+  // A second right-click on the same trigger repositions it, not closes it.
+  await app.rightClick("id:toolbar-new-tab");
+  expect(app.shows("id:shell-menu-pwsh")).toBe(true);
+
+  // Escape closes and returns focus to +, so Enter starts a new tab.
+  await app.keyboard.press("escape");
+  await app.waitUntil(() => !app.shows("id:shell-menu-pwsh"));
+  await app.keyboard.press("enter");
+  await app.waitFor("id:sidebar-tab-1", { timeout: 10000 });
+
+  await app.rightClick("id:toolbar-new-tab-shell");
+  await app.waitFor("id:shell-menu-pwsh");
+  const atShell = app.layout("id:shell-menu-pwsh")!;
+  expect(Math.abs(atShell.x - (shell.x + shell.width / 2 + 5))).toBeLessThanOrEqual(1);
+  expect(atShell.x - atPlus.x).toBeGreaterThan(15);
+  expect(app.menu()).toBe(null);
+
+  await app.keyboard.press("escape");
+  await app.waitUntil(() => !app.shows("id:shell-menu-pwsh"));
+  // Escape returns focus to ⌄, so Enter opens the menu below it again.
+  await app.keyboard.press("enter");
+  await app.waitFor("id:shell-menu-pwsh");
+  const anchored = app.layout("id:shell-menu-pwsh")!;
+
+  // A secondary click on + while the menu is open moves it to that pointer,
+  // and closing restores focus to + rather than to the previous trigger.
+  await app.rightClick("id:toolbar-new-tab");
+  await app.waitFor("id:shell-menu-pwsh");
+  await app.waitUntil(() => app.count("id:shell-menu-pwsh") === 1);
+  const moved = app.layout("id:shell-menu-pwsh")!;
+  expect(app.shows("id:shell-menu-pwsh")).toBe(true);
+  expect(moved.x).toBe(atPlus.x);
+  expect(moved.y).toBe(atPlus.y);
+  expect(anchored.x).toBeGreaterThan(atPlus.x);
+  await app.keyboard.press("escape");
+  await app.waitUntil(() => !app.shows("id:shell-menu-pwsh"));
+  await app.keyboard.press("enter");
+  await app.waitFor("id:sidebar-tab-2", { timeout: 10000 });
+});
+
+test("20 long Chinese shell options are all reachable in a 640×360 window and stay inside it", async () => {
+  await verifyLongMenu();
+});
+
+test("20 long Chinese shell options stay reachable at 150% scaling", async () => {
+  await verifyLongMenu(1.5);
+});
+
+test("an uninstalled default shell falls back to Automatic in the menu", async () => {
+  const app = await start({ shell: "wsl:Removed" });
+  await app.press("id:toolbar-new-tab-shell");
+  await app.waitFor("id:shell-menu-pwsh");
+  expect(app.shows("text:PowerShell (Default)")).toBe(true);
+  expect(app.shows("text:Windows PowerShell (Default)")).toBe(false);
+  await app.press("text:Default Shell");
+  await app.waitFor("id:shell-default-auto");
+  expect(app.accessibility("id:shell-default-auto")?.checked).toBe("true");
+  expect(app.accessibility("id:shell-default-pwsh")?.checked).toBe("false");
+});
+
+test("an uninstalled default shell falls back to Automatic in Settings too", async () => {
+  const app = await start({ shell: "wsl:Removed" });
+  await app.keyboard.press("ctrl+,");
+  await app.waitFor("id:settings-nav-terminal", { timeout: 10000 });
+  await app.press("id:settings-nav-terminal");
+  await app.waitFor("id:page-terminal");
+  await app.waitFor("id:terminal-shell");
+  expect(app.shows("text:Automatic (PowerShell)")).toBe(true);
+  expect(app.shows("text:wsl:Removed")).toBe(false);
+});
+
+test("a submenu stays open when the pointer crosses the gap between its row and items", async () => {
+  const app = await start();
+  await app.press("id:toolbar-new-tab-shell");
+  await app.waitFor("id:shell-menu-pwsh");
+  await app.hover("text:Default Shell");
+  await app.waitFor("id:shell-default-auto");
+  await app.wait(200);
+  await app.hover("id:shell-default-pwsh");
+  await app.wait(200);
+  expect(app.shows("id:shell-default-auto")).toBe(true);
+  expect(app.shows("id:shell-default-pwsh")).toBe(true);
+});
+
+test("a press outside closes the Shell menu", async () => {
+  const app = await start();
+  await app.press("id:toolbar-new-tab-shell");
+  await app.waitFor("id:shell-menu-pwsh");
+  await app.press("id:tab-0");
+  await app.waitUntil(() => !app.shows("id:shell-menu-pwsh"));
 });

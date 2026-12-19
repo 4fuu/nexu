@@ -96,13 +96,18 @@ export function startShellSync() {
   });
 }
 
+/** The default shell setting in effect: the stored shell while it is
+ * installed, otherwise automatic (which starts the default command). */
+export function effectiveShell(): string {
+  const id = settings().shell;
+  if (id === "auto") return "auto";
+  return shellChoices().some((c) => c.id === id) ? id : "auto";
+}
+
 /** The default shell's name, as menus show it ("PowerShell"). */
 export function defaultShellName(): string {
-  const id = settings().shell;
-  if (id !== "auto") {
-    const c = shellChoices().find((x) => x.id === id);
-    if (c) return c.name;
-  }
+  const id = effectiveShell();
+  if (id !== "auto") return shellChoices().find((x) => x.id === id)!.name;
   return shellChoices()[0]?.name ?? "PowerShell";
 }
 

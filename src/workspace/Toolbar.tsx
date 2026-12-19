@@ -183,8 +183,8 @@ export function Toolbar(props: { position?: "above" | "below" }) {
           />
           <IconButton variant="toolbar" testID="toolbar-palette" icon="command" label={hint("app.commandPalette")} pressed={overlay()?.kind === "palette"} onPress={() => openPalette()} />
           {/* Windows: the ⌄ beside + opens a tab with another shell, as
-              Windows Terminal's; its group opens the same menu on right click. */}
-          <NewTabShellControl newTabLabel={hint("tab.new")} />
+              Windows Terminal's; right-clicking + or ⌄ opens the same menu at the pointer. */}
+          <NewTabShellControl newTabLabel={hint("tab.new")} below={below()} />
         </View>
         {/* Off macOS the window draws its own buttons, at the bar's end. */}
         {ownWindowControls && !below() ? <WindowControls class="self-start" maximized={windowMaximized()} height={40} /> : null}

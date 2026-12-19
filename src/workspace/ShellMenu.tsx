@@ -1,14 +1,14 @@
 // The toolbar's Shell dropdown (the ⌄ beside + on Windows) and its Default
 // Shell submenu, drawn with the app's own menu (src/ui/menu) rather than
-// the system's native menu. The + and ⌄ share one trigger: right-clicking
-// it opens the menu at the pointer, pressing ⌄ opens it below with the
-// first shell focused, and the Default Shell row cascades to the choice of
-// default shell (Automatic or any installed or custom shell).
+// the system's native menu. Right-clicking + or ⌄ opens the menu at the
+// pointer and closing returns focus to that button; pressing ⌄ opens it
+// below with the first shell focused, and the Default Shell row cascades to
+// the choice of default shell (Automatic or any installed or custom shell).
 
-import { computed, signal, View, type JSX } from "nsh";
+import { cleanup, computed, signal, View, windowSize, type JSX, type ViewRef } from "nsh";
 import * as A from "../nex/actions";
-import { setSetting, settings } from "../state/settings";
-import { newTabWithShell, shellChoices, type ShellChoice } from "../state/shell";
+import { setSetting } from "../state/settings";
+import { effectiveShell, newTabWithShell, shellChoices, type ShellChoice } from "../state/shell";
 import { ContextMenu, IconButton, MenuItem, MenuSeparator, Submenu, menuWidth } from "../ui";
 
 function isDefault(current: string, choices: ShellChoice[], id: string): boolean {
@@ -73,7 +73,7 @@ function ShellMenuChoices() {
   return (
     <ShellMenuItems
       choices={shellChoices()}
-      current={settings().shell}
+      current={effectiveShell()}
       onNewTab={(id) => newTabWithShell(id)}
       onDefault={(id) => setSetting("shell", id)}
     />
@@ -81,32 +81,100 @@ function ShellMenuChoices() {
 }
 
 /** The toolbar's + button with its Shell dropdown (Windows, when more than
- * one shell is present); right-click works with one shell too. The menu's
- * trigger is a focusable button (the ⌄, or + when there is no ⌄), so closing
- * the menu returns the keyboard focus to the control that opened it. */
-export function NewTabShellControl(props: { newTabLabel: string }) {
+ * one shell is present); right-click works with one shell too. Each button
+ * is its own ContextMenu trigger, so a secondary click opens at the pointer
+ * and closing returns the keyboard focus to the button that opened it; a
+ * primary click on ⌄ toggles the menu anchored below it. */
+export function NewTabShellControl(props: { newTabLabel: string; below?: boolean }) {
   const open = signal(false);
+  const source = signal<"plus" | "shell" | null>(null);
+  const plusOffset = signal(4);
+  const shellOffset = signal(4);
   const many = computed(() => shellChoices().length > 1);
   const any = computed(() => shellChoices().length > 0);
-  const width = () => shellMenuWidth(shellChoices(), settings().shell);
+  const limit = () => Math.max(140, Math.floor((windowSize().width - 20) / 2));
+  const maxWidth = () => Math.min(420, limit());
+  const width = () => Math.min(shellMenuWidth(shellChoices(), effectiveShell()), maxWidth());
+  let plusRef: ViewRef | null = null;
+  let shellRef: ViewRef | null = null;
+  let cancelTimer: ReturnType<typeof setTimeout> | null = null;
+  const contextMenuOffset = (from: "plus" | "shell") => (e: { position: { y: number } }) => {
+    const offset = props.below ? e.position.y + 4 : 4;
+    if (from === "plus") plusOffset.set(offset);
+    else shellOffset.set(offset);
+  };
+  const clearCancel = () => {
+    if (cancelTimer !== null) {
+      clearTimeout(cancelTimer);
+      cancelTimer = null;
+    }
+  };
+  const close = () => {
+    clearCancel();
+    open.set(false);
+    source.set(null);
+  };
+  cleanup(clearCancel);
   const plus = () => (
     <IconButton
+      ref={(r: ViewRef) => (plusRef = r)}
       variant="toolbar"
       testID="toolbar-new-tab"
       icon="plus"
       label={props.newTabLabel}
+      onContextMenu={contextMenuOffset("plus")}
       onPress={() => {
-        open.set(false);
+        close();
         void A.newTab();
       }}
     />
   );
-  const menu = (trigger: JSX.Element) => (
+  const chevron = () => (
+    <IconButton
+      ref={(r: ViewRef) => (shellRef = r)}
+      variant="menu"
+      testID="toolbar-new-tab-shell"
+      icon="chevronDown"
+      label="New Tab with Shell"
+      pressed={open()}
+      onContextMenu={contextMenuOffset("shell")}
+      onPress={() => {
+        if (open()) close();
+        else {
+          shellOffset.set(4);
+          source.set("shell");
+          open.set(true);
+        }
+      }}
+    />
+  );
+  const menu = (from: "plus" | "shell", trigger: JSX.Element) => (
     <ContextMenu
       disabled={!any()}
-      open={open()}
-      onOpenChange={(next) => open.set(next)}
+      open={open() && source() === from}
+      onOpenChange={(next, reason) => {
+        if (next) {
+          clearCancel();
+          source.set(from);
+          open.set(true);
+        } else if (source() === from) {
+          close();
+          if (reason === "cancel") (from === "plus" ? plusRef : shellRef)?.focus();
+        }
+      }}
+      onCancel={() => {
+        // Escape also reports open:false with reason "cancel", which closes
+        // and restores focus; a press outside leaves the menu open until here.
+        clearCancel();
+        cancelTimer = setTimeout(() => {
+          cancelTimer = null;
+          if (source() === from) close();
+        }, 0);
+      }}
+      closeOnPressOutside={false}
+      offset={from === "plus" ? plusOffset() : shellOffset()}
       width={width()}
+      maxWidth={maxWidth()}
       trigger={trigger}
     >
       <ShellMenuChoices />
@@ -116,20 +184,11 @@ export function NewTabShellControl(props: { newTabLabel: string }) {
     <View class="flex-row items-center">
       {many() ? (
         <>
-          <View onContextMenu={() => open.set(!open())}>{plus()}</View>
-          {menu(
-            <IconButton
-              variant="menu"
-              testID="toolbar-new-tab-shell"
-              icon="chevronDown"
-              label="New Tab with Shell"
-              pressed={open()}
-              onPress={() => open.set(!open())}
-            />,
-          )}
+          {menu("plus", plus())}
+          {menu("shell", chevron())}
         </>
       ) : any() ? (
-        menu(plus())
+        menu("plus", plus())
       ) : (
         plus()
       )}

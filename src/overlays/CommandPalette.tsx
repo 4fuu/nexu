@@ -16,7 +16,7 @@ import { activeTheme, appearance, extraThemes, previewTheme } from "../state/app
 import { bindingsOf, openSettings, paletteCommands, type Command } from "../state/commands";
 import { fuzzyFilter } from "../state/fuzzy";
 import { setSetting, settings } from "../state/settings";
-import { newTabWithShell, shellChoices } from "../state/shell";
+import { effectiveShell, newTabWithShell, shellChoices } from "../state/shell";
 import { builtInThemes } from "../state/themes";
 import { closeOverlay, overlay, terminalRef, type PalettePage } from "../state/ui";
 import { answerPrompt, pluginPrompt } from "../state/plugins";
@@ -150,7 +150,7 @@ export function CommandPalette() {
           label: item.name,
           matches: match.indices,
           icon: "terminal" as const,
-          detail: item.id === settings().shell || (settings().shell === "auto" && item === shellChoices()[0]) ? "Default" : undefined,
+          detail: item.id === effectiveShell() || (effectiveShell() === "auto" && item === shellChoices()[0]) ? "Default" : undefined,
           run: () => {
             closeOverlay();
             newTabWithShell(item.id);
@@ -162,7 +162,7 @@ export function CommandPalette() {
           key: `default-${item.id}`,
           label: item.name,
           matches: match.indices,
-          check: settings().shell === item.id,
+          check: effectiveShell() === item.id,
           run: () => {
             setSetting("shell", item.id);
             closeOverlay();

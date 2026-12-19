@@ -37,7 +37,7 @@ import {
   TextField,
   terminalFamilies,
 } from "../ui";
-import { addCustomShell, removeCustomShell, shellChoices, shellsChoosable, updateCustomShell } from "../state/shell";
+import { addCustomShell, effectiveShell, removeCustomShell, shellChoices, shellsChoosable, updateCustomShell } from "../state/shell";
 import type { CustomShell } from "../state/settings";
 import { goTo } from "./SettingsWindow";
 
@@ -219,7 +219,7 @@ export function TerminalPage() {
                 <PopupSelect
                   label="Default shell"
                   testID="terminal-shell"
-                  value={s().shell}
+                  value={effectiveShell()}
                   options={[{ value: "auto", label: `Automatic (${shellChoices()[0]?.name ?? "PowerShell"})` }, ...shellChoices().map((c) => ({ value: c.id, label: c.name }))]}
                   onChange={(v) => setSetting("shell", v)}
                 />

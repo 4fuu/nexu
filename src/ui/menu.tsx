@@ -13,17 +13,41 @@ import {
   Submenu as BaseSubmenu,
 } from "nsh/base";
 import { Icon } from "./icon";
+import { shortcutLabel } from "./panel";
 import { duration, motion, shadow } from "./tokens";
 
 const POPUP = "rounded-[10px] border border-menu-border bg-menu p-1";
 const ROW =
   "group flex-row items-center gap-2 h-6 px-2 rounded-[5px] text-[13px] text-foreground hover:bg-menu-highlight focus:bg-menu-highlight hover:text-selection-row-foreground focus:text-selection-row-foreground disabled:opacity-45";
 
+function isWide(code: number): boolean {
+  return (
+    (code >= 0x1100 && code <= 0x115f) ||
+    (code >= 0x2e80 && code <= 0xa4cf) ||
+    (code >= 0xac00 && code <= 0xd7a3) ||
+    (code >= 0xf900 && code <= 0xfaff) ||
+    (code >= 0xfe10 && code <= 0xfe6f) ||
+    (code >= 0xff00 && code <= 0xff60) ||
+    (code >= 0xffe0 && code <= 0xffe6) ||
+    (code >= 0x1f300 && code <= 0x1faff) ||
+    (code >= 0x20000 && code <= 0x3fffd)
+  );
+}
+
+/** A title's width at 13 pt: narrow glyphs take about 7.4 pt, while CJK
+ * and other full-width glyphs take 13 pt. */
+function textWidth(text: string): number {
+  let width = 0;
+  for (const ch of text) width += isWide(ch.codePointAt(0)!) ? 13 : 7.4;
+  return width;
+}
+
 /** A menu's width for 13 pt titles, with room for a check or submenu
- * column: at least 180 pt, at most 420. */
-export function menuWidth(titles: string[], extra = 0): number {
-  const longest = Math.max(0, ...titles.map((t) => t.length));
-  return Math.min(420, Math.max(180, Math.ceil(longest * 7.4) + 28 + extra));
+ * column and any trailing shortcut column: at least 180 pt, at most 420. */
+export function menuWidth(titles: string[], extra = 0, shortcuts: (string | null | undefined)[] = []): number {
+  const title = Math.max(0, ...titles.map(textWidth));
+  const shortcut = Math.max(0, ...shortcuts.map((s) => (s ? textWidth(shortcutLabel(s) ?? s) + 16 : 0)));
+  return Math.min(420, Math.max(180, Math.ceil(title + shortcut) + 28 + extra));
 }
 
 /** A menu that opens on secondary click (or a controlled `open`), or at
@@ -32,12 +56,15 @@ export function ContextMenu(props: {
   trigger: JSX.Element;
   children?: JSX.Element;
   open?: boolean;
-  onOpenChange?: (open: boolean) => void;
+  onOpenChange?: (open: boolean, reason?: string) => void;
   disabled?: boolean;
   width?: number;
+  maxWidth?: number;
   offset?: number;
   margin?: number;
+  closeOnPressOutside?: boolean;
   testID?: string;
+  onCancel?: () => void;
 }) {
   const ms = duration(motion.popover);
   const animated = ms > 0;
@@ -46,13 +73,16 @@ export function ContextMenu(props: {
       testID={props.testID}
       disabled={props.disabled}
       open={props.open}
-      onOpenChange={(e) => props.onOpenChange?.(e.open)}
+      onOpenChange={(e) => props.onOpenChange?.(e.open, e.reason)}
+      onCancel={() => props.onCancel?.()}
+      closeOnPressOutside={props.closeOnPressOutside}
       offset={props.offset ?? 4}
       margin={props.margin ?? 8}
       popupClass={POPUP}
       popupStyle={{
         boxShadow: shadow.panel,
         minWidth: props.width,
+        ...(props.maxWidth ? { maxWidth: props.maxWidth } : {}),
         ...(animated
           ? {
               transitionProperty: "opacity, transform",
@@ -75,6 +105,7 @@ export function ContextMenu(props: {
  * column so labels line up whether checked or not. */
 export function MenuItem(props: {
   label: string;
+  shortcut?: string | null;
   onSelect?: () => void;
   disabled?: boolean;
   checked?: boolean;
@@ -82,6 +113,7 @@ export function MenuItem(props: {
   testID?: string;
 }) {
   const checkable = props.checked !== undefined;
+  const shortcut = shortcutLabel(props.shortcut);
   return (
     <BaseMenuItem
       testID={props.testID}
@@ -96,13 +128,19 @@ export function MenuItem(props: {
             name="check"
             size={14}
             strokeWidth={2.25}
-            class="text-foreground group-hover:text-selection-row-foreground group-focus:text-selection-row-foreground"
+            tone="foreground"
+            class="group-hover:text-selection-row-foreground group-focus:text-selection-row-foreground"
           />
         ) : undefined
       }
       class={ROW}
     >
       <Text class="flex-1 line-clamp-1">{props.label}</Text>
+      {shortcut ? (
+        <Text class="shrink-0 text-[12px] text-shortcut group-hover:text-selection-row-foreground group-focus:text-selection-row-foreground">
+          {shortcut}
+        </Text>
+      ) : null}
     </BaseMenuItem>
   );
 }
@@ -126,7 +164,8 @@ export function Submenu(props: { label: string; children?: JSX.Element; disabled
           <Icon
             name="chevronRight"
             size={12}
-            class="text-panel-placeholder group-hover:text-selection-row-foreground group-focus:text-selection-row-foreground"
+            tone="panel-placeholder"
+            class="group-hover:text-selection-row-foreground group-focus:text-selection-row-foreground group-aria-expanded:text-selection-row-foreground"
           />
         </View>
       }
