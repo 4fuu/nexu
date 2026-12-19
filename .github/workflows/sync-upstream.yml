@@ -21,20 +21,19 @@ concurrency:
 jobs:
   sync:
     name: Sync huacnlee/nex into main
-    # Only the repository's default branch may run this write-capable job.
-    # A manual dispatch from another branch is skipped rather than running
-    # scripts from a branch that may contain upstream code.
-    if: github.ref_name == github.event.repository.default_branch
+    # Pin both repository and ref: only this fork's refs/heads/main may run
+    # this write-capable job. Manual dispatch from any other ref is skipped.
+    if: github.repository == '4fuu/nexu' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: write
       pull-requests: write
     steps:
-      - name: Check out trusted scripts from the default branch
+      - name: Check out trusted scripts from main
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.repository.default_branch }}
+          ref: main
           fetch-depth: 0
           persist-credentials: false
 
@@ -44,10 +43,4 @@ jobs:
       - name: Sync upstream default branch
         env:
           GH_TOKEN: ${{ github.token }}
-          GIT_TERMINAL_PROMPT: '0'
-          FORK_REPO: ${{ github.repository }}
-          UPSTREAM_REPO: huacnlee/nex
-          BASE_BRANCH: main
-          MIRROR_BRANCH: upstream
-          SYNC_BRANCH: sync
         run: bash scripts/sync-upstream.sh

@@ -1,6 +1,6 @@
 # Upstream sync
 
-The fork `4fuu/nexu` receives updates from `huacnlee/nex` through a standalone workflow, `.github/workflows/sync-upstream.yml`, and `scripts/sync-upstream.sh`. It runs every day at 03:23 UTC (11:23 Asia/Hong_Kong), and can be started manually from the default branch with `gh workflow run sync-upstream.yml --ref main` (or Actions > Sync upstream > Run workflow). A manual dispatch from any other branch is skipped. Nothing is pushed to `huacnlee/nex`, auto-merged, published, or released by this workflow.
+The fork `4fuu/nexu` receives updates from `huacnlee/nex` through a standalone workflow, `.github/workflows/sync-upstream.yml`, and `scripts/sync-upstream.sh`. It runs every day at 03:23 UTC (11:23 Asia/Hong_Kong), and can be started manually from `main` with `gh workflow run sync-upstream.yml --ref main` (or Actions > Sync upstream > Run workflow). The write-capable job runs only when `github.repository == '4fuu/nexu'` and `github.ref == 'refs/heads/main'`; a dispatch from any other repository, branch, or tag is skipped. Nothing is pushed to `huacnlee/nex`, auto-merged, published, or released by this workflow.
 
 ## Branch model
 
@@ -11,7 +11,7 @@ The fork `4fuu/nexu` receives updates from `huacnlee/nex` through a standalone w
 | `sync` | `4fuu/nexu` | Integration branch for a pull request from `sync` to this fork's `main`. It contains fork-specific commits plus merged upstream commits. Updates are fast-forward only; the workflow never force-pushes or overwrites commits added to `sync` manually. |
 | pull request | `4fuu/nexu` | Created or updated from `sync` to `main` with an explicit `--repo 4fuu/nexu --base main --head sync`. It is never opened against `huacnlee/nex`. |
 
-The sync script merges in object storage with `git merge-tree --write-tree` and creates merge commits with `git commit-tree`. It never checks out `sync` or upstream code into a worktree and never runs upstream scripts, hooks, or build files. Fork customizations stay on `main` and are merged into `sync` as parents; they are never replaced.
+The sync script merges in object storage with `git merge-tree --write-tree` and creates merge commits with `git commit-tree`. It never checks out `sync` or upstream code into a worktree and never runs upstream scripts, hooks, or build files. Fork customizations stay on `main` and are merged into `sync` as parents; they are never replaced. The fork `4fuu/nexu`, upstream `huacnlee/nex`, branch names `main`/`upstream`/`sync`, and bot identity are fixed constants in the script; environment variables cannot redirect the target, and the script rejects any configuration where the mirror or sync branch collides with `main` or each other.
 
 ## What each run does
 
@@ -23,21 +23,47 @@ The sync script merges in object storage with `git merge-tree --write-tree` and 
 
 ### Manual conflict path
 
-When the job summary reports a conflict, resolve it locally and push to `sync`. The `upstream` mirror branch already contains the latest upstream commit, so no upstream remote is required:
+When the job summary reports a conflict, create a new local recovery branch, resolve the merges, and push it to `sync`. Do not use `git checkout -B` or reset an existing local branch. The `upstream` mirror branch already contains the latest upstream commit, so no upstream remote is required:
 
 ```sh
 git fetch origin
 # If sync already exists:
-git checkout -B sync origin/sync
+git switch -c sync-recovery origin/sync
 git merge --no-ff origin/main
 git merge --no-ff origin/upstream
-# If sync does not exist yet, branch from origin/main instead and merge origin/upstream:
-# git checkout -B sync origin/main
-# Resolve each conflict, git add the resolved files, and finish the merge commit.
-git push origin sync
+# If sync does not exist yet:
+# git switch -c sync-recovery origin/main
+# git merge --no-ff origin/upstream
+# Pick another new branch name if sync-recovery already exists.
+# Resolve each conflict, git add the resolved files, and finish each merge commit.
+git push origin HEAD:sync
 ```
 
-Open a pull request from `sync` to `main` in `4fuu/nexu` when one is not open yet: <https://github.com/4fuu/nexu/compare/main...sync?expand=1>. Pushing `sync` updates an existing pull request automatically, and the next workflow run reuses the manual resolution commit instead of recreating it.
+Open a pull request from `sync` to `main` in `4fuu/nexu` when one is not open yet: <https://github.com/4fuu/nexu/compare/main...sync?expand=1>. Pushing `HEAD:sync` updates an existing pull request automatically, and the next workflow run reuses the manual resolution commit instead of recreating it.
+
+### Workflow file changes rejected by GitHub
+
+GitHub refuses pushes made with `GITHUB_TOKEN` that create or update files under `.github/workflows/`; a workflow `permissions` block cannot grant the `workflows` permission, and this workflow deliberately uses only the built-in token. When an upstream update touches `.github/workflows`, the mirror or sync push is rejected before the branch is updated. The script exits with status 4 and writes a recovery summary with the exact commands. Nothing in the fork is rewritten and no pull request is created or edited by that failed run.
+
+Use a maintainer credential allowed to change workflow files, such as an SSH key or a token with `workflow` scope, to update the mirror and push a recovery branch to `sync`:
+
+```sh
+git fetch origin
+git fetch https://github.com/huacnlee/nex.git main
+git push origin FETCH_HEAD:refs/heads/upstream
+git fetch origin
+# Existing sync branch:
+git switch -c sync-recovery origin/sync
+git merge --no-ff origin/main
+git merge --no-ff origin/upstream
+# New sync branch:
+# git switch -c sync-recovery origin/main
+# git merge --no-ff origin/upstream
+# Resolve conflicts, git add the resolved files, finish the merge commit, then:
+git push origin HEAD:sync
+```
+
+After the push, an existing pull request updates automatically; otherwise open one from `sync` to `main` in `4fuu/nexu`. Later upstream changes to `.github/workflows` require the same manual step unless a GitHub App token with the Workflows permission is configured separately; this repository's workflow does not request, store, or expose such a token.
 
 ## Automatic pull requests and repository settings
 
@@ -58,7 +84,7 @@ The workflow only uses the built-in `GITHUB_TOKEN`; it needs no personal access 
    - Default workflow permissions can stay at **Read repository contents and packages permissions** (`read`), which is the current fork setting. This workflow requests `contents: write` and `pull-requests: write` only for its sync job. If the repository is moved under an organization or enterprise policy that blocks those scopes, allow them for this workflow or use the manual pull request path.
 2. **Branch protection or rulesets on `main`**: keep review and required checks enforced. Do not add an Actions bypass and do not enable auto-merge for sync pull requests. The workflow never pushes `main` and never merges the pull request; a maintainer merges it after review and CI. Avoid requiring pull requests on the generated `upstream` and `sync` branches or add a suitable exception, otherwise the workflow cannot update them.
 3. **Actions permissions and scheduled workflow availability**: GitHub Actions is enabled for the fork (`enabled: true`, `allowed_actions: all`). The workflow uses only `actions/checkout@v4` and the runner's preinstalled `git`, `gh`, and `jq`; no additional Actions access or third-party action permission is required. If GitHub disables the workflow because the repository is a fork or becomes inactive, re-enable **Sync upstream** in the Actions tab (or with `gh workflow enable sync-upstream.yml`). Scheduled runs may be delayed at busy times; use manual `workflow_dispatch` when an immediate sync is needed.
-4. **No new secrets or environments**: do not add release signing secrets, `NEX_UPDATE_KEY`, or deployment secrets to this workflow. It only grants `contents: write` and `pull-requests: write` to `GITHUB_TOKEN`. The top-level workflow permission is `contents: read`, the checkout uses `persist-credentials: false`, and only the default branch may run the write-capable job.
+4. **No new secrets or environments**: do not add release signing secrets, `NEX_UPDATE_KEY`, or deployment secrets to this workflow. It only grants `contents: write` and `pull-requests: write` to `GITHUB_TOKEN`. The top-level workflow permission is `contents: read`, the checkout uses `persist-credentials: false`, and the job is pinned to `4fuu/nexu` at `refs/heads/main`. Handling upstream `.github/workflows` changes manually avoids requesting a broader token; see above.
 
 ## GITHUB_TOKEN and CI limitations
 
@@ -75,14 +101,15 @@ CI also runs on the push to `main` after a maintainer merges the pull request. T
 ## Safety properties
 
 - The PR target is pinned to this fork (`--repo 4fuu/nexu --base main --head sync`); it never uses the fork's default PR target, which can point at the parent repository `huacnlee/nex`.
-- The upstream is fetched over its public HTTPS URL and is never configured as a push remote. Tests assert that every `gh` call names this fork and that upstream refs are unchanged.
-- Only the default branch may run the write-capable job (`if: github.ref_name == github.event.repository.default_branch`), and the checkout explicitly uses the default branch. A manual dispatch from a branch containing upstream code is skipped rather than executed with a write token.
+- Before any write, the script requires exactly one configured `remote.origin.url` and, when set, exactly one `remote.origin.pushurl`, each resolving to `github.com/4fuu/nexu` (HTTPS or SSH). It rejects running in the parent repository, local paths, wrong push URLs, and multiple URLs. Tests assert rejection without any ref or PR changes, and every `gh` call names this fork.
+- The upstream is fetched over its public HTTPS URL and is never configured as a push remote. Tests assert that upstream refs are unchanged.
+- Only `4fuu/nexu` at `refs/heads/main` may run the write-capable job (`if: github.repository == '4fuu/nexu' && github.ref == 'refs/heads/main'`), and the checkout explicitly uses `ref: main`. A manual dispatch from another branch containing upstream code is skipped rather than executed with a write token.
 - The script refuses a non-fast-forward update of `sync`; only the `upstream` mirror uses a lease-protected replacement when upstream itself changes its head.
 - The workflow runs serially (`concurrency: upstream-sync`, `cancel-in-progress: false`), so overlapping runs cannot race the branch updates.
 
 ## Local verification
 
-The simulated-repository tests use local bare upstream and fork repositories plus a fake `gh` CLI; they do not call GitHub or modify repository settings. They cover no changes, repeated runs, normal merge and pull request update, fork `main` advancing, upstream default branch resolution, target isolation, conflicts plus manual resolution preservation, squash merges, and the manual pull request fallback when automatic PR creation is unavailable.
+The simulated-repository tests use local bare upstream and fork repositories (with Git URL rewriting in the test environment) plus a fake `gh` CLI; they do not call GitHub or modify repository settings. They cover no changes, repeated runs, normal merge and pull request update, fork `main` advancing, upstream default branch resolution, target isolation, wrong push URLs, parent fetch URLs, multiple push URLs, conflicts plus safe new recovery branches, squash merges, the manual pull request fallback when automatic PR creation is unavailable, and GitHub rejecting workflow-file changes on both mirror and sync pushes with actionable recovery guidance.
 
 ```sh
 python3 tests/test_sync_upstream.py -v

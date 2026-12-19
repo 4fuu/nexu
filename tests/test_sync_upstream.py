@@ -146,8 +146,6 @@ if len(args) >= 2 and args[0] == "pr" and args[1] == "edit":
         fail("gh pr edit needs a PR number in this fake", 2)
     number = int(tokens[0])
     opts, _ = parse_flags(tokens[1:])
-    if os.environ.get("FAKE_GH_FAIL_EDIT"):
-        fail(os.environ["FAKE_GH_FAIL_EDIT"], 1)
     repo = opts.get("--repo")
     state = load_state()
     for pr in state.get("prs", []):
@@ -197,17 +195,12 @@ class Scenario:
 
         self.env = testcase.base_env.copy()
         self.env.update({
-            "FORK_REPO": FORK_SLUG,
-            "UPSTREAM_REPO": UPSTREAM_SLUG,
-            "UPSTREAM_URL": str(self.upstream_bare),
-            "BASE_BRANCH": "main",
-            "MIRROR_BRANCH": "upstream",
-            "SYNC_BRANCH": "sync",
             "GITHUB_STEP_SUMMARY": str(self.summary_path),
             "FAKE_GH_LOG": str(self.gh_log),
             "FAKE_GH_STATE": str(self.gh_state),
-            "GH_TOKEN": "fake-token-not-used",
         })
+        testcase.add_instead_of("https://github.com/huacnlee/nex.git", self.upstream_bare)
+        testcase.add_instead_of("https://github.com/4fuu/nexu.git", self.fork_bare)
 
         self.t.git(self.t.tmp, "init", "--bare", "-q", "-b", upstream_default, str(self.upstream_bare))
         self.t.git(self.t.tmp, "init", "--bare", "-q", "-b", "main", str(self.fork_bare))
@@ -238,6 +231,7 @@ class Scenario:
 
         self.t.git(self.t.tmp, "clone", "-q", str(self.fork_bare), str(self.runner))
         self.t.configure_work(self.runner)
+        self.t.git(self.runner, "remote", "set-url", "origin", "https://github.com/4fuu/nexu.git")
 
     def make_upstream_branch(self, branch: str, filename: str, content: str) -> str:
         self.t.git(self.upstream_work, "switch", "-q", "-c", branch)
@@ -280,7 +274,7 @@ class Scenario:
         self.t.git(self.t.tmp, "clone", "-q", str(self.fork_bare), str(clone))
         self.t.configure_work(clone)
         self.t.git(clone, "fetch", "-q", "origin")
-        self.t.git(clone, "checkout", "-q", "-B", "sync", "origin/main")
+        self.t.git(clone, "switch", "-q", "-c", "sync-recovery", "origin/main")
         merge = self.t.git(clone, "merge", "--no-ff", "--no-edit", "origin/upstream", check=False)
         if merge.returncode == 0:
             self.t.fail("expected the simulated manual merge to conflict")
@@ -288,7 +282,7 @@ class Scenario:
             (clone / relative).write_text(content, encoding="utf-8")
         self.t.git(clone, "add", "-A")
         self.t.git(clone, "commit", "-q", "-m", message)
-        self.t.git(clone, "push", "-q", "origin", "sync")
+        self.t.git(clone, "push", "-q", "origin", "HEAD:sync")
         return self.t.git(clone, "rev-parse", "HEAD").stdout.strip()
 
     def run_sync(self, extra_env: dict[str, str] | None = None) -> SyncRun:
@@ -370,6 +364,10 @@ class SyncUpstreamTests(unittest.TestCase):
             "PATH": f"{fake_bin}:{env.get('PATH', '')}",
         })
         self.base_env = env
+
+    def add_instead_of(self, prefix: str, target: Path) -> None:
+        with self.gitconfig.open("a", encoding="utf-8") as fh:
+            fh.write(f'\n[url "file://{target}"]\n\tinsteadOf = {prefix}\n')
 
     def git(self, cwd: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess:
         proc = subprocess.run(
@@ -583,8 +581,10 @@ class SyncUpstreamTests(unittest.TestCase):
         self.assertEqual(first.returncode, 2, first.stderr + first.stdout)
         self.assertIn("conflict", first.summary)
         self.assertIn("shared.txt", first.summary)
-        self.assertIn("git checkout -B sync origin/main", first.summary)
+        self.assertIn("git switch -c sync-recovery origin/main", first.summary)
         self.assertIn("git merge --no-ff origin/upstream", first.summary)
+        self.assertIn("git push origin HEAD:sync", first.summary)
+        self.assertNotIn("checkout -B", first.summary)
         self.assertIn(f"https://github.com/{FORK_SLUG}/compare/main...sync?expand=1", first.summary)
         self.assertIn("::error::", first.stdout)
         self.assertEqual(first.gh_calls, [])
@@ -619,15 +619,199 @@ class SyncUpstreamTests(unittest.TestCase):
         self.assertEqual(third.returncode, 2, third.stderr + third.stdout)
         self.assertIn("conflict", third.summary)
         self.assertIn("shared.txt", third.summary)
-        self.assertIn("git checkout -B sync origin/sync", third.summary)
+        self.assertIn("git switch -c sync-recovery origin/sync", third.summary)
         self.assertIn("git merge --no-ff origin/main", third.summary)
         self.assertIn("git merge --no-ff origin/upstream", third.summary)
+        self.assertIn("git push origin HEAD:sync", third.summary)
+        self.assertNotIn("checkout -B", third.summary)
         self.assertEqual(third.gh_calls, [])
         self.assertEqual(scenario.ref(scenario.fork_bare, "refs/heads/sync"), manual_sha)
         self.assertEqual(scenario.ref(scenario.fork_bare, "refs/heads/main"), fork_main)
         self.assertEqual(scenario.ref(scenario.fork_bare, "refs/heads/upstream"), upstream_two)
         self.assertEqual(scenario.pr_state()["prs"], [pr_snapshot])
         self.assertEqual(scenario.snapshot_refs(scenario.upstream_bare), upstream_before)
+
+    def test_refuses_unverified_origin_urls_without_writing(self) -> None:
+        scenario = Scenario(self, "wrong-origin")
+        scenario.advance_upstream({"upstream-new.txt": "new upstream file\n"}, "upstream: Add feature")
+        fork_before = scenario.snapshot_refs(scenario.fork_bare)
+        upstream_before = scenario.snapshot_refs(scenario.upstream_bare)
+        fork_url = f"https://github.com/{FORK_SLUG}.git"
+        parent_url = f"https://github.com/{UPSTREAM_SLUG}.git"
+
+        cases = [
+            ("wrong pushurl", fork_url, parent_url, "push URL resolves to huacnlee/nex"),
+            ("parent fetch url", parent_url, fork_url, "fetch URL resolves to huacnlee/nex"),
+        ]
+        for label, fetch_url, push_url, message in cases:
+            with self.subTest(label):
+                self.git(scenario.runner, "remote", "set-url", "origin", fetch_url)
+                self.git(scenario.runner, "remote", "set-url", "--push", "origin", push_url)
+                run = scenario.run_sync()
+                self.assertNotEqual(run.returncode, 0, run.stdout + run.stderr)
+                self.assertIn(message, run.summary)
+                self.assertIn(FORK_SLUG, run.summary)
+                self.assertEqual(run.gh_calls, [])
+                self.assertEqual(scenario.snapshot_refs(scenario.fork_bare), fork_before)
+                self.assertEqual(scenario.snapshot_refs(scenario.upstream_bare), upstream_before)
+
+        self.git(scenario.runner, "remote", "set-url", "origin", str(scenario.upstream_bare))
+        self.git(scenario.runner, "remote", "set-url", "--push", "origin", str(scenario.upstream_bare))
+        local_run = scenario.run_sync()
+        self.assertNotEqual(local_run.returncode, 0)
+        self.assertIn("not a github.com URL", local_run.summary)
+        self.assertEqual(local_run.gh_calls, [])
+        self.assertEqual(scenario.snapshot_refs(scenario.fork_bare), fork_before)
+        self.assertEqual(scenario.snapshot_refs(scenario.upstream_bare), upstream_before)
+
+        self.git(scenario.runner, "remote", "set-url", "origin", fork_url)
+        self.git(scenario.runner, "remote", "set-url", "--push", "origin", fork_url)
+        self.git(scenario.runner, "remote", "set-url", "--add", "--push", "origin", "https://github.com/other/nexu.git")
+        multi_run = scenario.run_sync()
+        self.assertNotEqual(multi_run.returncode, 0)
+        self.assertIn("exactly one push URL", multi_run.summary)
+        self.assertEqual(multi_run.gh_calls, [])
+        self.assertEqual(scenario.snapshot_refs(scenario.fork_bare), fork_before)
+        self.assertEqual(scenario.snapshot_refs(scenario.upstream_bare), upstream_before)
+
+    def test_refuses_colliding_branch_layout(self) -> None:
+        scenario = Scenario(self, "branch-collision")
+        fork_before = scenario.snapshot_refs(scenario.fork_bare)
+        upstream_before = scenario.snapshot_refs(scenario.upstream_bare)
+        source = SYNC_SCRIPT.read_text(encoding="utf-8")
+        old = 'SYNC_BRANCH="sync"'
+        self.assertIn(old, source)
+        collision_script = scenario.root / "branch-collision-sync.sh"
+        collision_script.write_text(source.replace(old, 'SYNC_BRANCH="main"', 1), encoding="utf-8")
+        proc = subprocess.run(
+            ["bash", str(collision_script)],
+            cwd=str(scenario.runner),
+            env=scenario.env,
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("Refusing unsafe branch layout", scenario.summary_path.read_text(encoding="utf-8"))
+        self.assertIn("must be distinct", proc.stdout + proc.stderr)
+        self.assertFalse(scenario.gh_log.exists())
+        self.assertEqual(scenario.snapshot_refs(scenario.fork_bare), fork_before)
+        self.assertEqual(scenario.snapshot_refs(scenario.upstream_bare), upstream_before)
+
+    def install_workflow_reject_hook(self, scenario: Scenario) -> Path:
+        hook = scenario.fork_bare / "hooks" / "pre-receive"
+        hook.write_text(
+            """#!/bin/sh
+status=0
+while read old new ref; do
+  if [ "$old" = "0000000000000000000000000000000000000000" ]; then
+    base=refs/heads/main
+  else
+    base="$old"
+  fi
+  if git diff --name-only "$base" "$new" 2>/dev/null | grep -q '^\\.github/workflows/'; then
+    echo "refusing to allow a GitHub App to create or update workflow .github/workflows/ci.yml without workflows permission" >&2
+    status=1
+  fi
+done
+exit $status
+""",
+            encoding="utf-8",
+        )
+        hook.chmod(0o755)
+        return hook
+
+    def test_workflow_change_rejected_on_mirror_gives_recovery_guidance(self) -> None:
+        scenario = Scenario(self, "workflow-mirror-reject")
+        initial = scenario.run_sync()
+        self.assertEqual(initial.returncode, 0, initial.stderr + initial.stdout)
+        self.assertEqual(scenario.ref(scenario.fork_bare, "refs/heads/upstream"), scenario.upstream_base)
+        self.assertIsNone(scenario.ref(scenario.fork_bare, "refs/heads/sync"))
+
+        upstream_two = scenario.advance_upstream(
+            {".github/workflows/ci.yml": "name: CI\n", "upstream-only.txt": "upstream base\nupdated\n"},
+            "upstream: Add workflow",
+        )
+        fork_before = scenario.snapshot_refs(scenario.fork_bare)
+        upstream_before = scenario.snapshot_refs(scenario.upstream_bare)
+        hook = self.install_workflow_reject_hook(scenario)
+
+        rejected = scenario.run_sync()
+        self.assertEqual(rejected.returncode, 4, rejected.stderr + rejected.stdout)
+        self.assertIn("GitHub rejected workflow changes", rejected.summary)
+        self.assertIn("`workflows` permission", rejected.summary)
+        self.assertIn("GITHUB_TOKEN", rejected.summary)
+        self.assertIn(".github/workflows", rejected.summary)
+        self.assertIn(f"git fetch https://github.com/{UPSTREAM_SLUG}.git main", rejected.summary)
+        self.assertIn("git push origin FETCH_HEAD:refs/heads/upstream", rejected.summary)
+        self.assertIn("git switch -c sync-recovery origin/main", rejected.summary)
+        self.assertIn("git merge --no-ff origin/upstream", rejected.summary)
+        self.assertIn("git push origin HEAD:sync", rejected.summary)
+        self.assertNotIn("checkout -B", rejected.summary)
+        self.assertIn(f"https://github.com/{FORK_SLUG}/compare/main...sync?expand=1", rejected.summary)
+        self.assertIn("refusing to allow a GitHub App", rejected.stderr)
+        self.assertEqual(rejected.gh_calls, [])
+        self.assertEqual(scenario.snapshot_refs(scenario.fork_bare), fork_before)
+        self.assertEqual(scenario.snapshot_refs(scenario.upstream_bare), upstream_before)
+        self.assertEqual(scenario.pr_state()["prs"], [])
+
+        hook.unlink()
+        recovery = scenario.root / "workflow-recovery"
+        self.git(self.tmp, "clone", "-q", str(scenario.fork_bare), str(recovery))
+        self.configure_work(recovery)
+        self.git(recovery, "fetch", "-q", "origin")
+        self.git(recovery, "fetch", "-q", str(scenario.upstream_bare), "main")
+        self.git(recovery, "push", "-q", "origin", "FETCH_HEAD:refs/heads/upstream")
+        self.git(recovery, "fetch", "-q", "origin")
+        self.git(recovery, "switch", "-q", "-c", "sync-recovery", "origin/main")
+        self.git(recovery, "merge", "--no-ff", "-m", "ci: Sync upstream", "origin/upstream")
+        self.git(recovery, "push", "-q", "origin", "HEAD:sync")
+        recovered_sync = self.git(recovery, "rev-parse", "HEAD").stdout.strip()
+
+        resumed = scenario.run_sync()
+        self.assertEqual(resumed.returncode, 0, resumed.stderr + resumed.stdout)
+        self.assert_all_gh_calls_target_fork(resumed)
+        self.assertEqual(len(resumed.calls("create")), 1)
+        self.assertEqual(scenario.ref(scenario.fork_bare, "refs/heads/upstream"), upstream_two)
+        self.assertEqual(scenario.ref(scenario.fork_bare, "refs/heads/sync"), recovered_sync)
+        self.assertEqual(scenario.ref(scenario.fork_bare, "refs/heads/main"), scenario.fork_custom)
+        self.assertEqual(scenario.file_at(scenario.fork_bare, "refs/heads/sync", ".github/workflows/ci.yml"), "name: CI\n")
+        self.assertEqual(len(scenario.pr_state()["prs"]), 1)
+
+    def test_workflow_change_rejected_on_sync_gives_existing_sync_guidance(self) -> None:
+        scenario = Scenario(self, "workflow-sync-reject")
+        upstream_one = scenario.advance_upstream({"upstream-new.txt": "feature\n"}, "upstream: Add feature")
+        first = scenario.run_sync()
+        self.assertEqual(first.returncode, 0, first.stderr + first.stdout)
+        sync_one = scenario.ref(scenario.fork_bare, "refs/heads/sync")
+        self.assertEqual(len(scenario.pr_state()["prs"]), 1)
+        pr_before = scenario.pr_state()["prs"][0]
+
+        upstream_two = scenario.advance_upstream(
+            {".github/workflows/ci.yml": "name: CI\n"},
+            "upstream: Add workflow",
+        )
+        # Simulate a maintainer with workflow permission updating the mirror first.
+        self.git(scenario.upstream_work, "push", "-q", str(scenario.fork_bare), f"{upstream_two}:refs/heads/upstream")
+        self.assertEqual(scenario.ref(scenario.fork_bare, "refs/heads/upstream"), upstream_two)
+        hook = self.install_workflow_reject_hook(scenario)
+        fork_before = scenario.snapshot_refs(scenario.fork_bare)
+        upstream_before = scenario.snapshot_refs(scenario.upstream_bare)
+
+        rejected = scenario.run_sync()
+        self.assertEqual(rejected.returncode, 4, rejected.stderr + rejected.stdout)
+        self.assertIn("GitHub rejected workflow changes", rejected.summary)
+        self.assertIn("git switch -c sync-recovery origin/sync", rejected.summary)
+        self.assertIn("git merge --no-ff origin/main", rejected.summary)
+        self.assertIn("git merge --no-ff origin/upstream", rejected.summary)
+        self.assertIn("git push origin HEAD:sync", rejected.summary)
+        self.assertNotIn("checkout -B", rejected.summary)
+        self.assertEqual(rejected.gh_calls, [])
+        self.assertEqual(scenario.ref(scenario.fork_bare, "refs/heads/sync"), sync_one)
+        self.assertEqual(scenario.snapshot_refs(scenario.fork_bare), fork_before)
+        self.assertEqual(scenario.snapshot_refs(scenario.upstream_bare), upstream_before)
+        self.assertEqual(scenario.pr_state()["prs"], [pr_before])
+        hook.unlink()
 
     def test_auto_pr_unavailable_gives_manual_link_and_recovers(self) -> None:
         scenario = Scenario(self, "pr-unavailable")
