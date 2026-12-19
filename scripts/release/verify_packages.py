@@ -2,9 +2,11 @@
 """Verify the four Nexu release archives and write SHA256SUMS.
 
 Checks the stable and versioned archive pairs, safe archive paths, required
-files, embedded app/updater metadata (version, build, id, repository and
-update public key) and macOS Info.plist values before anything is signed or
-published.
+files, app metadata (and, for configured builds, embedded updater metadata
+with version, build, id, repository and update public key) and macOS
+Info.plist values before anything is signed or published. With
+``--unconfigured`` it verifies test packages built without an update source
+and rejects any embedded updater configuration.
 """
 
 from __future__ import annotations
@@ -165,32 +167,45 @@ def read_archive(path: Path, info: dict) -> dict[str, bytes]:
     return files
 
 
-def verify_metadata(files: dict[str, bytes], info: dict, archive: str, version: str, build: int, public_key: str) -> None:
-    required = [info["exe"], info["server"], info["updater"], info["app"], *info["extra"]]
+def verify_metadata(
+    files: dict[str, bytes],
+    info: dict,
+    archive: str,
+    version: str,
+    build: int,
+    public_key: str | None,
+) -> None:
+    required = [info["exe"], info["server"], info["app"], *info["extra"]]
+    if public_key is not None:
+        required.append(info["updater"])
     missing = [name for name in required if name not in files]
     if missing:
         raise VerifyError(f"{archive}: missing {', '.join(missing)}")
 
-    try:
-        updater = json.loads(files[info["updater"]])
-    except (UnicodeDecodeError, json.JSONDecodeError) as error:
-        raise VerifyError(f"{archive}: invalid updater config: {error}") from error
-    expected_updater = {
-        "id": APP_ID,
-        "name": APP_NAME,
-        "version": version,
-        "build": build,
-        "github": REPOSITORY,
-        "publicKey": public_key,
-    }
-    for key, expected in expected_updater.items():
-        if updater.get(key) != expected:
-            raise VerifyError(
-                f"{archive}: updater {key} is {updater.get(key)!r}, expected {expected!r}"
-            )
-    for forbidden in ("url", "channels", "source", "allowHttp"):
-        if forbidden in updater:
-            raise VerifyError(f"{archive}: updater must not set {forbidden!r}")
+    if public_key is None:
+        if info["updater"] in files:
+            raise VerifyError(f"{archive}: unconfigured build must not embed {info['updater']}")
+    else:
+        try:
+            updater = json.loads(files[info["updater"]])
+        except (UnicodeDecodeError, json.JSONDecodeError) as error:
+            raise VerifyError(f"{archive}: invalid updater config: {error}") from error
+        expected_updater = {
+            "id": APP_ID,
+            "name": APP_NAME,
+            "version": version,
+            "build": build,
+            "github": REPOSITORY,
+            "publicKey": public_key,
+        }
+        for key, expected in expected_updater.items():
+            if updater.get(key) != expected:
+                raise VerifyError(
+                    f"{archive}: updater {key} is {updater.get(key)!r}, expected {expected!r}"
+                )
+        for forbidden in ("url", "channels", "source", "allowHttp"):
+            if forbidden in updater:
+                raise VerifyError(f"{archive}: updater must not set {forbidden!r}")
 
     try:
         app = json.loads(files[info["app"]])
@@ -219,11 +234,12 @@ def verify_metadata(files: dict[str, bytes], info: dict, archive: str, version: 
                 )
 
 
-def verify_dist(dist: Path, version: str, build: int, public_key: str) -> dict[str, str]:
+def verify_dist(dist: Path, version: str, build: int, public_key: str | None = None) -> dict[str, str]:
     computed = expected_build(version)
     if build != computed:
         raise VerifyError(f"build {build} does not match {version}'s build {computed}")
-    public_key = validate_public_key(public_key)
+    if public_key is not None:
+        public_key = validate_public_key(public_key)
     sums: dict[str, str] = {}
     for platform in PLATFORM_ORDER:
         info = PLATFORMS[platform]
@@ -251,16 +267,20 @@ def main() -> None:
     parser.add_argument("--dist", required=True, type=Path)
     parser.add_argument("--version", required=True)
     parser.add_argument("--build", required=True, type=int)
-    parser.add_argument("--public-key", required=True)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--public-key")
+    mode.add_argument("--unconfigured", action="store_true")
     args = parser.parse_args()
+    public_key = None if args.unconfigured else args.public_key
     try:
-        sums = verify_dist(args.dist.resolve(), args.version, args.build, args.public_key)
+        sums = verify_dist(args.dist.resolve(), args.version, args.build, public_key)
     except VerifyError as error:
         print(f"error: {error}", file=sys.stderr)
         sys.exit(1)
     for name, digest in sums.items():
         print(f"verified {name} sha256:{digest}")
-    print(f"verified {len(sums)} platform archives for Nexu {args.version} ({args.build})")
+    suffix = " with updates disabled" if args.unconfigured else ""
+    print(f"verified {len(sums)} platform archives for Nexu {args.version} ({args.build}){suffix}")
 
 
 if __name__ == "__main__":

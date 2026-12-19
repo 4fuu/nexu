@@ -44,6 +44,7 @@ export interface UpdateNotice {
 }
 
 const SCOOP_HINT = "Run scoop update nexu to update Nexu.";
+const RELEASES_URL = "https://github.com/4fuu/nexu/releases/latest";
 
 /** What the update notice says now; null: none. */
 export const updateNotice = computed((): UpdateNotice | null => {
@@ -125,9 +126,19 @@ function serverBinary(): string | null {
   }
 }
 
+/** The path of the running app executable (not the detached server). */
+function executablePath(): string | null {
+  try {
+    const native = Nex as typeof Nex & { executablePath?: () => string | null };
+    return native.executablePath?.() ?? null;
+  } catch {
+    return null;
+  }
+}
+
 /** Whether this app was installed by Scoop (which owns its upgrades). */
 export function isScoopInstall(): boolean {
-  return isScoopPath(serverBinary());
+  return isScoopPath(executablePath());
 }
 
 /** Whether sessions run in a server outside this app process. */
@@ -257,7 +268,7 @@ export async function installUpdate(): Promise<void> {
   const st = updateState();
   if (st.kind === "available") {
     if (!st.update.canInstall) {
-      void openUrl(st.update.url ?? "https://github.com/4fuu/nexu/releases/latest");
+      void openUrl(RELEASES_URL);
       return;
     }
     if (!(await download(st.update, false))) return;

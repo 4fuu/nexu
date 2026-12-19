@@ -1,9 +1,10 @@
 # Packages Nexu for Windows (x64/ARM64), macOS (Apple silicon) and Linux
 # (x86_64). A `vYYYY.MDD.N` tag publishes one GitHub release with signed
 # `latest.json`; a push to main only builds workflow artifacts when the Nexu
-# update public key is configured. Without `NEXU_UPDATE_PUBLIC_KEY` and
-# `NEXU_UPDATE_KEY` (or when they do not match), no release is signed or
-# published.
+# update public key is configured. A manual workflow_dispatch without the key
+# builds verified test packages with updates disabled and never publishes.
+# Without both NEXU_UPDATE_PUBLIC_KEY and NEXU_UPDATE_KEY matching, no release
+# is signed or published.
 #
 # Release assets (fixed names let install scripts use releases/latest):
 #   nexu-windows-x86_64.zip, nexu-windows-aarch64.zip,
@@ -50,6 +51,7 @@ jobs:
       version: ${{ steps.version.outputs.version }}
       build: ${{ steps.version.outputs.build }}
       configured: ${{ steps.config.outputs.configured }}
+      build_packages: ${{ steps.config.outputs.build_packages }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -60,6 +62,7 @@ jobs:
         env:
           NEXU_UPDATE_PUBLIC_KEY: ${{ vars.NEXU_UPDATE_PUBLIC_KEY }}
           REF_TYPE: ${{ github.ref_type }}
+          EVENT_NAME: ${{ github.event_name }}
           REPOSITORY: ${{ github.repository }}
         run: |
           set -euo pipefail
@@ -79,13 +82,20 @@ jobs:
             fi
             node scripts/release/keys.mjs validate --public "$NEXU_UPDATE_PUBLIC_KEY" > /dev/null
             echo "configured=true" >> "$GITHUB_OUTPUT"
+            echo "build_packages=true" >> "$GITHUB_OUTPUT"
           else
             if [ -n "$NEXU_UPDATE_PUBLIC_KEY" ]; then
               node scripts/release/keys.mjs validate --public "$NEXU_UPDATE_PUBLIC_KEY" > /dev/null
               echo "configured=true" >> "$GITHUB_OUTPUT"
+              echo "build_packages=true" >> "$GITHUB_OUTPUT"
+            elif [ "$EVENT_NAME" = workflow_dispatch ]; then
+              echo "::notice::NEXU_UPDATE_PUBLIC_KEY is not configured; workflow_dispatch builds test packages with updates disabled and never publishes."
+              echo "configured=false" >> "$GITHUB_OUTPUT"
+              echo "build_packages=true" >> "$GITHUB_OUTPUT"
             else
               echo "::notice::NEXU_UPDATE_PUBLIC_KEY is not configured; skipping package builds."
               echo "configured=false" >> "$GITHUB_OUTPUT"
+              echo "build_packages=false" >> "$GITHUB_OUTPUT"
             fi
           fi
 
@@ -105,7 +115,7 @@ jobs:
 
   package:
     needs: plan
-    if: needs.plan.outputs.configured == 'true'
+    if: needs.plan.outputs.build_packages == 'true'
     name: ${{ matrix.platform }}-${{ matrix.arch }}
     strategy:
       fail-fast: false
@@ -177,6 +187,7 @@ jobs:
           echo "$RUNNER_TEMP/$name" >> "$GITHUB_PATH"
 
       - name: Prepare release update configuration
+        if: needs.plan.outputs.configured == 'true'
         env:
           NEXU_UPDATE_PUBLIC_KEY: ${{ vars.NEXU_UPDATE_PUBLIC_KEY }}
         run: |
@@ -262,7 +273,7 @@ jobs:
 
   verify:
     needs: [plan, package]
-    if: needs.plan.outputs.configured == 'true'
+    if: needs.plan.outputs.build_packages == 'true'
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -288,6 +299,7 @@ jobs:
           fi
 
       - name: Verify packages and prepare signing inputs
+        if: needs.plan.outputs.configured == 'true'
         env:
           NEXU_VERSION: ${{ needs.plan.outputs.version }}
           NEXU_BUILD: ${{ needs.plan.outputs.build }}
@@ -314,7 +326,23 @@ jobs:
           cat dist/SHA256SUMS
           find dist -maxdepth 2 -type f -printf '%P %s bytes\n' | sort
 
+      - name: Verify unconfigured test packages
+        if: needs.plan.outputs.configured != 'true'
+        env:
+          NEXU_VERSION: ${{ needs.plan.outputs.version }}
+          NEXU_BUILD: ${{ needs.plan.outputs.build }}
+        run: |
+          set -euo pipefail
+          python3 scripts/release/verify_packages.py \
+            --dist dist \
+            --version "$NEXU_VERSION" \
+            --build "$NEXU_BUILD" \
+            --unconfigured
+          cat dist/SHA256SUMS
+          find dist -maxdepth 2 -type f -printf '%P %s bytes\n' | sort
+
       - uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08 # v4.6.0
+        if: needs.plan.outputs.configured == 'true'
         with:
           name: nexu-release-dist
           path: |
@@ -330,6 +358,22 @@ jobs:
             dist/nexu.json
             dist/release/nsh.json
             dist/release/App.tsx
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08 # v4.6.0
+        if: needs.plan.outputs.configured != 'true'
+        with:
+          name: nexu-verified-test-packages
+          path: |
+            dist/nexu-windows-x86_64.zip
+            dist/nexu-windows-aarch64.zip
+            dist/nexu-macos-aarch64.tar.gz
+            dist/nexu-linux-x86_64.tar.gz
+            dist/Nexu-${{ needs.plan.outputs.version }}-windows-x86_64.zip
+            dist/Nexu-${{ needs.plan.outputs.version }}-windows-aarch64.zip
+            dist/Nexu-${{ needs.plan.outputs.version }}-macos-aarch64.tar.gz
+            dist/Nexu-${{ needs.plan.outputs.version }}-linux-x86_64.tar.gz
+            dist/SHA256SUMS
           if-no-files-found: error
 
   notes:
@@ -650,7 +694,7 @@ jobs:
             });
           const drafts = rows.filter((row) => row.tag === current && row.draft);
           if (drafts.length !== 1) {
-            console.error(`expected one draft release for ${current}, found ${drafts.length}`);
+            console.error(`expected one draft release for ${current}, found ${drafts.length}; inspect and remove stale drafts manually`);
             process.exit(1);
           }
           process.stdout.write(drafts[0].id);
@@ -685,27 +729,9 @@ jobs:
 
           list_releases
           check_releases
-          draft=0
-          release_id=""
-          cleanup() {
-            if [ "$draft" = 1 ]; then
-              if [ -z "$release_id" ]; then
-                list_releases > /dev/null 2>&1 || true
-                release_id="$(TAG="$TAG" RELEASES_FILE="$RUNNER_TEMP/releases.tsv" node "$RUNNER_TEMP/find-draft.cjs" 2>/dev/null || true)"
-              fi
-              if [ -n "$release_id" ]; then
-                # Only delete a release we can still see as a draft: if the
-                # publish request reached GitHub and only its response failed,
-                # the release is live and must not be removed by cleanup.
-                state="$(gh api "repos/4fuu/nexu/releases/$release_id" --jq '.draft' 2>/dev/null || true)"
-                if [ "$state" = true ]; then
-                  gh api -X DELETE "repos/4fuu/nexu/releases/$release_id" > /dev/null 2>&1 || true
-                fi
-              fi
-            fi
-          }
-          trap cleanup EXIT
-          draft=1
+          # Never delete a draft automatically: a same-tag draft found later
+          # may belong to another run. Failed uploads stay as drafts for manual
+          # inspection instead of risking another run's release.
           gh release create "$TAG" "${assets[@]}" \
             --repo 4fuu/nexu \
             --draft \
@@ -716,7 +742,7 @@ jobs:
           uploaded="$(gh api "repos/4fuu/nexu/releases/$release_id" --jq '.assets[].name' | sort)"
           expected="$(printf '%s\n' "${assets[@]}" | sort)"
           if [ "$uploaded" != "$expected" ]; then
-            echo "::error::uploaded assets do not match the expected release assets"
+            echo "::error::uploaded assets do not match the expected release assets; draft $release_id was left for manual review"
             printf '%s\n' "$uploaded"
             exit 1
           fi
@@ -726,5 +752,57 @@ jobs:
             -F draft=false -f make_latest=true > /dev/null
           published="$(gh api "repos/4fuu/nexu/releases/$release_id" --jq '.draft')"
           [ "$published" = false ] || { echo "::error::release did not publish"; exit 1; }
-          draft=0
           echo "Published Nexu $VERSION as $TAG"
+
+  bucket:
+    needs: [plan, verify, publish]
+    if: github.ref_type == 'tag' && needs.plan.outputs.configured == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - uses: actions/download-artifact@b14cf4c92620c250e1c074ab0a5800e37df86765 # v4.2.0
+        with:
+          name: nexu-release-dist
+          path: release-dist
+
+      - name: Propose bucket/nexu.json for review
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.plan.outputs.version }}
+          TAG: ${{ github.ref_name }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          [ "$REPOSITORY" = "4fuu/nexu" ] || { echo "::error::Scoop bucket updates are only allowed for 4fuu/nexu"; exit 1; }
+          branch="nexu/scoop-bucket-$VERSION"
+          git switch -c "$branch"
+          mkdir -p bucket
+          cp release-dist/nexu.json bucket/nexu.json
+          git add bucket/nexu.json
+          if git diff --cached --quiet; then
+            echo "bucket/nexu.json already matches Nexu $VERSION"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Update Scoop bucket manifest for Nexu $VERSION"
+          if git fetch --no-tags origin "refs/heads/$branch:refs/remotes/origin/$branch" 2>/dev/null; then
+            git push --force-with-lease="refs/heads/$branch:refs/remotes/origin/$branch" origin "HEAD:refs/heads/$branch"
+          else
+            git push origin "HEAD:refs/heads/$branch"
+          fi
+          existing="$(gh pr list --repo "$REPOSITORY" --head "$branch" --state open --json number --jq '.[0].number // empty')"
+          if [ -n "$existing" ]; then
+            echo "Updated existing Scoop bucket PR #$existing"
+            exit 0
+          fi
+          gh pr create --repo "$REPOSITORY" --base main --head "$branch" \
+            --title "Update Scoop bucket manifest for Nexu $VERSION" \
+            --body "Adds or updates bucket/nexu.json from the published $TAG release using its verified SHA256SUMS. Review before merging; merging makes this version available through this repository's Scoop bucket. The release workflow never writes bucket/nexu.json to main directly."

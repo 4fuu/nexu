@@ -78,29 +78,37 @@ To enable production releases, the maintainer responsible for keys must:
 4. Publish a protected tag `vYYYY.MDD.N`. No tag, merge, or release is created
    by the pull-request workflow.
 
-Without `NEXU_UPDATE_PUBLIC_KEY`, non-tag builds skip packaging entirely. On a
-tag, a missing public key fails in the plan job; a missing `NEXU_UPDATE_KEY` or
-a key pair that does not match fails in the signing job before anything is
-published. The signing job never checks out or runs repository code: it uses
-only the verified artifact, the pinned NSH CLI, and inline Node key checks. The
-key is written to a private temporary file (`umask 077`) and removed by its
-`EXIT` trap. The public key is also checked against the prepared `nsh.json`,
-`nsh update-manifest` refuses a secret that does not match the embedded public
-key, and the resulting `latest.json` signature is verified again before and
-during publish. NSH signs the domain-separated bytes
-`nsh-updater-manifest\0` followed by `latest.json`; the workflow's inline
-verification checks that same framing.
+Without `NEXU_UPDATE_PUBLIC_KEY`, a push to main skips packaging. A manual
+`workflow_dispatch` run without the key still packages and verifies all four
+platforms with updates disabled (`verify_packages.py --unconfigured` checks
+that no updater metadata is embedded), uploads the verified test archives as
+the `nexu-verified-test-packages` artifact, and never runs notes, signing, or
+publishing. On a tag, a missing public key fails in the plan job; a missing
+`NEXU_UPDATE_KEY` or a key pair that does not match fails in the signing job
+before anything is published. The signing job never checks out or runs
+repository code: it uses only the verified artifact, the pinned NSH CLI, and
+inline Node key checks. The key is written to a private temporary file
+(`umask 077`) and removed by its `EXIT` trap. The public key is also checked
+against the prepared `nsh.json`, `nsh update-manifest` refuses a secret that
+does not match the embedded public key, and the resulting `latest.json`
+signature is verified again before and during publish. NSH signs the
+domain-separated bytes `nsh-updater-manifest\0` followed by `latest.json`; the
+workflow's inline verification checks that same framing.
 
 The workflow's stages are separated:
 
 - `plan`: validates the tag/version/repository and public-key configuration.
-- `package`: builds the session server and packages all four platforms with the
-  injected `nsh.json` (`updater.github = "4fuu/nexu"` and the configured public
-  key). No signing secret is available here.
-- `verify`: verifies archive names, safe paths, required files, embedded
-  `id`/`version`/`build`/repository/public key and macOS `Info.plist` values;
-  writes `SHA256SUMS`; generates the pinned Scoop manifest candidate
-  `nexu.json`; uploads one verified artifact.
+- `package`: builds the session server and packages all four platforms. On a
+  configured run it uses the injected `nsh.json` (`updater.github = "4fuu/nexu"`
+  and the configured public key); on a manual unconfigured dispatch it uses
+  the committed `nsh.json` with no updater. No signing secret is available
+  here.
+- `verify`: verifies archive names, safe paths, required files, app metadata
+  and macOS `Info.plist` values; configured runs also check embedded
+  `id`/`version`/`build`/repository/public key, write `SHA256SUMS`, generate
+  the pinned Scoop manifest candidate `nexu.json`, and upload the release
+  artifact. Unconfigured runs use `--unconfigured`, reject embedded updater
+  metadata, write `SHA256SUMS`, and upload `nexu-verified-test-packages`.
 - `notes`: tag-only; generates GitHub release notes with contents write and no
   signing secret, uploading them for the signer and publisher.
 - `sign`: downloads the verified artifact and notes in a protected environment,
@@ -110,9 +118,15 @@ The workflow's stages are separated:
   with a job concurrency group, re-checks that the release does not exist and
   no newer release is already published, creates a draft with all assets,
   verifies the uploaded asset list, re-checks release ordering immediately
-  before publishing, and publishes as latest. A failed draft upload is deleted
-  without touching the tag. An older tag whose job finishes after a newer
-  release is refused instead of rolling `latest.json` back.
+  before publishing, and publishes as latest. No draft is deleted
+  automatically: a failed upload or ambiguous same-tag draft is left for
+  manual review instead of risking another run's release. Inspect and remove
+  a stale draft manually before retrying. An older tag whose job finishes
+  after a newer release is refused instead of rolling `latest.json` back.
+- `bucket`: tag-only, after publish. Downloads the verified release artifact
+  and opens or updates a pull request on a versioned
+  `nexu/scoop-bucket-<version>` branch that adds or updates `bucket/nexu.json`.
+  It never pushes to `main`.
 
 `nsh update-manifest` requires an app directory with `nsh.json` and an entry
 file; the verify job uploads a prepared `dist/release/nsh.json` plus an empty
@@ -155,23 +169,36 @@ reviewed Scoop bucket) with:
   distinct from Nex's names;
 - no self-replacement path in the app.
 
-When `nexud.exe` runs from a Scoop layout (`.../scoop/apps/nexu/...`),
-`updates.ts` detects it from `Nex.serverBinary()`. Background checks, download,
-install-on-quit, and manual self-replacement are disabled; the UI only shows
-`Run scoop update nexu to update Nexu.` This check does not rely on
+When the app executable is under a Scoop layout (`.../scoop/apps/nexu/...` or
+another root's `apps/nexu/current`/version directory), `updates.ts` detects it
+from `Nex.executablePath()`, the running app executable path. It does not use
+`Nex.serverBinary()`, so a missing bundled server, `NEXU_SERVER_BIN` pointing
+elsewhere, or a host with the server under another path cannot make a
+non-Scoop install look Scoop-managed (and vice versa). Background checks,
+download, install-on-quit, and manual self-replacement are disabled; the UI
+only shows `Run scoop update nexu to update Nexu.` This check does not rely on
 `canInstall`, because a per-user Scoop directory is writable. The app's own
 `Nexu.exe`, `nexud.exe`, shortcut and command never overwrite Nex's Scoop
 install, shortcut, or shim.
 
-The manifest candidate still needs review/submission by the bucket maintainer
-before Scoop users can `scoop bucket add`/`scoop install nexu`; this repository
-does not write remote repository settings.
+This repository is also the reviewable Scoop bucket source: after a release,
+the `bucket` workflow job proposes `bucket/nexu.json` in a pull request from
+`nexu/scoop-bucket-<version>` against `main`. The file is intentionally not
+committed as a placeholder before the first release. Merge the reviewed PR
+to put `bucket/nexu.json` on `main`, after which installs can use
+`scoop bucket add nexu https://github.com/4fuu/nexu` and `scoop install nexu`.
+The workflow never writes `main` directly. If the repository disallows GitHub
+Actions from creating pull requests, the job still pushes the review branch;
+open the PR manually, or download the verified `nexu.json` release artifact and
+copy it to `bucket/nexu.json` on a branch for review.
 
 ## Update UI safety
 
 - `src/state/updates.ts` disables updates when no updater is configured.
 - Scoop installs show only the `scoop update nexu` hint and never call
-  download or install.
+  download or install; detection follows the app executable path only.
+- Manual fallback for an update this run cannot install always opens
+  `https://github.com/4fuu/nexu/releases/latest`, not a manifest-provided URL.
 - The ready notice no longer promises that tabs or sessions are lossless.
 - Embedded-server runs (no detached `nexud` binary) never schedule
   `installOnQuit()` automatically and show that restarting ends running
@@ -196,11 +223,15 @@ build monotonicity, malformed versions, Ed25519 key validation and matching,
 `nsh.json` injection/refusal, the unconfigured committed `nsh.json`, and the
 Scoop manifest. `test_release_tools.py` tests archive verification and failure
 paths (missing server, wrong public key, wrong embedded build, unsafe path,
-mismatched stable/versioned archives, wrong macOS identity). `test_install.sh`
-and `test_install.ps1` use isolated temporary homes and fake download endpoints
-to verify install, uninstall, x64/ARM64 selection, coexistence with Nex,
-refusals, and preservation of the installed version after checksum, missing
-file, wrong-product, and unsafe-path failures.
+mismatched stable/versioned archives, wrong macOS identity, unconfigured
+builds with no updater and rejection of embedded updater metadata in that
+mode). `test_install.sh` and `test_install.ps1` use isolated temporary homes
+and fake download endpoints to verify install, uninstall, x64/ARM64 selection,
+coexistence with Nex, refusals, and preservation of the installed version
+after checksum, missing file, wrong-product, and unsafe-path failures.
+`tests/update-notice.test.tsx` covers the update UI, fixed release-page
+fallback, unconfigured builds, Scoop detection from the app executable with
+mismatched server paths, and embedded/detached server install behavior.
 
 A full local packaging check can copy the repo `nsh.json` into a scratch app,
 inject a throwaway test key with `scripts/release/prepare.mjs`, run

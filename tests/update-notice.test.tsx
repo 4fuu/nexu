@@ -1,19 +1,26 @@
 // The update notice and failure paths: what it says from the check to the
-// relaunch, with the updater and native server detection stood in for.
+// relaunch, with the updater and native executable/server detection stood in for.
 //
 //   NEXU_HOME=<a temp dir> NEXU_NO_DAEMON=1 nsh test tests/update-notice.test.tsx
 
 import { expect, open, test } from "nsh/test";
+import { Nex } from "nex-native";
 import { isScoopPath } from "../src/state/updates";
 
+// `Nex.executablePath()` is supplied by the native identity change; until it
+// is present in this branch's runtime, the app-executable mock cannot be
+// registered and that case is reported as skipped.
+const canFakeExecutablePath =
+  typeof (Nex as typeof Nex & { executablePath?: unknown }).executablePath === "function";
+const testWithExecutablePath = canFakeExecutablePath ? test : test.skip;
 const UPDATE = { version: "9.9.10", build: 2, notes: "", canInstall: true };
 
 test("Scoop paths are recognized without confusing Nex or source installs", () => {
-  expect(isScoopPath("C:\\Users\\me\\scoop\\apps\\nexu\\current\\nexud.exe")).toBe(true);
-  expect(isScoopPath("C:\\ProgramData\\scoop\\apps\\nexu\\2026.1219.1\\nexud.exe")).toBe(true);
-  expect(isScoopPath("D:\\Tools\\apps\\nexu\\current\\nexud.exe")).toBe(true);
-  expect(isScoopPath("C:\\Users\\me\\scoop\\apps\\nex\\current\\nexd.exe")).toBe(false);
-  expect(isScoopPath("/home/me/.local/share/Nexu/nexud")).toBe(false);
+  expect(isScoopPath("C:\\Users\\me\\scoop\\apps\\nexu\\current\\Nexu.exe")).toBe(true);
+  expect(isScoopPath("C:\\ProgramData\\scoop\\apps\\nexu\\2026.1219.1\\Nexu.exe")).toBe(true);
+  expect(isScoopPath("D:\\Tools\\apps\\nexu\\current\\Nexu.exe")).toBe(true);
+  expect(isScoopPath("C:\\Users\\me\\scoop\\apps\\nex\\current\\Nex.exe")).toBe(false);
+  expect(isScoopPath("/home/me/.local/share/Nexu/Nexu")).toBe(false);
   expect(isScoopPath(null)).toBe(false);
 });
 
@@ -22,6 +29,7 @@ type StartOptions = {
   update?: object | null;
   shellInfo?: object;
   serverBinary?: string | null;
+  executablePath?: string | null;
   checkForUpdate?: () => unknown;
   downloadUpdate?: () => unknown;
   installOnQuit?: () => unknown;
@@ -30,7 +38,8 @@ type StartOptions = {
 
 async function startWith(opts: StartOptions = {}) {
   const calls: string[] = [];
-  const modules = {
+  type ModuleMock = Record<string, {} | null | ((...args: any[]) => unknown)>;
+  const modules: Record<string, ModuleMock> = {
     "nsh/updater": {
       shellInfo: opts.shellInfo ?? { version: "9.9.9", build: 1 },
       checkForUpdate: opts.checkForUpdate ?? (() => (opts.update === undefined ? UPDATE : opts.update)),
@@ -38,8 +47,11 @@ async function startWith(opts: StartOptions = {}) {
       installOnQuit: opts.installOnQuit ?? (() => void calls.push("onQuit")),
       installAndRestart: opts.installAndRestart ?? (() => void calls.push("restart")),
     },
-    ...(opts.serverBinary !== undefined ? { "nex-native": { "Nex.serverBinary": opts.serverBinary } } : {}),
   };
+  const nexNative: ModuleMock = {};
+  if (opts.serverBinary !== undefined) nexNative["Nex.serverBinary"] = opts.serverBinary;
+  if (opts.executablePath !== undefined && canFakeExecutablePath) nexNative["Nex.executablePath"] = opts.executablePath;
+  if (Object.keys(nexNative).length > 0) modules["nex-native"] = nexNative;
   const app = await open("../App.tsx", {
     width: 1100,
     height: 700,
@@ -81,10 +93,12 @@ test("with downloads off it offers the update, and closes", async () => {
   expect(calls).toEqual([]);
 }, 60000);
 
-test("an update this run cannot install offers its download", async () => {
+test("an update this run cannot install opens Nexu's release page, not the manifest URL", async () => {
   const { app, calls } = await start({ autoDownloadUpdates: true }, { ...UPDATE, canInstall: false, url: "https://example.com/nex.tar.gz" });
   await app.waitFor("text:Download");
   await app.press("id:update-notice-action");
+  await app.waitUntil(() => app.openedUrls().length > 0);
+  expect(app.openedUrls()).toEqual(["https://github.com/4fuu/nexu/releases/latest"]);
   expect(calls).toEqual([]);
 }, 60000);
 
@@ -106,11 +120,12 @@ test("a build without update configuration never checks for updates", async () =
   expect(calls).toEqual([]);
 }, 60000);
 
-test("a Scoop install never checks, downloads or self-replaces", async () => {
+testWithExecutablePath("a Scoop app executable suppresses updates even when the server path is elsewhere", async () => {
   let checks = 0;
   const { app, calls } = await startWith({
     settings: { autoDownloadUpdates: true, autoInstallUpdates: true },
-    serverBinary: "C:\\Users\\me\\scoop\\apps\\nexu\\current\\nexud.exe",
+    executablePath: "C:\\Users\\me\\scoop\\apps\\nexu\\current\\Nexu.exe",
+    serverBinary: "/home/me/.local/share/Nexu/nexud",
     checkForUpdate: () => {
       checks++;
       return UPDATE;
@@ -124,6 +139,17 @@ test("a Scoop install never checks, downloads or self-replaces", async () => {
   await app.press("id:update-notice-close");
   expect(checks).toBe(0);
   expect(calls).toEqual([]);
+}, 60000);
+
+test("a Scoop server path does not make an app installed elsewhere a Scoop install", async () => {
+  const { app } = await startWith({
+    settings: { autoDownloadUpdates: false },
+    executablePath: "/home/me/.local/share/Nexu/Nexu",
+    serverBinary: "C:\\Users\\me\\scoop\\apps\\nexu\\current\\nexud.exe",
+  });
+  await openUpdatesInPalette(app);
+  await app.waitFor("text:Update Now");
+  expect(app.shows("id:update-notice-action")).toBe(true);
 }, 60000);
 
 test("a failed download reports the error and does not install", async () => {

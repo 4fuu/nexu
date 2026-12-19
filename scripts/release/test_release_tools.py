@@ -22,14 +22,16 @@ VERSION = "2026.1219.1"
 BUILD = 254401
 
 
-def metadata_files(info: dict) -> dict[str, bytes]:
+def metadata_files(info: dict, *, configured: bool = True) -> dict[str, bytes]:
     files = {
         info["exe"]: b"executable",
         info["server"]: b"server",
         info["app"]: json.dumps(
             {"name": "Nexu", "id": "com.4fuu.nexu", "version": VERSION, "appearance": "system"}
         ).encode(),
-        info["updater"]: json.dumps(
+    }
+    if configured:
+        files[info["updater"]] = json.dumps(
             {
                 "id": "com.4fuu.nexu",
                 "version": VERSION,
@@ -38,8 +40,7 @@ def metadata_files(info: dict) -> dict[str, bytes]:
                 "publicKey": PUBLIC_KEY,
                 "build": BUILD,
             }
-        ).encode(),
-    }
+        ).encode()
     for name in info["extra"]:
         if name.endswith("Info.plist"):
             files[name] = plistlib.dumps(
@@ -79,12 +80,12 @@ def write_archive(path: Path, info: dict, files: dict[str, bytes], extra_names: 
                     tf.addfile(member, io.BytesIO(data))
 
 
-def make_dist(root: Path, *, mutate=None) -> Path:
+def make_dist(root: Path, *, mutate=None, configured: bool = True) -> Path:
     dist = root / "dist"
     dist.mkdir()
     for platform in vp.PLATFORM_ORDER:
         info = vp.PLATFORMS[platform]
-        files = metadata_files(info)
+        files = metadata_files(info, configured=configured)
         if mutate:
             mutate(platform, info, files)
         stable = dist / info["stable"]
@@ -111,6 +112,26 @@ class VerifyPackagesTest(unittest.TestCase):
             other = base64.b64encode(bytes(range(1, 33))).decode()
             with self.assertRaisesRegex(vp.VerifyError, "publicKey"):
                 vp.verify_dist(dist, VERSION, BUILD, other)
+
+    def test_unconfigured_builds_verify_without_any_updater_metadata(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            dist = make_dist(Path(tmp), configured=False)
+            sums = vp.verify_dist(dist, VERSION, BUILD, None)
+            self.assertEqual(len(sums), 4)
+            lines = (dist / "SHA256SUMS").read_text().splitlines()
+            self.assertEqual(len(lines), 4)
+
+    def test_unconfigured_mode_rejects_an_embedded_updater(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            dist = make_dist(Path(tmp), configured=True)
+            with self.assertRaisesRegex(vp.VerifyError, "unconfigured build must not embed .*nsh-updater.json"):
+                vp.verify_dist(dist, VERSION, BUILD, None)
+
+    def test_configured_mode_still_requires_updater_metadata(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            dist = make_dist(Path(tmp), configured=False)
+            with self.assertRaisesRegex(vp.VerifyError, "missing .*nsh-updater.json"):
+                vp.verify_dist(dist, VERSION, BUILD, PUBLIC_KEY)
 
     def test_rejects_missing_server_binary(self) -> None:
         def mutate(platform, info, files):
