@@ -4,7 +4,7 @@
 // (Headless, the drag's moves don't reach the terminal: this looks at the
 // drag starting, which the press alone does; docking is tried in dock.test.)
 //
-//   NEX_HOME=<temp dir> NEX_NO_DAEMON=1 nsh test tests/dock-tracking.test.tsx
+//   NEXU_HOME=<temp dir> NEXU_NO_DAEMON=1 nsh test tests/dock-tracking.test.tsx
 
 import { open, test } from "nsh/test";
 
@@ -13,7 +13,7 @@ test("Cmd-dragging the terminal of a program that tracks the mouse drags the pan
     platform: "macos",
     width: 1302,
     height: 760,
-    storage: { "nex.settings.v1": JSON.stringify({ onboarded: true, sidebarVisible: false, revision: 7 }) },
+    storage: { "nexu.settings.v1": JSON.stringify({ onboarded: true, sidebarVisible: false, revision: 7 }) },
   });
   await app.waitFor("id:pane-terminal", { timeout: 20000 });
   await app.keyboard.press("cmd+d");

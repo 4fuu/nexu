@@ -1,4 +1,4 @@
-// Nex Diagnostics (Developer mode): a window of its own, 960 × 640, with the
+// Nexu Diagnostics (Developer mode): a window of its own, 960 × 640, with the
 // terminal traffic trace (Rex's Network page layout): messages, requests,
 // throughput, under a transparent title bar with the page's actions and the
 // inspector toggle, and a 279 pt inspector column.
@@ -68,7 +68,7 @@ export function DiagnosticsWindow() {
       id="diagnostics"
       open={diagnosticsOpen()}
       onOpenChange={(e) => diagnosticsOpen.set(e.open)}
-      title="Nex Diagnostics"
+      title="Nexu Diagnostics"
       titleBar={{ style: "hidden", height: 52 }}
       defaultSize={{ width: 960, height: 640 }}
       minSize={{ width: 760, height: 480 }}

@@ -2,7 +2,7 @@
 // file manager go in as paths, and a link opens with a click. The shell
 // sets the tab's title to what it got, which the test reads.
 //
-//   NEX_HOME=<a temp dir> NEX_NO_DAEMON=1 nsh test tests/terminal-files.test.tsx
+//   NEXU_HOME=<a temp dir> NEXU_NO_DAEMON=1 nsh test tests/terminal-files.test.tsx
 
 import { expect, open, test } from "nsh/test";
 
@@ -13,7 +13,7 @@ async function start() {
     width: 1100,
     height: 700,
     platform: "macos",
-    storage: { "nex.settings.v1": JSON.stringify({ onboarded: true, revision: 7 }) },
+    storage: { "nexu.settings.v1": JSON.stringify({ onboarded: true, revision: 7 }) },
   });
   await app.waitFor(TERMINAL, { timeout: 20000 });
   // A tab of its own: the tests of a file share the server.

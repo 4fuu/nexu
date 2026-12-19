@@ -20,14 +20,14 @@ function inView(pane: number): boolean {
 
 let permissionAsked = false;
 let notices = 0;
-/** `silent` when Nex plays its own chime for it. */
+/** `silent` when Nexu plays its own chime for it. */
 async function system(title: string, body: string, silent = false) {
   try {
     if (!permissionAsked) {
       permissionAsked = true;
       await Notifications.requestPermission();
     }
-    await Notifications.show({ id: `nex-${++notices}`, title, body, silent });
+    await Notifications.show({ id: `nexu-${++notices}`, title, body, silent });
   } catch {
     // No notification service: in-app notices still show.
   }

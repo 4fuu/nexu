@@ -2,7 +2,7 @@
 // Command Palette, its rex.ui.pick is answered from the palette, and
 // backing out tells the plugin "cancelled".
 //
-//   XDG_CONFIG_HOME=tests/fixtures/plugins-config NEX_HOME=<temp dir> NEX_NO_DAEMON=1 nsh test tests/plugins.test.tsx
+//   XDG_CONFIG_HOME=tests/fixtures/plugins-config NEXU_HOME=<temp dir> NEXU_NO_DAEMON=1 nsh test tests/plugins.test.tsx
 
 import { expect, open, test } from "nsh/test";
 
@@ -11,7 +11,7 @@ async function openPalette() {
     platform: "macos",
     width: 1200,
     height: 720,
-    storage: { "nex.settings.v1": JSON.stringify({ onboarded: true, revision: 7 }) },
+    storage: { "nexu.settings.v1": JSON.stringify({ onboarded: true, revision: 7 }) },
   });
   await app.waitFor("id:toolbar-palette", { timeout: 20000 });
   await app.press("id:toolbar-palette");

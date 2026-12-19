@@ -70,20 +70,20 @@ export function appMenuItems(): Item[] {
 
   return [
     {
-      label: "Nex",
+      label: "Nexu",
       submenu: [
-        { role: "about", label: "About Nex" },
+        { role: "about", label: "About Nexu" },
         cmd("app.checkForUpdates"),
         cmd("app.installUpdate"),
         sep,
         cmd("app.settings"),
         cmd("app.defaultShell"),
         sep,
-        { role: "hide", label: "Hide Nex" },
+        { role: "hide", label: "Hide Nexu" },
         { role: "hideOthers" },
         { role: "showAll" },
         sep,
-        { role: "quit", label: "Quit Nex" },
+        { role: "quit", label: "Quit Nexu" },
       ],
     },
     {
@@ -268,8 +268,8 @@ export function appMenuItems(): Item[] {
         cmd("app.changeShortcut", { label: "Keyboard Shortcuts" }),
         cmd("app.onboarding", { label: "Open Onboarding Session" }),
         sep,
-        { label: "Nex on GitHub", onSelect: () => openUrl("https://github.com/huacnlee/nex") },
-        { label: "Report an Issue...", onSelect: () => openUrl("https://github.com/huacnlee/nex/issues/new") },
+        { label: "Nexu on GitHub", onSelect: () => openUrl("https://github.com/4fuu/nexu") },
+        { label: "Report an Issue...", onSelect: () => openUrl("https://github.com/4fuu/nexu/issues/new") },
         sep,
         cmd("app.copyVersion"),
         cmd("app.copyDebug"),

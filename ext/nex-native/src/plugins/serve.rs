@@ -1,4 +1,4 @@
-//! Where Nex's `rex` command (`nexd rex`) reaches the plugins: a loopback
+//! Where Nexu's `rex` command (`nexud rex`) reaches the plugins: a loopback
 //! TCP port whose address and token are in `plugins.json` beside the
 //! server's files, readable by the user only.
 //!
@@ -22,7 +22,7 @@ use serde_json::{Value as Json, json};
 
 use super::{config_dir, deliver, from_lua, host_call, install, invoke, message, new_lua, reload, subscribe, to_lua};
 
-/// The folder with Nex's `rex` command, made once.
+/// The folder with Nexu's `rex` command, made once.
 pub fn rex_dir() -> Option<&'static PathBuf> {
     static DIR: OnceLock<Option<PathBuf>> = OnceLock::new();
     DIR.get_or_init(nex_core::paths::install_rex_command)
@@ -150,10 +150,10 @@ pub fn handle(req: &Json, log: &mut dyn FnMut(&str), alive: &dyn Fn() -> bool) -
     }
     if let Some(method) = req.get("call").and_then(Json::as_str) {
         let Some(kind) = call_kind(method) else {
-            return Err((format!("Nex does not support {method} yet"), 1));
+            return Err((format!("Nexu does not support {method} yet"), 1));
         };
         if kind.is_empty() {
-            // Nex has no attaching: every session is reachable.
+            // Nexu has no attaching: every session is reachable.
             return Ok(json!({ "value": {} }));
         }
         return host(
@@ -190,7 +190,7 @@ pub fn handle(req: &Json, log: &mut dyn FnMut(&str), alive: &dyn Fn() -> bool) -
             reload();
             Ok(json!({ "value": null }))
         }
-        _ => Err(("Nex's rex does not know this request".into(), 2)),
+        _ => Err(("Nexu's rex does not know this request".into(), 2)),
     }
 }
 
@@ -504,7 +504,7 @@ mod tests {
 #[cfg(test)]
 mod end_to_end {
     //! The real `rex` command against the real plugin runtime. Needs a
-    //! built nexd: `NEX_TEST_NEXD=…/nexd cargo test -- --ignored rex_command`.
+    //! built nexud: `NEXU_TEST_NEXUD=…/nexud cargo test -- --ignored rex_command`.
     use super::*;
     use std::time::Duration;
 
@@ -512,10 +512,10 @@ mod end_to_end {
     #[test]
     #[ignore]
     fn rex_command_runs_actions_scripts_and_host_calls() {
-        let nexd = PathBuf::from(std::env::var("NEX_TEST_NEXD").expect("NEX_TEST_NEXD"));
-        let root = std::env::temp_dir().join(format!("nex-rex-e2e-{}", std::process::id()));
+        let nexud = PathBuf::from(std::env::var("NEXU_TEST_NEXUD").expect("NEXU_TEST_NEXUD"));
+        let root = std::env::temp_dir().join(format!("nexu-rex-e2e-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
-        let config = root.join("config/nex");
+        let config = root.join("config/nexu");
         std::fs::create_dir_all(&config).unwrap();
         std::fs::write(
             config.join("init.lua"),
@@ -534,7 +534,7 @@ mod end_to_end {
         // SAFETY: this test runs alone (`--ignored`), before any thread reads them.
         unsafe {
             std::env::set_var("XDG_CONFIG_HOME", root.join("config"));
-            std::env::set_var("NEX_HOME", root.join("home"));
+            std::env::set_var("NEXU_HOME", root.join("home"));
             // A plugin's `rex` runs the first on PATH: this test's.
             std::env::set_var("PATH", nex_core::paths::path_with_first(&root.join("bin")));
         }
@@ -554,7 +554,7 @@ mod end_to_end {
             }
         });
         std::thread::sleep(Duration::from_millis(300));
-        let bin = nex_core::paths::install_rex_command_in(&root.join("bin"), &nexd).unwrap();
+        let bin = nex_core::paths::install_rex_command_in(&root.join("bin"), &nexud).unwrap();
         let rex = |args: &[&str]| {
             let out = std::process::Command::new(bin.join("rex"))
                 .args(args)

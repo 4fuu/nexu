@@ -1,7 +1,7 @@
 // Settings ▸ Remote Hosts: servers are added, configured and revoked, and
 // the list persists in settings.
 //
-//   NEX_HOME=<temp dir> NEX_NO_DAEMON=1 nsh test tests/remote-hosts.test.tsx
+//   NEXU_HOME=<temp dir> NEXU_NO_DAEMON=1 nsh test tests/remote-hosts.test.tsx
 
 import { expect, open, test } from "nsh/test";
 import { remoteHostProblem, validRemoteHostUrl, type RemoteHost } from "../src/state/remoteHosts";
@@ -13,7 +13,7 @@ async function openHosts(remoteHosts: unknown[] = []) {
     platform: "macos",
     width: 1200,
     height: 720,
-    storage: { "nex.settings.v1": JSON.stringify({ onboarded: true, revision: 7, remoteHosts }) },
+    storage: { "nexu.settings.v1": JSON.stringify({ onboarded: true, revision: 7, remoteHosts }) },
   });
   await app.waitFor("id:toolbar-palette", { timeout: 20000 });
   await app.keyboard.press("cmd+,");
@@ -24,7 +24,7 @@ async function openHosts(remoteHosts: unknown[] = []) {
 }
 
 function savedHosts(app: Awaited<ReturnType<typeof openHosts>>): any[] {
-  return JSON.parse(app.storage()["nex.settings.v1"] ?? "{}").remoteHosts ?? [];
+  return JSON.parse(app.storage()["nexu.settings.v1"] ?? "{}").remoteHosts ?? [];
 }
 
 /** Replaces an input's text: the field selects all on focus, so typing replaces. */

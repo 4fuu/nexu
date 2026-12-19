@@ -1,5 +1,5 @@
 // Screenshots of the real app for design review against Rex's screens:
-//   NEX_HOME=<temp> NEX_NO_DAEMON=1 nsh test tests/visual.test.tsx --target windows
+//   NEXU_HOME=<temp> NEXU_NO_DAEMON=1 nsh test tests/visual.test.tsx --target windows
 // (a headless run draws nothing; screenshots need a real window).
 
 import { open, test } from "nsh/test";
@@ -9,7 +9,7 @@ const OUT = "C:/Users/jason/AppData/Local/Temp/claude/3c916c082e1098b8/8ab65080-
 const desktop = {
   width: 1302,
   height: 760,
-  storage: { "nex.settings.v1": JSON.stringify({ onboarded: true, sidebarVisible: false, revision: 4 }) },
+  storage: { "nexu.settings.v1": JSON.stringify({ onboarded: true, sidebarVisible: false, revision: 4 }) },
 };
 
 test("surfaces", async () => {

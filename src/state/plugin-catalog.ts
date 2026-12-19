@@ -145,7 +145,7 @@ const SUPPORTED: Record<string, PluginOverride> = {
   },
   "rex-routines": {
     name: "Routines",
-    description: "Starts a saved prompt for your coding agent in a tab of each of its projects. By hand only: no schedules or routines view on Nex.",
+    description: "Starts a saved prompt for your coding agent in a tab of each of its projects. By hand only: no schedules or routines view on Nexu.",
     platforms: ["macos", "linux"],
     fields: [
       { key: "key", label: "Shortcut", kind: "text", description: "Picks a routine to run.", placeholder: "shift+cmd+r" },
@@ -171,7 +171,7 @@ const SUPPORTED: Record<string, PluginOverride> = {
 const SERVER = "Needs Rex's server.";
 // Draws its view in a window of its own, laid over the pane it finds in
 // Rex's window (by Rex's window owner and its session.view layout).
-const OVERLAY = "Draws over Rex's own window, so it can't find a Nex pane.";
+const OVERLAY = "Draws over Rex's own window, so it can't find a Nexu pane.";
 
 /** What Nex lacks for each registry entry it can't run. */
 const REASONS: Record<string, string> = {
@@ -232,7 +232,7 @@ function toCatalog(r: RegistryPlugin): CatalogPlugin | null {
     platforms: o?.platforms ?? r.platforms ?? ["macos", "linux", "windows"],
     fields: o?.fields ?? [],
     supported: !!o,
-    reason: o ? undefined : (REASONS[r.id] ?? "Not checked on Nex yet."),
+    reason: o ? undefined : (REASONS[r.id] ?? "Not checked on Nexu yet."),
   };
 }
 
@@ -254,7 +254,7 @@ export const catalogPlugin = (id: string) => entries().find((p) => p.id === id);
 // Reading the registry: from Storage at once, then from the network.
 
 export const REGISTRY_URL = "https://bedirhangull.github.io/rex-plugin-registry/registry.json";
-const CACHE_KEY = "nex.plugin-registry.v1";
+const CACHE_KEY = "nexu.plugin-registry.v1";
 
 /** Its well-formed entries, or null when it isn't a registry. */
 function parseRegistry(data: unknown): RegistryPlugin[] | null {

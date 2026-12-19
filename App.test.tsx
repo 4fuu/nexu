@@ -1,9 +1,9 @@
 // The app against a real Rex server (one inside the test's process), as a
 // person drives it. Run isolated from the machine's own server:
 //
-//   NEX_HOME=<a temp dir> NEX_NO_DAEMON=1 nsh test
+//   NEXU_HOME=<a temp dir> NEXU_NO_DAEMON=1 nsh test
 //
-// (NEX_NO_DAEMON keeps tests from starting a detached nexd; NEX_HOME
+// (NEXU_NO_DAEMON keeps tests from starting a detached nexud; NEXU_HOME
 // keeps them from attaching to a running one.)
 
 import { expect, open, test } from "nsh/test";
@@ -16,13 +16,13 @@ const desktop = {
   width: 1302,
   height: 760,
   platform: "windows" as const,
-  storage: { "nex.settings.v1": JSON.stringify(saved) },
+  storage: { "nexu.settings.v1": JSON.stringify(saved) },
 };
 
 async function start(settings: object = {}) {
   const app = await open("./App.tsx", {
     ...desktop,
-    storage: { "nex.settings.v1": JSON.stringify({ ...saved, ...settings }) },
+    storage: { "nexu.settings.v1": JSON.stringify({ ...saved, ...settings }) },
   });
   // Connected, with a session and its first tab.
   await app.waitFor("id:tab-0", { timeout: 20000 });
@@ -84,7 +84,7 @@ test("the session switcher creates a named session and switches to it", async ()
 });
 
 test("the sidebar shows by default: sessions with their tabs; it hides and comes back", async () => {
-  const app = await open("./App.tsx", { ...desktop, storage: { "nex.settings.v1": JSON.stringify({ onboarded: true, keymap: "default" }) } });
+  const app = await open("./App.tsx", { ...desktop, storage: { "nexu.settings.v1": JSON.stringify({ onboarded: true, keymap: "default" }) } });
   await app.waitFor("id:session-sidebar", { timeout: 20000 });
   await app.waitFor("id:sidebar-tab-0", { timeout: 20000 });
   // The tabs live in the sidebar: no tab strip above the panes.
@@ -120,7 +120,7 @@ test("Settings opens on its own window and changes the pane style", async () => 
   await app.waitFor("id:page-interface");
   await app.press("Compact");
   // Settings are saved a moment after they change.
-  await app.waitUntil(() => JSON.parse(app.storage()["nex.settings.v1"] ?? "{}").paneStyle === "compact", { timeout: 5000 });
+  await app.waitUntil(() => JSON.parse(app.storage()["nexu.settings.v1"] ?? "{}").paneStyle === "compact", { timeout: 5000 });
   settings.dispose();
 });
 
@@ -165,7 +165,7 @@ test("Settings ▸ General shows the update card, and its switches persist", asy
   // A development run has nothing to update: Check Now stays disabled.
   expect(app.shows("id:update-check")).toBe(true);
   await app.press("id:auto-download-updates");
-  await app.waitUntil(() => JSON.parse(app.storage()["nex.settings.v1"] ?? "{}").autoDownloadUpdates === false);
+  await app.waitUntil(() => JSON.parse(app.storage()["nexu.settings.v1"] ?? "{}").autoDownloadUpdates === false);
   settings.dispose();
 });
 
@@ -179,8 +179,8 @@ test("Settings ▸ Notifications turns command notifications off and keeps sound
   await app.waitFor("id:page-notifications");
   expect(app.shows("id:command-sound")).toBe(true);
   await app.press("id:command-notifications");
-  await app.waitUntil(() => JSON.parse(app.storage()["nex.settings.v1"] ?? "{}").commandNotifications === false);
-  expect(JSON.parse(app.storage()["nex.settings.v1"] ?? "{}").playSounds).toBe(true);
+  await app.waitUntil(() => JSON.parse(app.storage()["nexu.settings.v1"] ?? "{}").commandNotifications === false);
+  expect(JSON.parse(app.storage()["nexu.settings.v1"] ?? "{}").playSounds).toBe(true);
   settings.dispose();
 });
 
@@ -189,7 +189,7 @@ test("Interface style switches between Glass and Classic", async () => {
   await app.press("id:toolbar-palette");
   await app.type("id:palette-input", "interface style");
   await app.submit("id:palette-input");
-  const style = () => JSON.parse(app.storage()["nex.settings.v1"] ?? "{}").interfaceStyle;
+  const style = () => JSON.parse(app.storage()["nexu.settings.v1"] ?? "{}").interfaceStyle;
   await app.waitUntil(() => style() === "glass" || style() === "classic");
   const first = style();
   await app.press("id:toolbar-palette");

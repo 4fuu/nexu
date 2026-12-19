@@ -32,7 +32,7 @@ interface PageDef {
 }
 
 export const PAGES: PageDef[] = [
-  { id: "general", title: "General", icon: "gear", tone: "general", keywords: "update version check install automatic about github nsh twitter privacy usage analytics" },
+  { id: "general", title: "General", icon: "gear", tone: "general", keywords: "update version check install automatic about github nsh twitter" },
   { id: "interface", title: "Interface", icon: "window", tone: "interface", keywords: "appearance color scheme toolbar panes animation glass acrylic opacity transparency background" },
   { id: "tabs", title: "Tabs", icon: "window", tone: "interface", parent: "interface", keywords: "tab icons fill numbers" },
   { id: "panes", title: "Panes", icon: "window", tone: "interface", parent: "interface", keywords: "padding fade focus follows mouse closing" },

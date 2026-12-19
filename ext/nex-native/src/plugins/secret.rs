@@ -23,7 +23,7 @@ pub fn save(service: &str, secret: &str, keychain: Option<&str>) -> Result<(), S
     if secret.chars().any(char::is_control) {
         return Err("the key has a line break in it".into());
     }
-    let account = std::env::var("USER").unwrap_or_else(|_| "nex".into());
+    let account = std::env::var("USER").unwrap_or_else(|_| "nexu".into());
     // Given on standard input: on a command line any program could read it.
     let command = format!(
         "add-generic-password -U -a {} -s {} -w {} {}\n",
@@ -51,13 +51,13 @@ mod tests {
 
     #[test]
     fn keeps_a_key_exactly() {
-        let file = std::env::temp_dir().join(format!("nex-secret-{}.keychain-db", std::process::id()));
+        let file = std::env::temp_dir().join(format!("nexu-secret-{}.keychain-db", std::process::id()));
         let path = file.to_str().unwrap();
         let tool = |args: &[&str]| Command::new(TOOL).args(args).output().unwrap();
         tool(&["create-keychain", "-p", "test", path]);
         let key = r#"lin_a"b\c $HOME 'd' `e`"#;
-        let saved = save("nex-test", "first", Some(path)).and_then(|()| save("nex-test", key, Some(path)));
-        let read = tool(&["find-generic-password", "-s", "nex-test", "-w", path]);
+        let saved = save("nexu-test", "first", Some(path)).and_then(|()| save("nexu-test", key, Some(path)));
+        let read = tool(&["find-generic-password", "-s", "nexu-test", "-w", path]);
         tool(&["delete-keychain", path]);
         saved.unwrap();
         assert_eq!(String::from_utf8_lossy(&read.stdout).trim_end_matches('\n'), key);

@@ -2,7 +2,7 @@
 // floats above the tab, focused; it docks back, and closes like any pane.
 // Its own file: a server of its own.
 //
-//   NEX_HOME=<temp dir> NEX_NO_DAEMON=1 nsh test tests/float.test.tsx
+//   NEXU_HOME=<temp dir> NEXU_NO_DAEMON=1 nsh test tests/float.test.tsx
 
 import { expect, open, test } from "nsh/test";
 
@@ -17,7 +17,7 @@ test("a pane floats above the tab, docks back, and closes", async () => {
     platform: "windows",
     width: 1302,
     height: 760,
-    storage: { "nex.settings.v1": JSON.stringify({ onboarded: true, keymap: "default", sidebarVisible: false, revision: 4 }) },
+    storage: { "nexu.settings.v1": JSON.stringify({ onboarded: true, keymap: "default", sidebarVisible: false, revision: 4 }) },
   });
   await app.waitFor("id:tab-0", { timeout: 20000 });
   await app.press("label:Split Right (Ctrl+Shift+D)");

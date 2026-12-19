@@ -284,9 +284,9 @@ pub use wayland::{apply_inhibited, want_inhibited};
 /// GTK asks the compositor to pass its shortcuts on to a focused window
 /// (`gdk_toplevel_inhibit_system_shortcuts`, the Wayland protocol
 /// keyboard-shortcuts-inhibit, which Hyprland and Sway grant): every key
-/// then reaches Nex while one of its windows is focused, and the system has
+/// then reaches Nexu while one of its windows is focused, and the system has
 /// them back as soon as another window is. It is all or nothing: Omarchy's
-/// own Super keys (the launcher, workspaces) wait until focus leaves Nex.
+/// own Super keys (the launcher, workspaces) wait until focus leaves Nexu.
 ///
 /// GTK is the one NSH already runs; its C functions are called directly,
 /// on its main thread. A window that has no surface yet, or opens later, is

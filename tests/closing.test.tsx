@@ -1,7 +1,7 @@
 // Closing asks only when a program would end. Its own file: a server of its
 // own. (Whether one runs is `children.rs`'s to tell, tested there.)
 //
-//   NEX_HOME=<temp dir> NEX_NO_DAEMON=1 nsh test tests/closing.test.tsx
+//   NEXU_HOME=<temp dir> NEXU_NO_DAEMON=1 nsh test tests/closing.test.tsx
 
 import { expect, open, test } from "nsh/test";
 
@@ -10,7 +10,7 @@ async function start(running: boolean) {
     platform: "windows",
     width: 1302,
     height: 760,
-    storage: { "nex.settings.v1": JSON.stringify({ onboarded: true, keymap: "default", sidebarVisible: false, closeConfirm: "always", revision: 4 }) },
+    storage: { "nexu.settings.v1": JSON.stringify({ onboarded: true, keymap: "default", sidebarVisible: false, closeConfirm: "always", revision: 4 }) },
     modules: { "nex-native": { "Nex.hasChildren": running } },
   });
   await app.waitFor("id:tab-0", { timeout: 20000 });

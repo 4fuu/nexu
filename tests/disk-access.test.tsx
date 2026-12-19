@@ -1,7 +1,7 @@
-// Full Disk Access (src/state/diskAccess.ts): on macOS, a Nex without it asks
+// Full Disk Access (src/state/diskAccess.ts): on macOS, a Nexu without it asks
 // for it at launch, until it is given or the person says not to ask again.
 //
-//   NEX_HOME=<temp dir> NEX_NO_DAEMON=1 nsh test tests/disk-access.test.tsx
+//   NEXU_HOME=<temp dir> NEXU_NO_DAEMON=1 nsh test tests/disk-access.test.tsx
 
 import { expect, open, test } from "nsh/test";
 
@@ -12,10 +12,10 @@ async function start(opts: { platform: "macos" | "windows"; granted: boolean | n
     platform: opts.platform,
     width: 1200,
     height: 720,
-    storage: { "nex.settings.v1": JSON.stringify({ onboarded: true, revision: 7, askFullDiskAccess: opts.ask ?? true }) },
+    storage: { "nexu.settings.v1": JSON.stringify({ onboarded: true, revision: 7, askFullDiskAccess: opts.ask ?? true }) },
     modules: {
       "nex-native": { "Nex.fullDiskAccess": opts.granted, "Nex.fullDiskAccessProbe": opts.probe ?? "/" },
-      // An installed Nex: only that asks.
+      // An installed Nexu: only that asks.
       "nsh/updater": { shellInfo: { version: "9.9.9", build: 1 }, checkForUpdate: () => null },
     },
   });
@@ -24,7 +24,7 @@ async function start(opts: { platform: "macos" | "windows"; granted: boolean | n
 }
 
 const asks = (app: Awaited<ReturnType<typeof start>>) => app.shows("id:disk-access");
-const saved = (app: Awaited<ReturnType<typeof start>>) => JSON.parse(app.storage()["nex.settings.v1"] ?? "{}");
+const saved = (app: Awaited<ReturnType<typeof start>>) => JSON.parse(app.storage()["nexu.settings.v1"] ?? "{}");
 
 test("without the access, launch asks for it and opens its System Settings page", async () => {
   const app = await start({ platform: "macos", granted: false });

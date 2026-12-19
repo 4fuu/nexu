@@ -1,7 +1,7 @@
 // The selected segment sits vertically centred in its track, in both the
 // Glass and Classic interface styles (Glass adds a border to the track).
 //
-//   NEX_HOME=<a temp dir> NEX_NO_DAEMON=1 nsh test tests/segmented.test.tsx
+//   NEXU_HOME=<a temp dir> NEXU_NO_DAEMON=1 nsh test tests/segmented.test.tsx
 
 import { expect, open, test } from "nsh/test";
 
@@ -11,7 +11,7 @@ for (const style of ["glass", "classic"]) {
       width: 1100,
       height: 700,
       platform: "macos",
-      storage: { "nex.settings.v1": JSON.stringify({ onboarded: true, revision: 7, interfaceStyle: style }) },
+      storage: { "nexu.settings.v1": JSON.stringify({ onboarded: true, revision: 7, interfaceStyle: style }) },
     });
     await app.waitFor("id:pane-terminal", { timeout: 20000 });
     await app.keyboard.press("cmd+,");

@@ -1,7 +1,7 @@
-// Demo mode, for recording Nex: started with NEX_DEMO naming the scene
+// Demo mode, for recording Nexu: started with NEXU_DEMO naming the scene
 // player (scripts/demo.sh, scripts/demo.ps1), on a server of its own (a
-// throwaway NEX_HOME), Nex lays out three sessions of scripted work in
-// place of the server's first one, around NSH (https://nsh.dev, which Nex is
+// throwaway NEXU_HOME), Nexu lays out three sessions of scripted work in
+// place of the server's first one, around NSH (https://nsh.dev, which Nexu is
 // built with): an agent working on it beside what NSH is and its example app
 // hot reloading on Windows, the same on iOS, packaging for six platforms and
 // git; an agent waiting for a permission beside an API

@@ -56,7 +56,7 @@ export function InterfacePage() {
     <View testID="page-interface">
       <Section
         title="Appearance"
-        footnote={showOpacity() ? "The window tint sits behind all panes. Lower both values to see more of the desktop when Nex is active." : undefined}
+        footnote={showOpacity() ? "The window tint sits behind all panes. Lower both values to see more of the desktop when Nexu is active." : undefined}
       >
         <Card>
           {/* Rex: Color scheme, a divider, then Interface style. */}

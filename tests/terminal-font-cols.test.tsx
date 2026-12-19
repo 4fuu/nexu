@@ -2,12 +2,12 @@
 // reflows to it: a bigger font fits fewer columns in the same pane, and the
 // shell is told so (the pane's bounds don't change, so nothing else asks).
 //
-//   NEX_HOME=<a temp dir> NEX_NO_DAEMON=1 nsh test tests/terminal-font-cols.test.tsx
+//   NEXU_HOME=<a temp dir> NEXU_NO_DAEMON=1 nsh test tests/terminal-font-cols.test.tsx
 
 import { expect, open, test } from "nsh/test";
 
 const TERMINAL = "id:pane-terminal";
-const KEY = "nex.settings.v1";
+const KEY = "nexu.settings.v1";
 const fontSize = (app: any) => JSON.parse(app.storage()[KEY] ?? "{}").fontSize;
 
 /** The columns the shell sees, through the tab's title. */

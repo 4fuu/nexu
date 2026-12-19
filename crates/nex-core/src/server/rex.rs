@@ -1,9 +1,9 @@
-//! A Rex-compatible control endpoint for the Nex server.
+//! A Rex-compatible control endpoint for the Nexu server.
 //!
 //! Rex clients speak JSON over a WebSocket at `/api/control` with the
 //! `rex.control.v1` subprotocol. This module maps Rex sessions, windows and
-//! blocks onto Nex sessions, tabs and panes, and maps the CLI-verified
-//! method subset onto the existing server state. The existing Nex
+//! blocks onto Nexu sessions, tabs and panes, and maps the CLI-verified
+//! method subset onto the existing server state. The existing Nexu
 //! protocol is unchanged; both clients can share the same sessions.
 
 use super::{Client, EmuCmd, Frame, FrameTx, Pane, Session, State, apply_size};

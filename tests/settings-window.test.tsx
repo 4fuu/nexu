@@ -1,7 +1,7 @@
 // Settings window focus on repeated Cmd+, / button presses, packaged version
 // display, and the Terminal font picker's Monospaced / All Fonts filter.
 //
-//   NEX_HOME=<a temp dir> NEX_NO_DAEMON=1 nsh test tests/settings-window.test.tsx
+//   NEXU_HOME=<a temp dir> NEXU_NO_DAEMON=1 nsh test tests/settings-window.test.tsx
 
 import { expect, open, test } from "nsh/test";
 
@@ -10,7 +10,7 @@ test("re-opening Settings while already open brings it to the front and keeps it
     width: 1100,
     height: 700,
     platform: "macos",
-    storage: { "nex.settings.v1": JSON.stringify({ onboarded: true, revision: 7 }) },
+    storage: { "nexu.settings.v1": JSON.stringify({ onboarded: true, revision: 7 }) },
   });
   await app.waitFor("id:pane-terminal", { timeout: 20000 });
   const main = app.window("main");
@@ -51,7 +51,7 @@ test("Cmd+W with Settings in front closes Settings, not the pane behind it", asy
     width: 1100,
     height: 700,
     platform: "macos",
-    storage: { "nex.settings.v1": JSON.stringify({ onboarded: true, revision: 7 }) },
+    storage: { "nexu.settings.v1": JSON.stringify({ onboarded: true, revision: 7 }) },
   });
   await app.waitFor("id:pane-terminal", { timeout: 20000 });
   const main = app.window("main");
@@ -74,7 +74,7 @@ test("Developer page shows and copies the installed app version from shellInfo",
     width: 1100,
     height: 700,
     platform: "macos",
-    storage: { "nex.settings.v1": JSON.stringify({ onboarded: true, shareUsage: false, revision: 7 }) },
+    storage: { "nexu.settings.v1": JSON.stringify({ onboarded: true, shareUsage: false, revision: 7 }) },
     modules: {
       "nsh/updater": {
         shellInfo: { version: "0.2.0", build: 200 },
@@ -91,10 +91,10 @@ test("Developer page shows and copies the installed app version from shellInfo",
 
   expect(app.shows("text:0.2.0")).toBe(true);
   await app.press("Copy");
-  await app.waitUntil(() => (app.clipboard() ?? "").startsWith("Nex 0.2.0\n"), { timeout: 5000 });
+  await app.waitUntil(() => (app.clipboard() ?? "").startsWith("Nexu 0.2.0\n"), { timeout: 5000 });
 
   await app.press("id:show-fps");
-  await app.waitUntil(() => JSON.parse(app.storage()["nex.settings.v1"] ?? "{}").showFps === true, { timeout: 5000 });
+  await app.waitUntil(() => JSON.parse(app.storage()["nexu.settings.v1"] ?? "{}").showFps === true, { timeout: 5000 });
 
   settings.dispose();
 }, 40000);
@@ -104,7 +104,7 @@ test("Terminal font picker lists system monospaced fonts and toggles to All Font
     width: 1100,
     height: 700,
     platform: "macos",
-    storage: { "nex.settings.v1": JSON.stringify({ onboarded: true, shareUsage: false, revision: 7 }) },
+    storage: { "nexu.settings.v1": JSON.stringify({ onboarded: true, shareUsage: false, revision: 7 }) },
     // The installed families are the host's (a Linux runner has no Menlo): fix them.
     modules: {
       "nex-native": {
@@ -134,7 +134,7 @@ test("Terminal font picker lists system monospaced fonts and toggles to All Font
   await app.press("Monospaced");
   await app.waitUntil(() => !app.shows("text:Helvetica"));
   await app.press("text:Menlo");
-  await app.waitUntil(() => JSON.parse(app.storage()["nex.settings.v1"] ?? "{}").fontFamily === "Menlo", { timeout: 5000 });
+  await app.waitUntil(() => JSON.parse(app.storage()["nexu.settings.v1"] ?? "{}").fontFamily === "Menlo", { timeout: 5000 });
 
   settings.dispose();
 }, 40000);
@@ -144,7 +144,7 @@ test("Terminal Colors, Cursor, Keyboard and Scrolling settings persist", async (
     width: 1100,
     height: 700,
     platform: "macos",
-    storage: { "nex.settings.v1": JSON.stringify({ onboarded: true, shareUsage: false, revision: 7 }) },
+    storage: { "nexu.settings.v1": JSON.stringify({ onboarded: true, shareUsage: false, revision: 7 }) },
   });
   await app.waitFor("id:pane-terminal", { timeout: 20000 });
   await app.keyboard.press("cmd+,");
@@ -153,7 +153,7 @@ test("Terminal Colors, Cursor, Keyboard and Scrolling settings persist", async (
   await app.press("id:settings-nav-terminal");
   await app.waitFor("id:page-terminal");
 
-  const stored = () => JSON.parse(app.storage()["nex.settings.v1"] ?? "{}");
+  const stored = () => JSON.parse(app.storage()["nexu.settings.v1"] ?? "{}");
 
   // Colors: Force theme palette + Bold text uses bright colors.
   await app.press("id:force-theme-palette");

@@ -152,7 +152,7 @@ test("parseThemeFile picks the format by content and names by file", () => {
   expect(parseThemeFile("x.json", '{"name":"J","background":"#fff","foreground":"#000"}').name).toBe("J");
 });
 
-test("the editor's seeds are Nex's", () => {
+test("the editor's seeds are Nexu's", () => {
   const light = seedTheme("light", "l");
   expect(light.name).toBe("Untitled Light Theme");
   expect([light.background, light.foreground, light.cursor, light.cursorText, light.selection, light.selectionText]).toEqual([
@@ -187,8 +187,8 @@ test("New, edit a colour, Save & Apply: saved, persisted and in use", async () =
   await app.press("id:theme-save");
   await app.waitFor("id:theme-editor", { state: "gone" });
   await app.waitFor("text:Night Owl");
-  await app.waitUntil(() => (app.storage()["nex.themes.v1"] ?? "").includes("Night Owl"));
-  const saved = JSON.parse(app.storage()["nex.themes.v1"]);
+  await app.waitUntil(() => (app.storage()["nexu.themes.v1"] ?? "").includes("Night Owl"));
+  const saved = JSON.parse(app.storage()["nexu.themes.v1"]);
   expect(saved.themes.length).toBe(1);
   expect(saved.themes[0].background).toBe("#0d1117");
 });
@@ -201,18 +201,46 @@ test("Cancel discards a new theme", async () => {
   await app.press("id:theme-cancel");
   await app.waitFor("id:theme-editor", { state: "gone" });
   expect(app.shows("text:Untitled Light Theme")).toBe(false);
-  expect(app.storage()["nex.themes.v1"]).toBe(undefined);
+  expect(app.storage()["nexu.themes.v1"]).toBe(undefined);
 });
 
 test("saved themes load at startup, and Import adds a picked file", async () => {
   const stored = { version: 1, themes: [{ id: "custom-1", ...JSON.parse(themeToJson(seedTheme("light", "custom-1", "Morning"))) }] };
-  const app = await open("./ThemesHarness.tsx", { platform: "macos", width: 900, height: 900, storage: { "nex.themes.v1": JSON.stringify(stored) } });
+  const app = await open("./ThemesHarness.tsx", { platform: "macos", width: 900, height: 900, storage: { "nexu.themes.v1": JSON.stringify(stored) } });
   await app.waitFor("text:Morning");
   app.onPick(() => [{ name: "Tomorrow Night", data: new TextEncoder().encode(GHOSTTY) }]);
   await app.press("id:theme-import");
   await app.waitFor("text:Tomorrow Night");
-  await app.waitUntil(() => (app.storage()["nex.themes.v1"] ?? "").includes("Tomorrow Night"));
-  expect(JSON.parse(app.storage()["nex.themes.v1"]).themes.length).toBe(2);
+  await app.waitUntil(() => (app.storage()["nexu.themes.v1"] ?? "").includes("Tomorrow Night"));
+  expect(JSON.parse(app.storage()["nexu.themes.v1"]).themes.length).toBe(2);
+});
+
+test("Nex's saved themes key is neither read nor changed", async () => {
+  const legacy = JSON.stringify({
+    version: 1,
+    themes: [{
+      id: "legacy-theme",
+      name: "Legacy Theme",
+      background: "#111111",
+      foreground: "#eeeeee",
+      cursor: "#ffffff",
+      cursorText: "#000000",
+      selection: "#333333",
+      selectionText: "#ffffff",
+      ansi: Array(16).fill("#808080"),
+    }],
+  });
+  const app = await open("./ThemesHarness.tsx", {
+    platform: "macos",
+    width: 900,
+    height: 900,
+    storage: { "nex.themes.v1": legacy },
+  });
+  await app.wait(300);
+  expect(app.shows("text:Legacy Theme")).toBe(false);
+  expect(app.storage()["nex.themes.v1"]).toBe(legacy);
+  expect(app.storage()["nexu.themes.v1"]).toBe(undefined);
+  app.dispose();
 });
 
 test("parses Rex SuperDesignTokens JSON (single entry, semantic objects, and array catalog)", () => {
@@ -271,7 +299,7 @@ test("Windows Glass saves separate window and terminal opacities across style ch
     platform: "windows",
     width: 1200,
     height: 800,
-    storage: { "nex.settings.v1": JSON.stringify({ onboarded: true, revision: 8, interfaceStyle: "classic" }) },
+    storage: { "nexu.settings.v1": JSON.stringify({ onboarded: true, revision: 8, interfaceStyle: "classic" }) },
   });
   await app.waitFor("id:toolbar-palette", { timeout: 20000 });
   await app.press("id:toolbar-palette");
@@ -287,7 +315,7 @@ test("Windows Glass saves separate window and terminal opacities across style ch
   await app.drag("label:Terminal background opacity", { x: 180, y: 0 });
   await app.press("label:Classic");
   expect(app.count("id:terminalBackgroundOpacity")).toBe(0);
-  const saved = () => JSON.parse(app.storage()["nex.settings.v1"] ?? "{}");
+  const saved = () => JSON.parse(app.storage()["nexu.settings.v1"] ?? "{}");
   await app.waitUntil(() => saved().interfaceStyle === "classic" && saved().terminalBackgroundOpacity === 100);
   expect(saved().windowTintOpacity).toBe(0);
 });

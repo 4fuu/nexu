@@ -1,7 +1,7 @@
 // Split Best Fit (Omarchy's Super+Enter) opens where the pointer is: the
 // pane under it, else the focused one. Pointer hover needs a real window.
 //
-//   NEX_HOME=<temp dir> NEX_NO_DAEMON=1 nsh test tests/split-hovered.test.tsx --target windows
+//   NEXU_HOME=<temp dir> NEXU_NO_DAEMON=1 nsh test tests/split-hovered.test.tsx --target windows
 
 import { open, test } from "nsh/test";
 
@@ -9,7 +9,7 @@ test("Split Best Fit splits the pane under the pointer, else the focused one", a
   const app = await open("../App.tsx", {
     width: 1200,
     height: 720,
-    storage: { "nex.settings.v1": JSON.stringify({ onboarded: true, keymap: "default", sidebarVisible: false, revision: 4 }) },
+    storage: { "nexu.settings.v1": JSON.stringify({ onboarded: true, keymap: "default", sidebarVisible: false, revision: 4 }) },
   });
   await app.waitFor("id:tab-0", { timeout: 20000 });
   await app.press("label:Split Right (Ctrl+Shift+D)");

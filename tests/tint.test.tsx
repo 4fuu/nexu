@@ -1,5 +1,5 @@
 // A tinted theme keeps every other token (popovers, selection):
-//   NEX_HOME=<temp> NEX_NO_DAEMON=1 nsh test tests/tint.test.tsx --target windows
+//   NEXU_HOME=<temp> NEXU_NO_DAEMON=1 nsh test tests/tint.test.tsx --target windows
 
 import { open, test } from "nsh/test";
 
@@ -9,7 +9,7 @@ test("tinted theme", async () => {
   const app = await open("../App.tsx", {
     width: 1302,
     height: 760,
-    storage: { "nex.settings.v1": JSON.stringify({ onboarded: true, darkTheme: "abyssal-trench", colorScheme: "dark", sidebarVisible: false, revision: 4 }) },
+    storage: { "nexu.settings.v1": JSON.stringify({ onboarded: true, darkTheme: "abyssal-trench", colorScheme: "dark", sidebarVisible: false, revision: 4 }) },
   });
   await app.waitFor("id:tab-0", { timeout: 30000 });
   await app.wait(2000);

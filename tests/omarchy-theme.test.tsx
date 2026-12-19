@@ -28,6 +28,6 @@ test("Settings ▸ Themes offers the system theme, and choosing it uses it", asy
   await app.waitFor("text:Midnight");
   expect(app.shows("text:active merino-light")).toBe(true);
   await app.press("id:theme-row-light >> label:Midnight");
-  await app.waitUntil(() => (app.storage()["nex.settings.v1"] ?? "").includes('"omarchy"'));
+  await app.waitUntil(() => (app.storage()["nexu.settings.v1"] ?? "").includes('"omarchy"'));
   await app.waitFor("text:active omarchy");
 });

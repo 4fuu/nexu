@@ -2,7 +2,7 @@
 // Program Status Protocol (OSC 7501), including a child record's progress,
 // and the filter matches it.
 //
-//   NEX_HOME=<a temp dir> NEX_NO_DAEMON=1 nsh test tests/activity.test.tsx
+//   NEXU_HOME=<a temp dir> NEXU_NO_DAEMON=1 nsh test tests/activity.test.tsx
 
 import { expect, open, test } from "nsh/test";
 
@@ -16,7 +16,7 @@ test("Activity shows a program's latest brief from a child record", async () => 
     width: 1302,
     height: 760,
     platform: "windows",
-    storage: { "nex.settings.v1": JSON.stringify({ onboarded: true, keymap: "default", sidebarVisible: false, revision: 5 }) },
+    storage: { "nexu.settings.v1": JSON.stringify({ onboarded: true, keymap: "default", sidebarVisible: false, revision: 5 }) },
   });
   await app.waitFor(TERMINAL, { timeout: 20000 });
   await app.wait(1500);

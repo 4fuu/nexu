@@ -1,4 +1,4 @@
-//! `nexd rex …`: Nex's `rex` command, for Rex plugins' programs. Nex puts it
+//! `nexud rex …`: Nexu's `rex` command, for Rex plugins' programs. Nexu puts it
 //! first on the PATH of its panes and of the programs plugins run, and
 //! nowhere else. It sends what it is asked to the app's plugins.
 //!
@@ -40,7 +40,7 @@ type Fail = (String, i32);
 fn usage<T>(what: &str) -> Result<T, Fail> {
     Err((
         format!(
-            "{what}\nNex's rex runs: do, window new, split, focus, send, capture, api call, block close|inspect|call, config check|reload"
+            "{what}\nNexu's rex runs: do, window new, split, focus, send, capture, api call, block close|inspect|call, config check|reload"
         ),
         2,
     ))
@@ -177,8 +177,8 @@ pub fn parse(
     rex_block: Option<&str>,
     read: &dyn Fn(&str) -> Option<String>,
 ) -> Result<Ask, Fail> {
-    // Global options Nex has nothing to do with: `--autostart=…`, `-C <client>`
-    // (Nex has one app). `-s`/`-b` go after the command.
+    // Global options Nexu has nothing to do with: `--autostart=…`, `-C <client>`
+    // (Nexu has one app). `-s`/`-b` go after the command.
     let mut rest: Vec<String> = Vec::new();
     let mut json_flag = false;
     let mut i = 0;
@@ -411,7 +411,7 @@ pub fn parse(
         }),
         [] => usage("no command"),
         _ => Err((
-            format!("Nex's rex does not support `{}` yet", words.join(" ")),
+            format!("Nexu's rex does not support `{}` yet", words.join(" ")),
             2,
         )),
     }
@@ -508,7 +508,7 @@ fn window_new(more: &[&str], block: Option<&str>) -> Result<Ask, Fail> {
                 j += 1;
                 cwd = more.get(j).map(|s| s.to_string());
             }
-            // Nex types the command into the pane's shell, which is the
+            // Nexu types the command into the pane's shell, which is the
             // login shell already.
             "--shell" => j += 1,
             "--interactive" | "--json" | "--focus" => {}
@@ -543,7 +543,7 @@ fn window_new(more: &[&str], block: Option<&str>) -> Result<Ask, Fail> {
 /// prints what a script logs on the way.
 fn send(request: &Json) -> Result<Json, Fail> {
     if request.get("version").is_some() {
-        return Ok(json!(format!("nex {}", nex_core::server::VERSION)));
+        return Ok(json!(format!("nexu {}", nex_core::server::VERSION)));
     }
     let file = nex_core::paths::plugins_file();
     let info: Json = std::fs::read_to_string(&file)
@@ -551,14 +551,14 @@ fn send(request: &Json) -> Result<Json, Fail> {
         .and_then(|t| serde_json::from_str(&t).ok())
         .ok_or_else(|| {
             (
-                "Nex is not running (its rex command works while the app is open)".to_owned(),
+                "Nexu is not running (its rex command works while the app is open)".to_owned(),
                 1,
             )
         })?;
     let address = info["address"].as_str().unwrap_or_default();
     let mut stream = std::net::TcpStream::connect(address).map_err(|_| {
         (
-            "Nex is not running (its rex command works while the app is open)".to_owned(),
+            "Nexu is not running (its rex command works while the app is open)".to_owned(),
             1,
         )
     })?;
@@ -580,7 +580,7 @@ fn send(request: &Json) -> Result<Json, Fail> {
         }
         return Ok(msg.get("value").cloned().unwrap_or(Json::Null));
     }
-    Err(("Nex closed the connection".into(), 1))
+    Err(("Nexu closed the connection".into(), 1))
 }
 
 #[cfg(test)]

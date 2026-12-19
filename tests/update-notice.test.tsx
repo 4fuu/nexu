@@ -1,7 +1,7 @@
 // The update notice: what it says from the check to the relaunch, with the
 // updater stood in for.
 //
-//   NEX_HOME=<a temp dir> NEX_NO_DAEMON=1 nsh test tests/update-notice.test.tsx
+//   NEXU_HOME=<a temp dir> NEXU_NO_DAEMON=1 nsh test tests/update-notice.test.tsx
 
 import { expect, open, test } from "nsh/test";
 
@@ -13,7 +13,7 @@ async function start(settings: object = {}, update: object = UPDATE) {
     width: 1100,
     height: 700,
     platform: "macos",
-    storage: { "nex.settings.v1": JSON.stringify({ onboarded: true, shareUsage: false, askFullDiskAccess: false, revision: 7, ...settings }) },
+    storage: { "nexu.settings.v1": JSON.stringify({ onboarded: true, shareUsage: false, askFullDiskAccess: false, revision: 7, ...settings }) },
     modules: {
       "nsh/updater": {
         shellInfo: { version: "9.9.9", build: 1 },

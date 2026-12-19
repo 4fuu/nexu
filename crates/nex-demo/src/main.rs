@@ -1,6 +1,6 @@
-//! Nex's demo mode: scripted terminal scenes for recording, each a pane's
+//! Nexu's demo mode: scripted terminal scenes for recording, each a pane's
 //! program (`nex-demo <scene>`). They look like real work, say nothing
-//! about the machine they run on, and report what they do with Nex's
+//! about the machine they run on, and report what they do with Nexu's
 //! Program Status Protocol sequence (OSC 7501), so the tabs show working,
 //! blocked and done.
 //!
@@ -68,10 +68,10 @@ fn ms(n: u64) {
     sleep(Duration::from_millis(n));
 }
 
-/// Tells Nex what this pane is doing with Rex's Program Status Protocol:
+/// Tells Nexu what this pane is doing with Rex's Program Status Protocol:
 /// `working`, `blocked`, `done`, or `idle`.
 fn activity(kind: &str, message: &str) {
-    out(&format!("\x1b]7501;state={kind}:app=nex-demo:msg={}\x07", base64(message.as_bytes())));
+    out(&format!("\x1b]7501;state={kind}:app=nexu-demo:msg={}\x07", base64(message.as_bytes())));
 }
 
 fn base64(bytes: &[u8]) -> String {
@@ -446,7 +446,7 @@ fn dev(ios: bool) -> ! {
 }
 
 // ---------------------------------------------------------------------------
-// nsh: what NSH is (Nex is built with it)
+// nsh: what NSH is (Nexu is built with it)
 
 /// `text` broken between words into lines of at most `width`.
 fn wrap(text: &str, width: usize) -> Vec<String> {
@@ -515,7 +515,7 @@ fn introduce(cols: usize, rows: usize) {
     }
     if left >= 2 {
         out("\r\n");
-        out(&format!("  {}Nex, this terminal, is built with NSH.{RESET}", yellow()));
+        out(&format!("  {}Nexu, this terminal, is built with NSH.{RESET}", yellow()));
     }
 }
 
@@ -642,7 +642,7 @@ fn top() -> ! {
         (1290, "dev", 24.0, 2.2, "rust-analyzer"),
         (3307, "dev", 18.0, 1.4, "cargo build --release"),
         (912, "postgres", 9.0, 3.8, "postgres: writer"),
-        (5410, "dev", 7.0, 6.3, "nexd"),
+        (5410, "dev", 7.0, 6.3, "nexud"),
         (771, "redis", 3.0, 0.9, "redis-server *:6379"),
         (6022, "dev", 5.0, 2.7, "node vitest --watch"),
         (213, "root", 1.0, 0.3, "containerd"),

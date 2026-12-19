@@ -1,7 +1,7 @@
 // Scroll positions in Settings and the Command Palette. Run isolated from
 // the machine's own server:
 //
-//   NEX_HOME=<a temp dir> NEX_NO_DAEMON=1 nsh test tests/scroll.test.tsx
+//   NEXU_HOME=<a temp dir> NEXU_NO_DAEMON=1 nsh test tests/scroll.test.tsx
 
 import { expect, open, test } from "nsh/test";
 
@@ -12,7 +12,7 @@ async function start() {
     width: 1302,
     height: 760,
     platform: "windows",
-    storage: { "nex.settings.v1": JSON.stringify(saved) },
+    storage: { "nexu.settings.v1": JSON.stringify(saved) },
   });
   await app.waitFor("id:tab-0", { timeout: 20000 });
   return app;
