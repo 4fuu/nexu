@@ -2,7 +2,7 @@
 // picker saves and checks the choice, and the running app gets the matching
 // bytes (full-bleed on Windows, Dock-inset on macOS).
 //
-//   NEX_HOME=<temp dir> NEX_NO_DAEMON=1 nsh test tests/app-icon.test.tsx
+//   NEXU_HOME=<temp dir> NEXU_NO_DAEMON=1 nsh test tests/app-icon.test.tsx
 //
 // Headless only: Nex.setAppIcon is stubbed so the test can inspect the PNG
 // bytes the running app sends for Windows and macOS.
@@ -86,7 +86,7 @@ test("Picking an icon checks it, saves it, and applies its full-bleed PNG at run
     platform: "windows",
     width: 1200,
     height: 720,
-    storage: { "nex.settings.v1": JSON.stringify({ onboarded: true, revision: 7, appIcon: "green-black" }) },
+    storage: { "nexu.settings.v1": JSON.stringify({ onboarded: true, revision: 7, appIcon: "green-black" }) },
     modules: { "nex-native": { "Nex.setAppIcon": async (png: unknown) => void applied.push(png) } },
   });
   await app.waitFor("id:toolbar-palette", { timeout: 20000 });
@@ -108,7 +108,7 @@ test("Picking an icon checks it, saves it, and applies its full-bleed PNG at run
   await app.press("id:app-icon-blue-black");
   await app.waitUntil(() => app.accessibility("id:app-icon-blue-black")?.checked === "true", { timeout: 5000 });
   expect(app.accessibility("id:app-icon-green-graphite")?.checked).toBe("false");
-  await app.waitUntil(() => JSON.parse(app.storage()["nex.settings.v1"] ?? "{}").appIcon === "blue-black", { timeout: 5000 });
+  await app.waitUntil(() => JSON.parse(app.storage()["nexu.settings.v1"] ?? "{}").appIcon === "blue-black", { timeout: 5000 });
   await app.waitUntil(() => applied.length > 0, { timeout: 5000 });
   const runtime = iconBytes(applied[applied.length - 1]);
   expect(pngSize(runtime)).toEqual({ width: 256, height: 256 });
@@ -122,7 +122,7 @@ test("A saved colorway applies its Dock PNG at launch on macOS", async () => {
     platform: "macos",
     width: 1200,
     height: 720,
-    storage: { "nex.settings.v1": JSON.stringify({ onboarded: true, revision: 8, appIcon: "purple-graphite" }) },
+    storage: { "nexu.settings.v1": JSON.stringify({ onboarded: true, revision: 8, appIcon: "purple-graphite" }) },
     modules: { "nex-native": { "Nex.setAppIcon": async (png: unknown) => void applied.push(png) } },
   });
   await app.waitFor("id:toolbar-palette", { timeout: 20000 });

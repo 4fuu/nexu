@@ -1,18 +1,18 @@
-// Saved settings that are JSON but not of the shape Nex saves: the damaged
+// Saved settings that are JSON but not of the shape Nexu saves: the damaged
 // parts keep their defaults and the rest is read.
 //
-//   NEX_HOME=<a temp dir> NEX_NO_DAEMON=1 nsh test tests/settings-load.test.tsx
+//   NEXU_HOME=<a temp dir> NEXU_NO_DAEMON=1 nsh test tests/settings-load.test.tsx
 
 import { expect, open, test } from "nsh/test";
 
-const KEY = "nex.settings.v1";
+const KEY = "nexu.settings.v1";
 const saved = { onboarded: true, keymap: "default", sidebarVisible: false, revision: 7 };
 
 async function start(text: string) {
   return open("../App.tsx", { width: 1200, height: 720, platform: "macos", storage: { [KEY]: text } });
 }
 
-test("a list where the settings should be starts Nex with its defaults", async () => {
+test("a list where the settings should be starts Nexu with its defaults", async () => {
   const app = await start("[]");
   // Never onboarded, by default.
   await app.waitFor("id:onboarding", { timeout: 20000 });
@@ -54,3 +54,18 @@ test("settings without a default of their type are read: unbound keys, the last 
   expect(now.lastUpdateCheck).toBe(1234);
   app.dispose();
 });
+
+test("Nex's saved settings key is neither read nor changed", async () => {
+  const legacy = JSON.stringify({ onboarded: true, revision: 8, showFps: true });
+  const app = await open("../App.tsx", {
+    width: 1200,
+    height: 720,
+    platform: "macos",
+    storage: { "nex.settings.v1": legacy },
+  });
+  await app.waitFor("id:onboarding", { timeout: 20000 });
+  await app.wait(300);
+  expect(app.storage()["nex.settings.v1"]).toBe(legacy);
+  expect(app.storage()[KEY]).toBe(undefined);
+  app.dispose();
+}, 40000);

@@ -2,9 +2,9 @@
 [env]
 GHOSTTY_VT_PREBUILT_MSVC = "1"
 # Where a development build finds the session server it starts
-# (crates/nexd/target/{release,debug}/nexd): sessions then live in nexd and
+# (crates/nexd/target/{release,debug}/nexud): sessions then live in nexud and
 # survive the app's reloads and restarts.
-NEX_SOURCE_ROOT = { value = ".", relative = true }
+NEXU_SOURCE_ROOT = { value = ".", relative = true }
 
 [target.x86_64-pc-windows-msvc]
 linker = "rust-lld"

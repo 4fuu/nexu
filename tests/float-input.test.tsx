@@ -4,7 +4,7 @@
 // that has the keyboard; which one did shows in its pane's title (the
 // program running).
 //
-//   NEX_HOME=<temp dir> NEX_NO_DAEMON=1 nsh test tests/float-input.test.tsx --target macos
+//   NEXU_HOME=<temp dir> NEXU_NO_DAEMON=1 nsh test tests/float-input.test.tsx --target macos
 
 import { expect, open, test } from "nsh/test";
 
@@ -24,7 +24,7 @@ test("a floating pane takes the keyboard, presses move it, and its close button 
     platform: "macos",
     width: 1200,
     height: 760,
-    storage: { "nex.settings.v1": JSON.stringify({ onboarded: true, keymap: "default", sidebarVisible: false, revision: 5 }) },
+    storage: { "nexu.settings.v1": JSON.stringify({ onboarded: true, keymap: "default", sidebarVisible: false, revision: 5 }) },
   });
   await app.waitFor("id:pane-terminal", { timeout: 20000 });
   await app.wait(1500);

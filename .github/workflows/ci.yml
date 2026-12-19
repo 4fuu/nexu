@@ -41,8 +41,10 @@ jobs:
   check:
     name: ${{ matrix.platform }}
     # Linux builds libghostty-vt from source with Zig and the GTK/WebKit stack cold;
-    # 25 minutes cut every Linux run short, so its cache was never saved.
-    timeout-minutes: ${{ matrix.platform == 'linux' && 50 || 25 }}
+    # macOS also overran 25 minutes on a cold headless run (baseline 50507809759
+    # was cancelled after disk-access while Linux and Windows passed). Give both
+    # 50 minutes; Windows keeps 25.
+    timeout-minutes: ${{ matrix.platform == 'windows' && 25 || 50 }}
     strategy:
       fail-fast: false
       matrix:
@@ -102,13 +104,13 @@ jobs:
         run: |
           cargo test --manifest-path crates/nex-core/Cargo.toml
           cargo test --lib --manifest-path ext/nex-native/Cargo.toml
-          cargo check --manifest-path crates/nexd/Cargo.toml
+          cargo test --manifest-path crates/nexd/Cargo.toml
 
       - name: Headless app tests
         if: matrix.platform != 'windows'
         run: |
           set -euo pipefail
-          # Each test file runs against a clean NEX_HOME so embedded server
+          # Each test file runs against a clean NEXU_HOME so embedded server
           # state does not leak across suites. Real-window / screenshot tests
           # (divider, float-input, hover, split-hovered, tint, visual) require `--target`
           # and stay out of headless CI.
@@ -120,12 +122,12 @@ jobs:
                 ;;
               tests/plugins.test.tsx)
                 echo "::group::$f"
-                XDG_CONFIG_HOME="$PWD/tests/fixtures/plugins-config" NEX_HOME="$(mktemp -d)" NEX_NO_DAEMON=1 nsh test "$f"
+                XDG_CONFIG_HOME="$PWD/tests/fixtures/plugins-config" NEXU_HOME="$(mktemp -d)" NEXU_NO_DAEMON=1 nsh test "$f"
                 echo "::endgroup::"
                 ;;
               *)
                 echo "::group::$f"
-                XDG_CONFIG_HOME="$(mktemp -d)" NEX_HOME="$(mktemp -d)" NEX_NO_DAEMON=1 nsh test "$f"
+                XDG_CONFIG_HOME="$(mktemp -d)" NEXU_HOME="$(mktemp -d)" NEXU_NO_DAEMON=1 nsh test "$f"
                 echo "::endgroup::"
                 ;;
             esac

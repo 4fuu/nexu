@@ -126,19 +126,9 @@ function serverBinary(): string | null {
   }
 }
 
-/** The path of the running app executable (not the detached server). */
-function executablePath(): string | null {
-  try {
-    const native = Nex as typeof Nex & { executablePath?: () => string | null };
-    return native.executablePath?.() ?? null;
-  } catch {
-    return null;
-  }
-}
-
 /** Whether this app was installed by Scoop (which owns its upgrades). */
 export function isScoopInstall(): boolean {
-  return isScoopPath(executablePath());
+  return isScoopPath(Nex.executablePath());
 }
 
 /** Whether sessions run in a server outside this app process. */

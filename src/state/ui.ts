@@ -4,7 +4,6 @@
 import { computed, platform, signal } from "nsh";
 import { focusedWindow, type WindowRef } from "nsh/desktop";
 import type { NexTerminalRef } from "nex-native";
-import { track } from "./analytics";
 
 export type Overlay =
   | { kind: "palette"; page?: PalettePage }
@@ -27,7 +26,6 @@ export type PalettePage =
 export const overlay = signal<Overlay>(null);
 
 export function openPalette(page?: PalettePage) {
-  if (!page) track("palette_open");
   overlay.set({ kind: "palette", page });
 }
 

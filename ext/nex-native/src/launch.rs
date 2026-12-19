@@ -1,4 +1,4 @@
-//! What the command line asks a new window to open, so Nex can stand in as
+//! What the command line asks a new window to open, so Nexu can stand in as
 //! the system's terminal: `xdg-terminal-exec` (Omarchy's Super+Return and
 //! every TUI it opens) runs it with the arguments its desktop entry names.
 //!
@@ -83,7 +83,7 @@ mod tests {
 
     #[test]
     fn a_dev_host_separator_is_skipped() {
-        let l = p(&["--dev-server", "ws://x", "--app-id", "com.huacnlee.nex", "--", "--working-directory=/tmp", "-e", "top"]);
+        let l = p(&["--dev-server", "ws://x", "--app-id", "com.4fuu.nexu", "--", "--working-directory=/tmp", "-e", "top"]);
         assert_eq!(l.cwd.as_deref(), Some("/tmp"));
         assert_eq!(l.command, Some(vec!["top".into()]));
     }

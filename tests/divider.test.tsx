@@ -2,7 +2,7 @@
 // beside it, which must not put up and take down their buttons at each step.
 // Pointer hover needs a real window.
 //
-//   NEX_HOME=<temp dir> NEX_NO_DAEMON=1 nsh test tests/divider.test.tsx --target macos
+//   NEXU_HOME=<temp dir> NEXU_NO_DAEMON=1 nsh test tests/divider.test.tsx --target macos
 
 import { expect, open, test } from "nsh/test";
 
@@ -11,7 +11,7 @@ test("dragging the edge between panes resizes them, and hover is back after it",
     width: 1200,
     height: 720,
     platform: "macos",
-    storage: { "nex.settings.v1": JSON.stringify({ onboarded: true, keymap: "default", sidebarVisible: true, revision: 5 }) },
+    storage: { "nexu.settings.v1": JSON.stringify({ onboarded: true, keymap: "default", sidebarVisible: true, revision: 5 }) },
   });
   await app.waitFor("id:pane-terminal", { timeout: 20000 });
   await app.wait(500);

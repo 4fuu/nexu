@@ -1,6 +1,6 @@
-//! Installing plugins and what Nex remembers about them: a plugin is a
-//! folder in `~/.config/nex/plugins/`, downloaded from its GitHub
-//! repository, and `~/.config/nex/plugins.json` says which ones Nex loads
+//! Installing plugins and what Nexu remembers about them: a plugin is a
+//! folder in `~/.config/nexu/plugins/`, downloaded from its GitHub
+//! repository, and `~/.config/nexu/plugins.json` says which ones Nexu loads
 //! and with what options, so nobody has to write init.lua.
 
 use std::collections::BTreeMap;
@@ -20,7 +20,7 @@ pub struct Entry {
     pub enabled: bool,
     /// What `setup` is called with.
     pub options: Map<String, Json>,
-    /// `owner/repo`, for a plugin Nex downloaded.
+    /// `owner/repo`, for a plugin Nexu downloaded.
     pub repository: Option<String>,
     /// The commit it was downloaded at.
     pub commit: Option<String>,
@@ -32,7 +32,7 @@ fn manifest_path(dir: &Path) -> PathBuf {
     dir.join("plugins.json")
 }
 
-/// The plugins Nex manages; none when there is no plugins.json.
+/// The plugins Nexu manages; none when there is no plugins.json.
 pub fn read(dir: &Path) -> Result<Manifest, String> {
     match std::fs::read(manifest_path(dir)) {
         Ok(bytes) => serde_json::from_slice(&bytes).map_err(|e| format!("plugins.json could not be read: {e}")),
@@ -120,7 +120,7 @@ fn entry_file(folder: &Path, entry: Option<&str>) -> Result<(), String> {
 }
 
 /// A plugin that brings programs of its own in `bin/` names that folder
-/// `@BINDIR@`, which its install script fills in (rex-worktree): Nex fills
+/// `@BINDIR@`, which its install script fills in (rex-worktree): Nexu fills
 /// it in with the folder the plugin will be in, and lets them run.
 fn own_programs(staged: &Path, target: &Path) -> Result<(), String> {
     let init = staged.join("init.lua");
@@ -181,12 +181,12 @@ fn unpack(archive: &[u8], into: &Path) -> Result<Option<String>, String> {
     Ok(commit)
 }
 
-/// Deletes a plugin Nex downloaded, and its options.
+/// Deletes a plugin Nexu downloaded, and its options.
 pub fn remove(dir: &Path, id: &str) -> Result<(), String> {
     check_id(id)?;
     let mut manifest = read(dir)?;
     if manifest.get(id).is_none_or(|e| e.repository.is_none()) {
-        return Err(format!("{id} was not installed by Nex"));
+        return Err(format!("{id} was not installed by Nexu"));
     }
     match std::fs::remove_dir_all(dir.join("plugins").join(id)) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(format!("{id} could not be deleted: {e}")),
@@ -197,7 +197,7 @@ pub fn remove(dir: &Path, id: &str) -> Result<(), String> {
 }
 
 /// Turns a plugin on or off. One that was put in plugins/ by hand is
-/// Nex's to load from then on.
+/// Nexu's to load from then on.
 pub fn set_enabled(dir: &Path, id: &str, enabled: bool) -> Result<(), String> {
     check_id(id)?;
     let mut manifest = read(dir)?;

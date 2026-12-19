@@ -112,7 +112,7 @@ export function PluginsPage() {
         </Section>
       ) : null}
       {unsupported().length ? (
-        <Section title="Not on Nex yet" footnote="These use parts of Rex that Nex doesn't have.">
+        <Section title="Not on Nexu yet" footnote="These use parts of Rex that Nexu doesn't have.">
           <Card>
             {unsupported().map((p, i) => (
               <Row
@@ -134,7 +134,7 @@ export function PluginsPage() {
       ) : null}
       {!installed().length && !listed().length ? (
         <Card>
-          <Row first label="No plugins for this system yet" description="The ones Nex can run need macOS or Linux." />
+          <Row first label="No plugins for this system yet" description="The ones Nexu can run need macOS or Linux." />
         </Card>
       ) : null}
       {(pluginState()?.errors ?? []).length ? (

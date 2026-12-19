@@ -145,39 +145,63 @@ impl Connection {
 pub enum Origin {
     /// A server already running (`server.json`).
     Running,
-    /// A `nexd` this client started; it keeps running after the client.
+    /// A `nexud` this client started; it keeps running after the client.
     Spawned,
-    /// A server inside this process, for when no `nexd` is available; it
+    /// A server inside this process, for when no `nexud` is available; it
     /// ends with the process.
     Embedded,
 }
 
-/// Where a `nexd` binary may be: `NEX_SERVER_BIN`, beside this program,
-/// the source tree's build output, `PATH`.
+/// Where a `nexud` binary may be: `NEXU_SERVER_BIN`, beside this program,
+/// the source tree's build output. Never a different binary from PATH.
 pub fn find_server_binary() -> Option<PathBuf> {
-    let exe = if cfg!(windows) { "nexd.exe" } else { "nexd" };
-    if let Some(p) = std::env::var_os("NEX_SERVER_BIN").map(PathBuf::from)
-        && p.is_file()
-    {
-        return Some(p);
+    let current = std::env::current_exe().ok();
+    let override_bin = std::env::var_os("NEXU_SERVER_BIN").map(PathBuf::from);
+    resolve_server_binary(
+        override_bin.as_deref(),
+        current.as_deref(),
+        option_env!("NEXU_SOURCE_ROOT"),
+        cfg!(windows),
+    )
+}
+
+fn server_exe_name(windows: bool) -> &'static str {
+    if windows { "nexud.exe" } else { "nexud" }
+}
+
+fn is_nexud(path: &std::path::Path) -> bool {
+    path.file_stem()
+        .and_then(|s| s.to_str())
+        .is_some_and(|s| s.eq_ignore_ascii_case("nexud"))
+}
+
+fn resolve_server_binary(
+    override_bin: Option<&std::path::Path>,
+    current_exe: Option<&std::path::Path>,
+    source_root: Option<&str>,
+    windows: bool,
+) -> Option<PathBuf> {
+    if let Some(p) = override_bin.filter(|p| is_nexud(p) && p.is_file()) {
+        return Some(p.to_path_buf());
     }
-    if let Ok(me) = std::env::current_exe()
-        && let Some(dir) = me.parent()
-    {
-        let p = dir.join(exe);
-        if p.is_file() {
+    if let Some(dir) = current_exe.and_then(|e| e.parent()) {
+        let p = dir.join(server_exe_name(windows));
+        if is_nexud(&p) && p.is_file() {
             return Some(p);
         }
     }
-    if let Some(dir) = option_env!("NEX_SOURCE_ROOT") {
+    if let Some(dir) = source_root {
         for profile in ["release", "debug"] {
-            let p = PathBuf::from(dir).join("crates/nexd/target").join(profile).join(exe);
-            if p.is_file() {
+            let p = std::path::Path::new(dir)
+                .join("crates/nexd/target")
+                .join(profile)
+                .join(server_exe_name(windows));
+            if is_nexud(&p) && p.is_file() {
                 return Some(p);
             }
         }
     }
-    crate::server::which(exe)
+    None
 }
 
 fn try_endpoint(ep: &Endpoint) -> bool {
@@ -188,19 +212,20 @@ fn try_endpoint(ep: &Endpoint) -> bool {
         .is_some_and(|a| TcpStream::connect_timeout(&a, Duration::from_millis(400)).is_ok())
 }
 
-/// Finds the local server, starting one when none runs: a detached `nexd`
+/// Finds the local server, starting one when none runs: a detached `nexud`
 /// when one is installed, else a server in this process.
 pub fn ensure_local_server() -> io::Result<(Endpoint, Origin)> {
-    if let Some(ep) = paths::read_endpoint()
-        && try_endpoint(&ep)
-    {
-        return Ok((ep, Origin::Running));
+    match paths::read_endpoint_checked() {
+        Ok(Some(ep)) if try_endpoint(&ep) => return Ok((ep, Origin::Running)),
+        Ok(_) => {}
+        Err(e) => return Err(io::Error::new(io::ErrorKind::InvalidData, e.to_string())),
     }
-    if std::env::var_os("NEX_NO_DAEMON").is_none()
+    if std::env::var_os("NEXU_NO_DAEMON").is_none()
         && let Some(bin) = find_server_binary()
     {
         let mut cmd = std::process::Command::new(&bin);
         cmd.arg("--detach-child");
+        paths::strip_legacy_env(&mut cmd);
         cmd.stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null());
@@ -229,4 +254,64 @@ pub fn ensure_local_server() -> io::Result<(Endpoint, Origin)> {
     // The embedded server lives as long as the process.
     std::mem::forget(handle);
     Ok((ep, Origin::Embedded))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn server_binary_must_be_nexud_not_nexd() {
+        let dir = std::env::temp_dir().join(format!("nexu-server-bin-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let bin = dir.join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::write(bin.join("nexd"), b"").unwrap();
+        let exe = bin.join("nexd");
+        assert_eq!(resolve_server_binary(Some(&exe), Some(&exe), None, false), None);
+        assert_eq!(resolve_server_binary(None, Some(&exe), None, false), None);
+
+        std::fs::write(bin.join("nexud"), b"").unwrap();
+        assert_eq!(resolve_server_binary(None, Some(&exe), None, false), Some(bin.join("nexud")));
+        assert_eq!(resolve_server_binary(Some(&bin.join("nexd")), None, None, false), None);
+        assert_eq!(
+            resolve_server_binary(Some(&bin.join("nexud")), None, None, false),
+            Some(bin.join("nexud"))
+        );
+
+        let root = dir.join("src");
+        let release = root.join("crates/nexd/target/release");
+        std::fs::create_dir_all(&release).unwrap();
+        std::fs::write(release.join("nexd"), b"").unwrap();
+        assert_eq!(resolve_server_binary(None, None, Some(root.to_str().unwrap()), false), None);
+        std::fs::write(release.join("nexud"), b"").unwrap();
+        assert_eq!(
+            resolve_server_binary(None, None, Some(root.to_str().unwrap()), false),
+            Some(release.join("nexud"))
+        );
+
+        let windows_dir = dir.join("win");
+        std::fs::create_dir_all(&windows_dir).unwrap();
+        std::fs::write(windows_dir.join("nexud.exe"), b"").unwrap();
+        let win_exe = windows_dir.join("app.exe");
+        assert_eq!(
+            resolve_server_binary(None, Some(&win_exe), None, true),
+            Some(windows_dir.join("nexud.exe"))
+        );
+
+        let scoop_dir = dir.join("scoop/apps/nexu/current");
+        std::fs::create_dir_all(&scoop_dir).unwrap();
+        let scoop_exe = scoop_dir.join("Nexu.exe");
+        assert_eq!(resolve_server_binary(None, Some(&scoop_exe), None, true), None);
+        let scoop_server = scoop_dir.join("nexud.exe");
+        std::fs::write(&scoop_server, b"").unwrap();
+        assert_eq!(resolve_server_binary(None, Some(&scoop_exe), None, true), Some(scoop_server.clone()));
+        assert_eq!(
+            resolve_server_binary(None, Some(&scoop_exe), Some(dir.to_str().unwrap()), true),
+            Some(scoop_server)
+        );
+
+        assert!(is_nexud(std::path::Path::new("NEXUD.EXE")));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

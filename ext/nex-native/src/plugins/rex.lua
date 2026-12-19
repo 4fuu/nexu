@@ -1,12 +1,12 @@
--- The `rex` API for Rex plugins, on Nex. Rex plugins are plain Lua 5.1:
+-- The `rex` API for Rex plugins, on Nexu. Rex plugins are plain Lua 5.1:
 -- they register actions and keys, show pickers, open windows and splits,
--- and run programs. What Nex has no counterpart for answers
--- `nil, "Nex does not support …"`, as a refused Rex call does.
+-- and run programs. What Nexu has no counterpart for answers
+-- `nil, "Nexu does not support …"`, as a refused Rex call does.
 
 local N = __nex
 __nex = nil
 
-rex = { version = "1.0.1", app = "nex", json = {}, ui = {}, session = {}, layout = {}, block = {}, client = {} }
+rex = { version = "1.0.1", app = "nexu", json = {}, ui = {}, session = {}, layout = {}, block = {}, client = {} }
 
 local actions, order, binds = {}, {}, {}
 
@@ -105,7 +105,7 @@ local function run(argv, opts)
 end
 
 -- rex.exec(argv, opts) waits; rex.exec.start(argv, opts) returns a handle
--- whose :wait() gives the same answer. With `detach`, Nex leaves it running
+-- whose :wait() gives the same answer. With `detach`, Nexu leaves it running
 -- and the handle's :wait() answers right away.
 rex.exec = setmetatable({
   start = function(argv, opts)
@@ -149,7 +149,7 @@ function rex.call(method, params)
   -- A script reaches every session already.
   if method == "session.attach" or method == "session.detach" then return {} end
   local kind = calls[method]
-  if not kind then return nil, "Nex does not support " .. tostring(method) .. " yet" end
+  if not kind then return nil, "Nexu does not support " .. tostring(method) .. " yet" end
   return host(kind, params)
 end
 
@@ -167,7 +167,7 @@ setmetatable(rex.session, {
 })
 
 -- rex.block.call(creator, method, args): a method of a block, the current
--- one unless args say which. A terminal is every block Nex has.
+-- one unless args say which. A terminal is every block Nexu has.
 function rex.block.call(creator, method, args)
   local a = {}
   for k, v in pairs(args or {}) do a[k] = v end
@@ -183,7 +183,7 @@ function rex.client.queue(name, args)
   queued[#queued + 1] = { name = name, args = args or {} }
 end
 
--- Nex is one server: there are no others to name.
+-- Nexu is one server: there are no others to name.
 function rex.servers() return {} end
 function rex.server(label) error("there is no server named " .. tostring(label), 2) end
 
@@ -191,7 +191,7 @@ function rex.server(label) error("there is no server named " .. tostring(label),
 local STOP = setmetatable({}, { __tostring = function() return "rex.stop works only in an action" end })
 function rex.stop(code) error(STOP, 0) end
 
--- `rex …` run by rex.exec: Nex answers `ls`, `new`, `window new` and
+-- `rex …` run by rex.exec: Nexu answers `ls`, `new`, `window new` and
 -- `version` itself (as Rex's CLI prints them); for the rest it gives the
 -- argv to run instead.
 function rex_command(argv)
@@ -223,7 +223,7 @@ function rex_command(argv)
   local function layout(o, command)
     return rex.layout.block{ options = { cwd = o.cwd, command = command } }
   end
-  if a[1] == "version" then return { ok = true, code = 0, stdout = "rex " .. rex.version .. " (nex)\n", stderr = "", timed_out = false } end
+  if a[1] == "version" then return { ok = true, code = 0, stdout = "rex " .. rex.version .. " (nexu)\n", stderr = "", timed_out = false } end
   if a[1] == "ls" then return out(host("session_list", {})) end
   if a[1] == "window" and a[2] == "new" then
     local o, command = parse(3)
@@ -235,14 +235,14 @@ function rex_command(argv)
     local o, command = parse(2)
     return out(host("session_create", { label = o.words[1], initial_windows = { { window_label = o.window, layout = layout(o, command) } } }))
   end
-  -- The rest go to Nex's `rex` command, first on the PATH of what plugins
-  -- run, even when the plugin named a Rex installed beside Nex.
+  -- The rest go to Nexu's `rex` command, first on the PATH of what plugins
+  -- run, even when the plugin named a Rex installed beside Nexu.
   local rest = { "rex" }
   for k = 2, #argv do rest[#rest + 1] = argv[k] end
   return nil, rest
 end
 
--- rex.on(event, fn): fn(ctx, event) for the events Nex sends
+-- rex.on(event, fn): fn(ctx, event) for the events Nexu sends
 -- (terminal.process_changed, terminal.title_changed, terminal.pwd_changed,
 -- session_created, client_changed). Returns a handle with cancel().
 local handlers = {}

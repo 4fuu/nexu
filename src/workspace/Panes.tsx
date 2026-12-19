@@ -640,7 +640,7 @@ export function PaneArea(props: { windowControls: boolean; leadingInset?: number
 }
 
 /** While the first session starts: over the whole window, in its middle.
- * Nex's mark breathing, its name, and three dots stepping in turn; it rises
+ * Nexu's mark breathing, its name, and three dots stepping in turn; it rises
  * in as it comes. */
 export function EmptyState() {
   const shown = signal(false);
@@ -655,7 +655,7 @@ export function EmptyState() {
           <AppMark size={56} />
         </View>
         <View class="items-center gap-1">
-          <Text class="text-[15px] font-bold text-foreground">Nex</Text>
+          <Text class="text-[15px] font-bold text-foreground">Nexu</Text>
           <Text class="text-[13px] text-fg-muted">Starting a shell…</Text>
         </View>
         <View class="flex-row gap-1.5 mt-1">

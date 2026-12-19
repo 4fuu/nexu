@@ -3,7 +3,7 @@
 // (Super-dragging a terminal goes by its mouse moves, which a headless drag,
 // made of pan events, doesn't send: that one is tried in a real window.)
 //
-//   NEX_HOME=<temp dir> NEX_NO_DAEMON=1 nsh test tests/dock.test.tsx
+//   NEXU_HOME=<temp dir> NEXU_NO_DAEMON=1 nsh test tests/dock.test.tsx
 
 import { expect, open, test } from "nsh/test";
 
@@ -12,7 +12,7 @@ test("dragging a pane's header onto another's lower half docks it below", async 
     platform: "windows",
     width: 1302,
     height: 760,
-    storage: { "nex.settings.v1": JSON.stringify({ onboarded: true, keymap: "default", sidebarVisible: false, revision: 4 }) },
+    storage: { "nexu.settings.v1": JSON.stringify({ onboarded: true, keymap: "default", sidebarVisible: false, revision: 4 }) },
   });
   await app.waitFor("id:tab-0", { timeout: 20000 });
   await app.press("label:Split Right (Ctrl+Shift+D)");
@@ -45,7 +45,7 @@ test("dragging a pane's header onto the tab bar makes it a tab of its own", asyn
     platform: "windows",
     width: 1302,
     height: 760,
-    storage: { "nex.settings.v1": JSON.stringify({ onboarded: true, keymap: "default", sidebarVisible: false, revision: 4 }) },
+    storage: { "nexu.settings.v1": JSON.stringify({ onboarded: true, keymap: "default", sidebarVisible: false, revision: 4 }) },
   });
   await app.waitFor("id:tab-0", { timeout: 20000 });
   const panes = app.count("id:pane-header");
@@ -70,7 +70,7 @@ test("pressing a pane header's free space past its title moves no pane", async (
     platform: "windows",
     width: 1302,
     height: 760,
-    storage: { "nex.settings.v1": JSON.stringify({ onboarded: true, keymap: "default", sidebarVisible: false, revision: 4 }) },
+    storage: { "nexu.settings.v1": JSON.stringify({ onboarded: true, keymap: "default", sidebarVisible: false, revision: 4 }) },
   });
   await app.waitFor("id:tab-0", { timeout: 20000 });
   const panes = app.count("id:pane-header");
@@ -94,7 +94,7 @@ test("a pane lights as its drag starts", async () => {
     platform: "windows",
     width: 1302,
     height: 760,
-    storage: { "nex.settings.v1": JSON.stringify({ onboarded: true, keymap: "default", sidebarVisible: false, revision: 4 }) },
+    storage: { "nexu.settings.v1": JSON.stringify({ onboarded: true, keymap: "default", sidebarVisible: false, revision: 4 }) },
   });
   await app.waitFor("id:tab-0", { timeout: 20000 });
   const panes = app.count("id:pane-header");

@@ -92,7 +92,7 @@ export interface Settings {
   fontFamily: string;
   fontStyle: FontStyle;
   fontSize: number;
-  lineHeight: number; // percent added to the font's natural line (0 = Nex's 14/12)
+  lineHeight: number; // percent added to the font's natural line (0 = Nexu's 14/12)
   characterSpacing: number;
   ligatures: boolean;
   renderBoldItalic: RenderBoldItalic;
@@ -175,8 +175,6 @@ export interface Settings {
   autoDownloadUpdates: boolean;
   /** Install a downloaded version when the app quits, without asking. */
   autoInstallUpdates: boolean;
-  /** Count screens and a few actions, anonymously (state/analytics.ts). */
-  shareUsage: boolean;
   /** When updates were last checked (ms since the epoch), or null. */
   lastUpdateCheck: number | null;
   /** The shape of saved settings, for migrations. */
@@ -288,12 +286,11 @@ export const defaultSettings: Settings = {
   appIcon: "green-graphite",
   autoDownloadUpdates: true,
   autoInstallUpdates: true,
-  shareUsage: true,
   lastUpdateCheck: null,
   revision: 8,
 };
 
-const KEY = "nex.settings.v1";
+const KEY = "nexu.settings.v1";
 
 /** The settings; read inside JSX or a computed to follow them. */
 export const settings = signal<Settings>(defaultSettings);

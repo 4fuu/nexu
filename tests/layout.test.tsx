@@ -1,7 +1,7 @@
 // Toolbar layout: the tabs above or below the panes, or in the sidebar on
 // the left or the right.
 //
-//   NEX_HOME=<temp dir> NEX_NO_DAEMON=1 nsh test tests/layout.test.tsx
+//   NEXU_HOME=<temp dir> NEXU_NO_DAEMON=1 nsh test tests/layout.test.tsx
 
 import { expect, open, test } from "nsh/test";
 
@@ -10,7 +10,7 @@ const start = (layout: string) =>
     platform: "windows",
     width: 1200,
     height: 720,
-    storage: { "nex.settings.v1": JSON.stringify({ onboarded: true, revision: 6, toolbarLayout: layout }) },
+    storage: { "nexu.settings.v1": JSON.stringify({ onboarded: true, revision: 6, toolbarLayout: layout }) },
   });
 
 test("Left and Right put the sidebar on that side, its edge toward the panes", async () => {
@@ -50,7 +50,7 @@ test("a hidden sidebar (before layouts) opens as Above", async () => {
     platform: "windows",
     width: 1200,
     height: 720,
-    storage: { "nex.settings.v1": JSON.stringify({ onboarded: true, revision: 4, sidebarVisible: false, toolbarLayout: "leftSide" }) },
+    storage: { "nexu.settings.v1": JSON.stringify({ onboarded: true, revision: 4, sidebarVisible: false, toolbarLayout: "leftSide" }) },
   });
   await app.waitFor("id:tab-0", { timeout: 20000 });
   expect(app.count("id:session-sidebar")).toBe(0);

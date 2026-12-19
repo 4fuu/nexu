@@ -31,7 +31,7 @@ use crate::paths::{self, Endpoint};
 use crate::status::StatusStore;
 use crate::proto::*;
 
-pub const VERSION: &str = match option_env!("NEX_VERSION") {
+pub const VERSION: &str = match option_env!("NEXU_VERSION") {
     Some(v) => v,
     None => env!("CARGO_PKG_VERSION"),
 };
@@ -71,10 +71,10 @@ impl Default for ServerConfig {
     }
 }
 
-/// The shell a new pane runs: `NEX_SHELL`, else `pwsh`/`powershell` on
+/// The shell a new pane runs: `NEXU_SHELL`, else `pwsh`/`powershell` on
 /// Windows and `$SHELL` elsewhere.
 pub fn default_shell() -> Vec<String> {
-    if let Ok(s) = std::env::var("NEX_SHELL") {
+    if let Ok(s) = std::env::var("NEXU_SHELL") {
         if !s.trim().is_empty() {
             return s.split_whitespace().map(str::to_owned).collect();
         }
@@ -394,11 +394,12 @@ impl State {
         cmd.cwd(&cwd);
         cmd.env("TERM", "xterm-256color");
         cmd.env("COLORTERM", "truecolor");
-        cmd.env("TERM_PROGRAM", "Nex");
+        strip_legacy_pane_env(&mut cmd);
+        cmd.env("TERM_PROGRAM", "Nexu");
         cmd.env("TERM_PROGRAM_VERSION", VERSION);
-        cmd.env("NEX_PANE_ID", id.to_string());
-        cmd.env("NEX", "1");
-        // Nex's `rex` command, for Rex plugins' programs (`rex do …`).
+        cmd.env("NEXU_PANE_ID", id.to_string());
+        cmd.env("NEXU", "1");
+        // Nexu's `rex` command, for Rex plugins' programs (`rex do …`).
         // A local server only: the command talks to this machine's app.
         if self.config.publish_endpoint
             && let Some(dir) = rex_command_dir()
@@ -1591,10 +1592,21 @@ fn allow_ctrl_c() {
 #[cfg(not(windows))]
 fn allow_ctrl_c() {}
 
-/// The folder with Nex's `rex` command, made once per server.
+/// The folder with Nexu's `rex` command, made once per server.
 fn rex_command_dir() -> Option<&'static PathBuf> {
     static DIR: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
     DIR.get_or_init(crate::paths::install_rex_command).as_ref()
+}
+
+/// Removes the old Nex control variables from a pane's environment, and any
+/// inherited REX_BLOCK before this server sets its own.
+fn strip_legacy_pane_env(cmd: &mut CommandBuilder) {
+    cmd.env_remove("REX_BLOCK");
+    for (key, _) in std::env::vars_os() {
+        if crate::paths::is_legacy_env(&key) {
+            cmd.env_remove(key);
+        }
+    }
 }
 
 pub fn start(mut config: ServerConfig) -> io::Result<ServerHandle> {
@@ -1602,7 +1614,7 @@ pub fn start(mut config: ServerConfig) -> io::Result<ServerHandle> {
     #[cfg(unix)]
     allow_many_files();
     if config.rex_listen.is_empty()
-        && let Ok(value) = std::env::var("NEX_REX_LISTEN")
+        && let Ok(value) = std::env::var("NEXU_REX_LISTEN")
     {
         config.rex_listen = value
             .split(|c: char| c == ',' || c.is_whitespace())
@@ -1610,8 +1622,11 @@ pub fn start(mut config: ServerConfig) -> io::Result<ServerHandle> {
             .map(str::to_owned)
             .collect();
     }
-    if matches!(std::env::var("NEX_REX_ALLOW_ANONYMOUS").as_deref(), Ok("1" | "true" | "yes")) {
+    if matches!(std::env::var("NEXU_REX_ALLOW_ANONYMOUS").as_deref(), Ok("1" | "true" | "yes")) {
         config.rex_allow_anonymous = true;
+    }
+    if config.publish_endpoint {
+        paths::ensure_endpoint_available()?;
     }
     let rex_listen = config.rex_listen.clone();
     let rex_allow_anonymous = config.rex_allow_anonymous;
@@ -1663,13 +1678,13 @@ pub fn start(mut config: ServerConfig) -> io::Result<ServerHandle> {
     let stop = Arc::new(AtomicBool::new(false));
     let rex_started = rex::start(&state, &rex_listen, rex_allow_anonymous, stop.clone())?;
     let rex_endpoints = rex_started.endpoints.clone();
-    let endpoint = Endpoint {
-        address: address.clone(),
+    let endpoint = Endpoint::for_server(
+        address.clone(),
         token,
-        pid: std::process::id(),
-        version: VERSION.into(),
-        rex_listeners: rex_endpoints.clone(),
-    };
+        std::process::id(),
+        VERSION.into(),
+        rex_endpoints.clone(),
+    );
     if publish {
         paths::write_endpoint(&endpoint)?;
     }

@@ -1,10 +1,10 @@
 // Onboarding: a first run shows it over the panes; every step is walked by
 // its buttons, the Appearance step's tiles change real settings, and
-// "Start Using Rex" (or "Skip for now") records `onboarded`.
+// "Start Using Nexu" (or "Skip for now") records `onboarded`.
 
 import { expect, open, test, type App } from "nsh/test";
 
-const KEY = "nex.settings.v1";
+const KEY = "nexu.settings.v1";
 
 /** The Rex server's exports, idle: no server is started. */
 const rexStub = {
@@ -25,10 +25,10 @@ function saved(app: App): Record<string, unknown> {
 }
 
 async function walk(app: App) {
-  await app.waitFor("text:Get Started with Nex >> nth=1");
+  await app.waitFor("text:Get Started with Nexu >> nth=1");
   await app.press("role:button[Continue]");
 
-  await app.waitFor("text:Customize the look and feel of Nex");
+  await app.waitFor("text:Customize the look and feel of Nexu");
   await app.press("role:radio[Light]");
   await app.press("role:radio[Compact]");
   await app.press("role:radio[Alpine Milk]");
@@ -38,10 +38,10 @@ async function walk(app: App) {
   await app.press("role:button[Back]");
   await app.waitFor("text:Skip for now");
   await app.press("role:button[Continue]");
-  await app.waitFor("text:Customize the look and feel of Nex");
+  await app.waitFor("text:Customize the look and feel of Nexu");
   await app.press("role:button[Continue]");
 
-  await app.waitFor("text:Drive Nex from the keyboard");
+  await app.waitFor("text:Drive Nexu from the keyboard");
   // Windows bindings, as Settings ▸ Shortcuts has them.
   expect(app.shows("label:Ctrl+Shift+K")).toBe(true);
   // Omarchy's keys, and a stand-in for Super, show on the keycaps at once.
@@ -60,17 +60,17 @@ async function walk(app: App) {
   await app.waitFor("text:You're all set");
   expect(app.shows("label:Ctrl+Shift+P")).toBe(true);
   await app.press("role:button[Return to Shortcuts]");
-  await app.waitFor("text:Drive Nex from the keyboard");
+  await app.waitFor("text:Drive Nexu from the keyboard");
   await app.press("role:button[Continue]");
   await app.waitFor("text:You're all set");
   expect(saved(app).onboarded).not.toBe(true);
-  await app.press("role:button[Start Using Nex]");
+  await app.press("role:button[Start Using Nexu]");
 
   await app.waitUntil(() => saved(app).onboarded === true);
   await app.waitFor("id:onboarding", { state: "gone" });
 }
 
-test("the onboarding alone: every step, then Start Using Nex", async () => {
+test("the onboarding alone: every step, then Start Using Nexu", async () => {
   const app = await open("./onboarding.harness.tsx", desktop);
   await walk(app);
 });

@@ -34,7 +34,7 @@ pub struct Status {
     /// `idle`, `connecting`, `connected`, `disconnected`.
     pub state: String,
     pub message: Option<String>,
-    /// `running` (found), `spawned` (started `nexd`), `embedded`.
+    /// `running` (found), `spawned` (started `nexud`), `embedded`.
     pub origin: Option<String>,
     pub address: Option<String>,
     pub client_id: Option<u64>,
@@ -180,13 +180,13 @@ impl Store {
         {
             let conn = self.conn.borrow();
             let Some(c) = conn.as_ref() else {
-                return Reply::Error("Not connected to the Nex server.".into());
+                return Reply::Error("Not connected to the Nexu server.".into());
             };
             if c.protocol < 5 && matches!(request, Request::NewFloat { .. } | Request::FloatPane { .. } | Request::MinimizeFloat { .. }) {
-                return Reply::Error("The running Nex server is older and has no floating panes: restart it to use them.".into());
+                return Reply::Error("The running Nexu server is older and has no floating panes: restart it to use them.".into());
             }
             if c.protocol < 6 && matches!(request, Request::NewHiddenPane { .. } | Request::HidePane { .. }) {
-                return Reply::Error("The running Nex server is older and cannot take a pane out of its tab: restart it to use this.".into());
+                return Reply::Error("The running Nexu server is older and cannot take a pane out of its tab: restart it to use this.".into());
             }
             let id = crate::stats::request(c, request);
             self.replies.borrow_mut().insert(id, tx);
@@ -315,7 +315,7 @@ impl Store {
         let result = blocking(move || -> Result<(Connection, Origin), String> {
             let (ep, origin) = client::ensure_local_server().map_err(|e| e.to_string())?;
             let tx2 = tx.clone();
-            let conn = Connection::connect(&ep.address, &ep.token, "Nex", move |ev| {
+            let conn = Connection::connect(&ep.address, &ep.token, "Nexu", move |ev| {
                 let _ = tx2.unbounded_send(ev);
             })
             .map_err(|e| e.to_string())?;

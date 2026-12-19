@@ -1,4 +1,4 @@
-// Settings ▸ General: where Nex's own updates stand (Rex's update card: the
+// Settings ▸ General: where Nexu's own updates stand (Rex's update card: the
 // app's mark with a status badge, a title, "Last checked … ago", and the
 // one action that fits: Check Now, Install, Restart to Update), and how
 // updates arrive.
@@ -30,7 +30,8 @@ function badgeOf(st: UpdateState): AppMarkBadge {
     case "checking":
     case "downloading":
       return "busy";
-    default:
+    case "scoop":
+    case "unavailable":
       return null;
   }
 }
@@ -46,19 +47,21 @@ function UpdateCard() {
     const s = st();
     switch (s.kind) {
       case "unavailable":
-        return `Nex ${appVersion()}`;
+        return `Nexu ${appVersion()}`;
+      case "scoop":
+        return "Updates are managed by Scoop";
       case "checking":
         return "Checking for updates…";
       case "available":
-        return `Nex ${s.update.version} is available`;
+        return `Nexu ${s.update.version} is available`;
       case "downloading":
-        return `Downloading Nex ${s.update.version}…`;
+        return `Downloading Nexu ${s.update.version}…`;
       case "ready":
-        return `Nex ${s.update.version} is ready`;
+        return `Nexu ${s.update.version} is ready`;
       case "error":
         return "Couldn't check for updates";
       default:
-        return "Nex is up to date";
+        return "Nexu is up to date";
     }
   };
   const subtitle = () => {
@@ -66,10 +69,12 @@ function UpdateCard() {
     switch (s.kind) {
       case "unavailable":
         return "A development build: installed builds update themselves.";
+      case "scoop":
+        return "Run scoop update nexu to update Nexu.";
       case "available":
         return s.update.notes?.split("\n").find((l) => l.trim())?.replace(/^#+\s*/, "") ?? `You have ${installedVersion() ?? appVersion()}.`;
       case "ready":
-        return s.onQuit ? "Installs when Nex quits. Sessions keep running." : "Restart to install it. Sessions keep running.";
+        return s.onQuit ? "Installs when Nexu quits. Sessions keep running." : "Restart to install it. Sessions keep running.";
       case "error":
         return s.message;
       case "downloading":
@@ -88,7 +93,7 @@ function UpdateCard() {
       <Button
         testID="update-check"
         label={s.kind === "error" ? "Try Again" : "Check Now"}
-        disabled={s.kind === "checking" || s.kind === "unavailable"}
+        disabled={s.kind === "checking" || s.kind === "unavailable" || s.kind === "scoop"}
         onPress={() => void checkForUpdates()}
       />
     );
@@ -131,13 +136,13 @@ export function GeneralPage() {
             }
           />
           <Row
-            label="Install updates when Nex quits"
+            label="Install updates when Nexu quits"
             description="Your sessions keep running in the server."
             disabled={!s().autoDownloadUpdates}
             control={
               <Switch
                 testID="auto-install-updates"
-                label="Install updates when Nex quits"
+                label="Install updates when Nexu quits"
                 checked={s().autoInstallUpdates}
                 disabled={!s().autoDownloadUpdates}
                 onChange={(v) => setSetting("autoInstallUpdates", v)}
@@ -151,21 +156,11 @@ export function GeneralPage() {
           <AppIconPicker />
         </Card>
       </Section>
-      <Section title="Privacy" footnote="Which screens are opened, and a few actions such as splitting a pane. Never what is in a terminal, nor names or paths.">
+      {/* About Nexu: where it lives, what it is built on, and its upstream credit. */}
+      <Section title="About" footnote="Nexu is open source, based on Nex by Jason Lee, built with NSH and Ghostty's terminal engine inside.">
         <Card>
-          <Row
-            first
-            label="Share anonymous usage"
-            control={<Switch testID="share-usage" label="Share anonymous usage" checked={s().shareUsage} onChange={(v) => setSetting("shareUsage", v)} />}
-          />
-        </Card>
-      </Section>
-      {/* About Nex: where it lives, what it is built on, who makes it. */}
-      <Section title="About" footnote="Nex is open source, made by Jason Lee on NSH, with Ghostty's terminal engine inside.">
-        <Card>
-          <LinkRow first label="GitHub" value="huacnlee/nex" url="https://github.com/huacnlee/nex" testID="about-github" />
+          <LinkRow first label="GitHub" value="4fuu/nexu" url="https://github.com/4fuu/nexu" testID="about-github" />
           <LinkRow label="NSH" value="nsh.dev" url="https://nsh.dev" testID="about-nsh" />
-          <LinkRow label="Twitter" value="@huacnlee" url="https://x.com/huacnlee" testID="about-twitter" />
         </Card>
       </Section>
     </View>

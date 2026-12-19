@@ -1,6 +1,6 @@
-// Nex: a client of the Nex session server, which owns sessions, their tabs,
-// split layouts and terminals (`nexd`, or a server inside the app when none
-// runs). Closing the window detaches; programs keep running in `nexd`.
+// Nexu: a client of the Nexu session server, which owns sessions, their tabs,
+// split layouts and terminals (`nexud`, or a server inside the app when none
+// runs). Closing the window detaches; programs keep running in `nexud`.
 
 import { startShellSync } from "./src/state/shell";
 import { cleanup, computed, effect, keymap, mount, platform, setFpsEnabled, signal, untracked, View } from "nsh";
@@ -15,7 +15,6 @@ import { recordingShortcut, terminalHasKeyboard } from "./src/state/ui";
 import { startNotifications } from "./src/state/notify";
 import { startUpdates } from "./src/state/updates";
 import { startDiskAccessCheck } from "./src/state/diskAccess";
-import { startAnalytics } from "./src/state/analytics";
 import { loadSettings, settings } from "./src/state/settings";
 import { startAppIcon } from "./src/state/appIcon";
 import { startAppMenu } from "./src/state/appMenu";
@@ -300,7 +299,7 @@ function App() {
     if (untracked(open)) win?.focus();
     else open.set(true);
   });
-  const settingsLoaded = loadSettings();
+  void loadSettings();
   void loadCustomThemes();
   followOmarchyTheme();
   applyAppearance();
@@ -320,7 +319,6 @@ function App() {
   startDiskAccessCheck();
   startAppIcon();
   startAppMenu();
-  startAnalytics(settingsLoaded);
   // Full screen and back to the mode it had (maximized or not).
   let beforeFullScreen: "normal" | "maximized" = "normal";
   setFullScreenToggle(() => {
@@ -337,7 +335,7 @@ function App() {
   const title = () => {
     const s = currentSession();
     const t = s?.tabs.find((x) => x.id === s.active_tab);
-    return t && s ? `${tabTitle(t)} - ${s.name}` : "Nex";
+    return t && s ? `${tabTitle(t)} - ${s.name}` : "Nexu";
   };
 
   return (

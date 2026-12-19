@@ -1,11 +1,11 @@
-//! Rex NSH's native side, imported from `nex-native`:
+//! Nexu's native side, imported from `nex-native`:
 //!
-//! - [`Rex`]: the connection to the Rex server: its model and status as
+//! - [`Nex`]: the connection to the Nexu server: its model and status as
 //!   signals, requests, and the terminals' events;
 //! - [`NexTerminal`]: one pane's terminal view.
 //!
 //! The server, the protocol and the emulation are `nex-core`'s, shared
-//! with `nexd`.
+//! with `nexd` (binary `nexud`).
 
 mod app_icon;
 mod children;
@@ -56,8 +56,8 @@ pub struct Nex;
 
 #[module]
 impl Nex {
-    /// Connects to the local Rex server, starting one when none runs (a
-    /// detached `nexd` when installed, so programs outlive the app; else
+    /// Connects to the local Nexu server, starting one when none runs (a
+    /// detached `nexud` when installed, so programs outlive the app; else
     /// one inside the app). Resolves once connected or failed; a dropped
     /// connection reconnects by itself.
     pub async fn connect() {
@@ -155,13 +155,13 @@ impl Nex {
         run_on_main_thread(move || app_icon::set(&png)).await.map_err(|e| format!("{e:?}"))?
     }
 
-    /// Demo mode's scene player (`nex-demo`): `NEX_DEMO`'s path, or null
+    /// Demo mode's scene player (`nex-demo`): `NEXU_DEMO`'s path, or null
     /// outside demo mode (scripts/demo.sh and demo.ps1 set it).
     pub fn demo() -> Option<String> {
-        std::env::var("NEX_DEMO").ok().filter(|p| !p.is_empty())
+        std::env::var("NEXU_DEMO").ok().filter(|p| !p.is_empty())
     }
 
-    /// Loads the Rex plugins (`~/.config/nex/init.lua`, which requires
+    /// Loads the Rex plugins (`~/.config/nexu/init.lua`, which requires
     /// what's in `plugins/`) on a thread of their own, or reloads them, and
     /// calls `listener` with their events: `{ type: "state", configDir,
     /// init, plugins, actions, binds, errors }` after each load, `{ type:
@@ -295,7 +295,7 @@ impl Nex {
 
     /// This build's version.
     pub fn version() -> String {
-        option_env!("NEX_VERSION").unwrap_or(env!("CARGO_PKG_VERSION")).to_owned()
+        option_env!("NEXU_VERSION").unwrap_or(env!("CARGO_PKG_VERSION")).to_owned()
     }
 
     /// Whether the app has Full Disk Access (see `disk_access`): null off
@@ -310,9 +310,14 @@ impl Nex {
         disk_access::probe_dir().map(|p| p.to_string_lossy().into_owned())
     }
 
-    /// Where `nexd` was found, or null when the app runs its own server.
+    /// Where `nexud` was found, or null when the app runs its own server.
     pub fn server_binary() -> Option<String> {
         nex_core::client::find_server_binary().map(|p| p.to_string_lossy().into_owned())
+    }
+
+    /// This app's executable, or null when it cannot be read.
+    pub fn executable_path() -> Option<String> {
+        std::env::current_exe().ok().map(|p| p.to_string_lossy().into_owned())
     }
 
     /// The shells installed here, as JSON: `[{ id, name, command }]`.

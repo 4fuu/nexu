@@ -1,4 +1,4 @@
-//! Full Disk Access on macOS. Without it, macOS asks "Nex would like to
+//! Full Disk Access on macOS. Without it, macOS asks "Nexu would like to
 //! access data from other apps" each time a program in a terminal reads
 //! another app's container (`~/Library/Containers`). Nothing asks for Full
 //! Disk Access itself: a process either has it or is refused, so the way to

@@ -1,6 +1,6 @@
 //! Rex plugins: Lua 5.1 code that adds actions and keys, as in Rex
-//! (`~/.config/nex/init.lua`, which `require`s what's in
-//! `~/.config/nex/plugins/`). The code runs on a thread of its own, since
+//! (`~/.config/nexu/init.lua`, which `require`s what's in
+//! `~/.config/nexu/plugins/`). The code runs on a thread of its own, since
 //! the `rex` API blocks (a picker returns the choice); what only the app
 //! can do (pickers, windows, splits) goes to TSX as a host call and waits
 //! for its answer.
@@ -56,22 +56,22 @@ fn emit(event: Json) {
     }
 }
 
-/// Where Nex's config lives: `$XDG_CONFIG_HOME/nex`, `~/.config/nex`
-/// (macOS too, as Rex's `~/.config/rex`), `%APPDATA%\nex` on Windows.
-/// Not `NEX_HOME`: that is where the server keeps its data.
+/// Where Nexu's config lives: `$XDG_CONFIG_HOME/nexu`, `~/.config/nexu`
+/// (macOS too, as Rex's `~/.config/rex`), `%APPDATA%\nexu` on Windows.
+/// Not `NEXU_HOME`: that is where the server keeps its data.
 pub fn config_dir() -> PathBuf {
     if cfg!(windows) {
         if let Ok(d) = std::env::var("APPDATA") {
-            return PathBuf::from(d).join("nex");
+            return PathBuf::from(d).join("nexu");
         }
     }
     if let Ok(d) = std::env::var("XDG_CONFIG_HOME") {
         if !d.is_empty() {
-            return PathBuf::from(d).join("nex");
+            return PathBuf::from(d).join("nexu");
         }
     }
     let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
-    home.join(".config").join("nex")
+    home.join(".config").join("nexu")
 }
 
 /// Starts the plugin thread (once) and sends its events to `events`:
@@ -129,7 +129,7 @@ pub fn invoke(name: String, ctx: Json, args: Json) -> Result<Json, String> {
             send(Msg::Do { name, ctx, args, reply });
         }
     }
-    rx.recv().unwrap_or_else(|_| Err("Nex's plugins are not running".into()))
+    rx.recv().unwrap_or_else(|_| Err("Nexu's plugins are not running".into()))
 }
 
 /// Scripts (`rex do`) waiting for events, each with its own Lua.
@@ -269,7 +269,7 @@ fn call_action(lua: &Lua, name: &str, ctx: &Json, args: &Json) -> mlua::Result<V
     run.call::<Value>((name, to_lua(lua, &ctx)?, to_lua(lua, args)?))
 }
 
-/// Sets up `rex`, runs init.lua, loads the plugins Nex manages and reports
+/// Sets up `rex`, runs init.lua, loads the plugins Nexu manages and reports
 /// what they registered.
 fn load(lua: &Lua) -> Json {
     let dir = config_dir();
@@ -500,7 +500,8 @@ fn command(argv: &Json, opts: &Json) -> Result<Command, String> {
     };
     let mut cmd = Command::new(program);
     cmd.args(rest);
-    // Programs plugins run find Nex's `rex` first, as in a pane.
+    nex_core::paths::strip_legacy_env(&mut cmd);
+    // Programs plugins run find Nexu's `rex` first, as in a pane.
     if let Some(dir) = serve::rex_dir() {
         cmd.env("PATH", nex_core::paths::path_with_first(dir));
     }
@@ -605,7 +606,7 @@ mod tests {
 
     #[test]
     fn loads_managed_plugins_with_their_options() {
-        let dir = std::env::temp_dir().join(format!("nex-plugins-load-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("nexu-plugins-load-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let plugin = |id: &str, code: &str| {
             std::fs::create_dir_all(dir.join("plugins").join(id)).unwrap();
@@ -617,7 +618,7 @@ mod tests {
         }
         plugin("broken", r#"error("no luck", 0)"#);
         std::fs::write(dir.join("init.lua"), r#"require("plugins.mine").setup{ who = "init" }"#).unwrap();
-        let options: serde_json::Map<String, Json> = serde_json::from_str(r#"{"who":"Nex"}"#).unwrap();
+        let options: serde_json::Map<String, Json> = serde_json::from_str(r#"{"who":"Nexu"}"#).unwrap();
         for id in ["on", "mine", "broken"] {
             manage::set_options(&dir, id, options.clone()).unwrap();
             manage::set_enabled(&dir, id, true).unwrap();
@@ -627,7 +628,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         let titles: Vec<_> = s["actions"].as_array().unwrap().iter().map(|a| a["title"].as_str().unwrap()).collect();
         // One that fails doesn't keep the next from loading.
-        assert_eq!(titles, ["Hi init", "Hi Nex"]);
+        assert_eq!(titles, ["Hi init", "Hi Nexu"]);
         let by = |id: &str| s["plugins"].as_array().unwrap().iter().find(|p| p["id"] == id).unwrap().clone();
         assert_eq!(by("broken")["error"], "no luck");
         assert_eq!(by("mine")["byInit"], true);
@@ -647,7 +648,7 @@ mod tests {
         lua.load(r#"rex.action{ name = "a", title = "Do A", run = function() end }
                     rex.bind("alt+cmd+g", "a")
                     rex.bind("ctrl+b", function() end)"#)
-            .set_name("@/home/x/.config/nex/plugins/diffdeck/init.lua")
+            .set_name("@/home/x/.config/nexu/plugins/diffdeck/init.lua")
             .exec()
             .unwrap();
         let f: Function = lua.globals().get("__nex_state").unwrap();
@@ -665,7 +666,7 @@ mod tests {
             return;
         }
         let home = PathBuf::from(std::env::var_os("HOME").unwrap());
-        assert_eq!(config_dir(), home.join(".config/nex"));
+        assert_eq!(config_dir(), home.join(".config/nexu"));
     }
 
     #[test]
@@ -840,16 +841,16 @@ mod catalog_tests {
         assert_eq!(seen[5]["params"], json!({ "name": "session.select", "args": { "session_id": "5" } }));
     }
 
-    /// `rex ls` and `rex window new` from a plugin are answered by Nex.
+    /// `rex ls` and `rex window new` from a plugin are answered by Nexu.
     #[test]
-    fn the_rex_command_is_answered_by_nex() {
+    fn the_rex_command_is_answered_by_nexu() {
         let _serial = HOST.lock().unwrap_or_else(|e| e.into_inner());
         let lua = new_lua();
         install(&lua, std::path::Path::new("/cfg")).unwrap();
         lua.load(r#"rex.action{ name = "go", run = function()
                       local ls = rex.exec({ "/opt/homebrew/bin/rex", "--autostart", "false", "ls", "--json" })
                       local w = rex.exec({ "rex", "--autostart=false", "window", "new", "-s", "3", "Fix it", "--cwd", "/src", "--json", "--", "sh", "-c", "claude --resume x" })
-                      -- The rest go to Nex's rex command (none here), not to the Rex named.
+                      -- The rest go to Nexu's rex command (none here), not to the Rex named.
                       local bad, why = rex.exec({ "/no/such/dir/rex", "block", "close" })
                       result = { rex.json.decode(ls.stdout).sessions[1].label, rex.json.decode(w.stdout).window_id, bad == nil, tostring(why) }
                     end }"#)

@@ -1,4 +1,4 @@
-# Synthesizes Nex's notification chimes: soft bell tones (sine + a few
+# Synthesizes Nexu's notification chimes: soft bell tones (sine + a few
 # inharmonic partials, fast attack, exponential decay), mono 16-bit 32 kHz.
 import math, struct, wave, sys, os
 SR = 32000

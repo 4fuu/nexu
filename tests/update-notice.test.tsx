@@ -4,15 +4,8 @@
 //   NEXU_HOME=<a temp dir> NEXU_NO_DAEMON=1 nsh test tests/update-notice.test.tsx
 
 import { expect, open, test } from "nsh/test";
-import { Nex } from "nex-native";
 import { isScoopPath } from "../src/state/updates";
 
-// `Nex.executablePath()` is supplied by the native identity change; until it
-// is present in this branch's runtime, the app-executable mock cannot be
-// registered and that case is reported as skipped.
-const canFakeExecutablePath =
-  typeof (Nex as typeof Nex & { executablePath?: unknown }).executablePath === "function";
-const testWithExecutablePath = canFakeExecutablePath ? test : test.skip;
 const UPDATE = { version: "9.9.10", build: 2, notes: "", canInstall: true };
 
 test("Scoop paths are recognized without confusing Nex or source installs", () => {
@@ -50,13 +43,13 @@ async function startWith(opts: StartOptions = {}) {
   };
   const nexNative: ModuleMock = {};
   if (opts.serverBinary !== undefined) nexNative["Nex.serverBinary"] = opts.serverBinary;
-  if (opts.executablePath !== undefined && canFakeExecutablePath) nexNative["Nex.executablePath"] = opts.executablePath;
+  if (opts.executablePath !== undefined) nexNative["Nex.executablePath"] = opts.executablePath;
   if (Object.keys(nexNative).length > 0) modules["nex-native"] = nexNative;
   const app = await open("../App.tsx", {
     width: 1100,
     height: 700,
     platform: "macos",
-    storage: { "nex.settings.v1": JSON.stringify({ onboarded: true, shareUsage: false, askFullDiskAccess: false, revision: 7, ...(opts.settings ?? {}) }) },
+    storage: { "nexu.settings.v1": JSON.stringify({ onboarded: true, askFullDiskAccess: false, revision: 7, ...(opts.settings ?? {}) }) },
     modules,
   });
   await app.waitFor("id:pane-terminal", { timeout: 20000 });
@@ -120,7 +113,7 @@ test("a build without update configuration never checks for updates", async () =
   expect(calls).toEqual([]);
 }, 60000);
 
-testWithExecutablePath("a Scoop app executable suppresses updates even when the server path is elsewhere", async () => {
+test("a Scoop app executable suppresses updates even when the server path is elsewhere", async () => {
   let checks = 0;
   const { app, calls } = await startWith({
     settings: { autoDownloadUpdates: true, autoInstallUpdates: true },

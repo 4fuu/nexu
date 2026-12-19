@@ -1,12 +1,12 @@
-//! `nexd`: the Rex NSH server.
+//! `nexud`: the Nexu session server (package `nexd`).
 //!
 //! ```text
-//! nexd                 run in the foreground
-//! nexd --listen ADDR   listen on ADDR (default 127.0.0.1:0, a free port)
-//! nexd --rex-listen EP also accept Rex clients on EP (`unix://PATH` or `HOST:PORT`)
-//! nexd --status        say whether a server runs, and where
-//! nexd --stop          ask the running server to stop (its programs end)
-//! nexd rex …           Nex's `rex` command for Rex plugins (see rex.rs)
+//! nexud                 run in the foreground
+//! nexud --listen ADDR   listen on ADDR (default 127.0.0.1:0, a free port)
+//! nexud --rex-listen EP also accept Rex clients on EP (`unix://PATH` or `HOST:PORT`)
+//! nexud --status        say whether a server runs, and where
+//! nexud --stop          ask the running server to stop (its programs end)
+//! nexud rex …           Nexu's `rex` command for Rex plugins (see rex.rs)
 //! ```
 //!
 //! A local client starts it on demand (`--detach-child`) when none runs; it
@@ -21,7 +21,7 @@ mod rex;
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    // `nexd rex …`: Nex's `rex` command (see rex.rs).
+    // `nexud rex …`: Nexu's `rex` command (see rex.rs).
     if args.first().is_some_and(|a| a == "rex") {
         rex::main(args[1..].to_vec());
     }
@@ -50,72 +50,92 @@ fn main() {
             "--stop" => return stop(),
             "-h" | "--help" => usage(),
             "-V" | "--version" => {
-                println!("nexd {}", server::VERSION);
+                println!("nexud {}", server::VERSION);
                 return;
             }
             other => {
-                eprintln!("nexd: unknown argument {other}");
+                eprintln!("nexud: unknown argument {other}");
                 usage();
             }
         }
         i += 1;
     }
-    if let Some(ep) = paths::read_endpoint()
-        && std::net::TcpStream::connect(&ep.address).is_ok()
-    {
-        eprintln!("nexd: a server already runs at {} (pid {})", ep.address, ep.pid);
-        std::process::exit(1);
+    match paths::read_endpoint_checked() {
+        Ok(Some(ep)) if std::net::TcpStream::connect(&ep.address).is_ok() => {
+            eprintln!("nexud: a server already runs at {} (pid {})", ep.address, ep.pid);
+            std::process::exit(1);
+        }
+        Ok(_) => {}
+        Err(e) => {
+            eprintln!("nexud: {e}");
+            std::process::exit(1);
+        }
     }
     let handle = match server::start(config) {
         Ok(h) => h,
         Err(e) => {
-            eprintln!("nexd: {e}");
+            eprintln!("nexud: {e}");
             std::process::exit(1);
         }
     };
-    eprintln!("nexd {} listening on {}", server::VERSION, handle.address());
+    eprintln!("nexud {} listening on {}", server::VERSION, handle.address());
     for endpoint in &handle.rex_endpoints {
-        eprintln!("nexd rex control listening on {endpoint}");
+        eprintln!("nexud rex control listening on {endpoint}");
     }
     handle.wait();
 }
 
 fn usage() -> ! {
     eprintln!(
-        "usage: nexd [--listen ADDR] [--rex-listen ENDPOINT]... [--rex-allow-anonymous] [--shell CMD] [--no-session] | --status | --stop | --version"
+        "usage: nexud [--listen ADDR] [--rex-listen ENDPOINT]... [--rex-allow-anonymous] [--shell CMD] [--no-session] | --status | --stop | --version"
     );
     eprintln!("  --rex-listen takes unix://PATH or HOST:PORT; non-loopback TCP needs --rex-allow-anonymous");
     std::process::exit(2);
 }
 
 fn status() {
-    match paths::read_endpoint() {
-        Some(ep) if std::net::TcpStream::connect(&ep.address).is_ok() => {
-            println!("running at {} (pid {}, version {})", ep.address, ep.pid, ep.version);
-            for endpoint in &ep.rex_listeners {
-                println!("rex control: {endpoint}");
-            }
-        }
-        _ => {
+    let ep = match paths::read_endpoint_checked() {
+        Ok(Some(ep)) => ep,
+        Ok(None) => {
             println!("not running");
             std::process::exit(1);
         }
+        Err(e) => {
+            eprintln!("nexud: {e}");
+            std::process::exit(1);
+        }
+    };
+    if std::net::TcpStream::connect(&ep.address).is_ok() {
+        println!("running at {} (pid {}, version {})", ep.address, ep.pid, ep.version);
+        for endpoint in &ep.rex_listeners {
+            println!("rex control: {endpoint}");
+        }
+    } else {
+        println!("not running");
+        std::process::exit(1);
     }
 }
 
 fn stop() {
-    let Some(ep) = paths::read_endpoint() else {
-        println!("not running");
-        return;
+    let ep = match paths::read_endpoint_checked() {
+        Ok(Some(ep)) => ep,
+        Ok(None) => {
+            println!("not running");
+            return;
+        }
+        Err(e) => {
+            eprintln!("nexud: {e}");
+            std::process::exit(1);
+        }
     };
-    match Connection::connect(&ep.address, &ep.token, "nexd --stop", |_| {}) {
+    match Connection::connect(&ep.address, &ep.token, "nexud --stop", |_| {}) {
         Ok(c) => {
             c.request(Request::StopServer);
             std::thread::sleep(std::time::Duration::from_millis(300));
             println!("stopped");
         }
         Err(e) => {
-            eprintln!("nexd: {e}");
+            eprintln!("nexud: {e}");
             std::process::exit(1);
         }
     }

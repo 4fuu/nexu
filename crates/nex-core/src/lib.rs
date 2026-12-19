@@ -1,4 +1,4 @@
-//! Rex NSH's core, shared by the server (`nexd`) and the app:
+//! Nexu's core, shared by the server (`nexd`, binary `nexud`) and the app:
 //!
 //! - [`proto`]: the wire protocol;
 //! - [`emu`]: terminal emulation on libghostty-vt, and snapshots that

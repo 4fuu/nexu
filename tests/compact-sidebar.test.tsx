@@ -1,7 +1,7 @@
 // Compact with the sidebar hidden: the panes take the window, and no tab
 // bar comes in the sidebar's place (Comfortable moves the tabs above).
 //
-//   NEX_HOME=<temp dir> NEX_NO_DAEMON=1 nsh test tests/compact-sidebar.test.tsx
+//   NEXU_HOME=<temp dir> NEXU_NO_DAEMON=1 nsh test tests/compact-sidebar.test.tsx
 
 import { expect, open, test } from "nsh/test";
 
@@ -10,7 +10,7 @@ const start = (paneStyle: string) =>
     platform: "windows",
     width: 1200,
     height: 720,
-    storage: { "nex.settings.v1": JSON.stringify({ onboarded: true, revision: 6, toolbarLayout: "left", sidebarVisible: false, paneStyle }) },
+    storage: { "nexu.settings.v1": JSON.stringify({ onboarded: true, revision: 6, toolbarLayout: "left", sidebarVisible: false, paneStyle }) },
   });
 
 test("Compact keeps no tab bar when the sidebar is hidden", async () => {
