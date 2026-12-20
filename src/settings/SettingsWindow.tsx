@@ -198,7 +198,7 @@ function DetailTitleBar(props: { title: string }) {
         </Text>
         {settingsPage() === "shortcuts" ? <ShortcutsConfigButton /> : null}
       </View>
-      {ownWindowControls ? <WindowControls class="self-start" maximized={settingsMaximized()} height={32} /> : null}
+      {ownWindowControls ? <WindowControls maximized={settingsMaximized()} /> : null}
     </TitleBar>
   );
 }

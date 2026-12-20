@@ -290,7 +290,7 @@ export function Toolbar(props: { position?: "above" | "below" }) {
           <NewTabShellControl newTabLabel={hint("tab.new")} below={below()} />
         </View>
         {/* Off macOS the window draws its own buttons, at the bar's end. */}
-        {ownWindowControls && !below() ? <WindowControls class="self-start" maximized={windowMaximized()} height={40} /> : null}
+        {ownWindowControls && !below() ? <WindowControls maximized={windowMaximized()} /> : null}
       </View>
     </TitleBar>
   );

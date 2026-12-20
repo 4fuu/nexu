@@ -12,7 +12,7 @@ import type { IconName } from "./icons";
 import { glassOn } from "./glass";
 import { colorTransition } from "./tokens";
 
-function Control(props: { control: "minimize" | "maximize" | "close"; icon: IconName; label: string; height: number }) {
+function Control(props: { control: "minimize" | "maximize" | "close"; icon: IconName; label: string }) {
   const hovered = signal(false);
   const close = props.control === "close";
   const fill = () => (close ? "hover:bg-caption-close" : glassOn() ? "hover:bg-glass-hover active:bg-glass-pressed" : "hover:bg-tab-hover active:bg-toolbar-pressed");
@@ -23,7 +23,7 @@ function Control(props: { control: "minimize" | "maximize" | "close"; icon: Icon
       testID={`window-${props.control}`}
       desktop={{ windowControl: props.control }}
       class={`w-[46px] items-center justify-center ${fill()}`}
-      style={{ height: props.height, ...colorTransition() }}
+      style={colorTransition()}
       onMouseEnter={() => hovered.set(true)}
       onMouseLeave={() => hovered.set(false)}
     >
@@ -32,13 +32,15 @@ function Control(props: { control: "minimize" | "maximize" | "close"; icon: Icon
   );
 }
 
-export function WindowControls(props: { maximized: boolean; height?: number; class?: string }) {
-  const h = () => props.height ?? 32;
+/** The group fills the height of its row and stretches its buttons with it,
+ * so the glyphs share the row's center and the buttons' hit areas reach its
+ * top and bottom edges whatever height the host gives the row. */
+export function WindowControls(props: { maximized: boolean; class?: string }) {
   return (
-    <View testID="window-controls" class={`flex-row items-center ${props.class ?? ""}`}>
-      <Control control="minimize" icon="minus" label="Minimize" height={h()} />
-      <Control control="maximize" icon={props.maximized ? "restore" : "maximize"} label={props.maximized ? "Restore" : "Maximize"} height={h()} />
-      <Control control="close" icon="close" label="Close" height={h()} />
+    <View testID="window-controls" class={`self-stretch flex-row items-stretch ${props.class ?? ""}`}>
+      <Control control="minimize" icon="minus" label="Minimize" />
+      <Control control="maximize" icon={props.maximized ? "restore" : "maximize"} label={props.maximized ? "Restore" : "Maximize"} />
+      <Control control="close" icon="close" label="Close" />
     </View>
   );
 }
