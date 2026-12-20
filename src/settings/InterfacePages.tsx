@@ -60,7 +60,7 @@ function AcrylicPreview() {
       style={{ backgroundImage: `linear-gradient(115deg, ${tint("chart-1")}, ${tint("chart-5")} 48%, ${tint("chart-2")})` }}
     >
       <View testID="preview-window-tint" class="p-1.5 gap-1.5" style={glassGround(color("chrome"), true)}>
-        <View class="self-start rounded-full px-3 py-0.5" style={selectedGlass()}>
+        <View testID="preview-selected-tab" class="self-start rounded-full px-3 py-0.5" style={selectedGlass()}>
           <Text class="text-[11px] text-foreground">Terminal</Text>
         </View>
         <View
@@ -83,7 +83,7 @@ export function InterfacePage() {
     <View testID="page-interface">
       <Section
         title="Appearance"
-        footnote={showOpacity() ? "The preview uses a sample background. Focus the terminal window to see your desktop; Windows controls the blur and draws inactive windows solid." : undefined}
+        footnote={showOpacity() ? "Preview over a sample background. Focus the terminal window to see your desktop; Windows controls the blur. Nexu paints its Glass solid while inactive." : undefined}
       >
         <Card>
           {/* Rex: Color scheme, a divider, then Interface style. */}

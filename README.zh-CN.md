@@ -24,7 +24,7 @@ nsh run
 
 在 **Settings → Interface → Appearance** 选择 **Glass**。**Window tint opacity** 控制整个窗口的底色，**Terminal background opacity** 单独调整终端面板的底色，不影响工具栏。打开 Settings 时，可在示例背景上实时预览两层底色的效果。
 
-模糊半径由 Windows 控制。切回终端窗口即可看到桌面；与其他 Desktop Acrylic 窗口一样，Nexu 在窗口失焦时底色会变实。
+模糊半径由 Windows 控制。Windows Glass 下，Nexu 只保留单线面板边缘，不再在系统材质上叠加额外高光。切回终端窗口即可看到桌面；窗口失焦时，Nexu 会把自己的 Glass 图层画成实色。
 
 ## 参与开发
 
