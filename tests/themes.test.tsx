@@ -299,7 +299,7 @@ test("Windows Glass saves separate window and terminal opacities across style ch
     platform: "windows",
     width: 1200,
     height: 800,
-    storage: { "nexu.settings.v1": JSON.stringify({ onboarded: true, revision: 8, interfaceStyle: "classic" }) },
+    storage: { "nexu.settings.v1": JSON.stringify({ onboarded: true, revision: 8, interfaceStyle: "classic", windowTintOpacity: 60, terminalBackgroundOpacity: 20, tintWithTheme: false }) },
   });
   await app.waitFor("id:toolbar-palette", { timeout: 20000 });
   await app.press("id:toolbar-palette");
@@ -311,17 +311,35 @@ test("Windows Glass saves separate window and terminal opacities across style ch
   expect(app.count("id:windowTintOpacity")).toBe(0);
   await app.press("label:Glass");
   await app.waitFor("id:windowTintOpacity");
+  const opacity = (id: string) => {
+    const background = app.viewStyle(`id:preview-${id}`)?.backgroundColor;
+    return background ? Math.round(parseInt(background.slice(-2), 16) * 100 / 255) : 0;
+  };
+  expect(opacity("window-tint")).toBe(60);
+  expect(opacity("terminal-background")).toBe(20);
   await app.drag("label:Window tint opacity", { x: -180, y: 0 });
+  expect(opacity("window-tint")).toBe(0);
+  expect(opacity("terminal-background")).toBe(20);
   await app.drag("label:Terminal background opacity", { x: 180, y: 0 });
+  expect(opacity("terminal-background")).toBe(100);
   await app.press("label:Classic");
   expect(app.count("id:terminalBackgroundOpacity")).toBe(0);
+  expect(app.count("id:preview-window-tint")).toBe(0);
   const saved = () => JSON.parse(app.storage()["nexu.settings.v1"] ?? "{}");
   await app.waitUntil(() => saved().interfaceStyle === "classic" && saved().terminalBackgroundOpacity === 100);
   expect(saved().windowTintOpacity).toBe(0);
+  await app.press("label:Glass");
+  expect(opacity("terminal-background")).toBe(100);
+  await app.press("id:reset-glass-opacity");
+  expect(opacity("window-tint")).toBe(30);
+  expect(opacity("terminal-background")).toBe(15);
+  await app.waitUntil(() => saved().windowTintOpacity === 30 && saved().terminalBackgroundOpacity === 15);
+  expect(saved().interfaceStyle).toBe("glass");
+  expect(saved().tintWithTheme).toBe(false);
 });
 
 test("glass uses platform defaults and chrome uses Rex tokens directly", () => {
-  expect(glassAlpha.pane).toBe(platform.os === "windows" ? 0.2 : 1);
+  expect(glassAlpha.pane).toBe(platform.os === "windows" ? 0.15 : 1);
   const buttercream = findTheme("buttercream-diner")!;
   expect(buttercream.background).toBe("#fbf3dd");
   expect(buttercream.foreground).toBe("#4d3f33");

@@ -194,8 +194,8 @@ export const defaultSettings: Settings = {
   // Liquid Glass where the system draws it (macOS); Classic elsewhere.
   interfaceStyle: platform.os === "macos" ? "glass" : "classic",
   tintWithTheme: true,
-  windowTintOpacity: 60,
-  terminalBackgroundOpacity: 20,
+  windowTintOpacity: 30,
+  terminalBackgroundOpacity: 15,
   toolbarBehavior: "alwaysShow",
   paneStyle: "comfortable",
   paneHeaderBehavior: "alwaysShow",

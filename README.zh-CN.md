@@ -22,7 +22,9 @@ nsh run
 
 ## 调整 Windows 玻璃效果
 
-在 **Settings → Interface → Appearance** 选择 **Glass**。调低 **Window tint opacity** 可以让整个窗口透出更多桌面背景。文字看不清时，单独调高 **Terminal background opacity** 就能加深终端底色，不影响工具栏。两个滑块调节的是两层底色的不透明度，系统的模糊半径不变。切回终端窗口查看效果。
+在 **Settings → Interface → Appearance** 选择 **Glass**。在下方的 **Acrylic** 区域调低 **Window tint opacity**，整个窗口就能透出更多桌面背景。文字看不清时，单独调高 **Terminal background opacity**，不影响工具栏。**Reset opacity** 只重置这两个滑块。
+
+预览使用示例背景。切回终端窗口可查看实际桌面效果，模糊半径由 Windows 控制。
 
 ## 参与开发
 

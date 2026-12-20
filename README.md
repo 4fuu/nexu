@@ -22,7 +22,9 @@ Open a tab with Ctrl+Shift+T (⌘T on macOS) and run `echo Nexu`. See Settings �
 
 ## Windows Glass
 
-Choose **Settings → Interface → Appearance → Glass**. Lower **Window tint opacity** to see more of the desktop behind the whole window. Raise **Terminal background opacity** to keep text readable without darkening the toolbar. These controls adjust the two layers of colour, not the system blur radius. Focus the terminal window to see the result.
+Choose **Settings → Interface → Appearance → Glass**. Under **Acrylic**, lower **Window tint opacity** to see more of the desktop or raise **Terminal background opacity** to improve contrast without changing the toolbar. **Reset opacity** restores only these two sliders.
+
+The preview uses a sample background. Focus the terminal to see the effect over your desktop. Windows controls the blur radius.
 
 ## Development
 
