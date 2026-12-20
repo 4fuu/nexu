@@ -44,6 +44,16 @@ selection-background = #373b41
 selection-foreground = #c5c8c6
 `;
 
+/** NSH's `viewStyle` returns colours as `#rrggbbaa`; no colour means transparent. */
+function parseViewColor(css: string | null | undefined) {
+  const s = (css ?? "").trim();
+  if (!s || s === "transparent") return { r: 0, g: 0, b: 0, a: 0 };
+  const m = /^#([0-9a-f]{6})([0-9a-f]{2})$/i.exec(s);
+  if (!m) throw new Error(`expected #rrggbbaa or transparent, got ${css}`);
+  const v = parseInt(m[1], 16);
+  return { r: (v >> 16) & 255, g: (v >> 8) & 255, b: v & 255, a: parseInt(m[2], 16) / 255 };
+}
+
 function color(key: string, r: number, g: number, b: number) {
   return `<key>${key}</key>
   <dict>
@@ -294,12 +304,12 @@ test("parses Rex SuperDesignTokens JSON (single entry, semantic objects, and arr
   expect(findTheme("glacier-mist")?.id).toBe("glacier-mint");
 });
 
-test("Windows Glass saves separate window and terminal opacities across style changes", async () => {
+test("Windows Glass previews both opacity layers live and saves them across style changes", async () => {
   const app = await open("../App.tsx", {
     platform: "windows",
     width: 1200,
     height: 800,
-    storage: { "nexu.settings.v1": JSON.stringify({ onboarded: true, revision: 8, interfaceStyle: "classic" }) },
+    storage: { "nexu.settings.v1": JSON.stringify({ onboarded: true, revision: 8, interfaceStyle: "classic", colorScheme: "dark", tintWithTheme: false }) },
   });
   await app.waitFor("id:toolbar-palette", { timeout: 20000 });
   await app.press("id:toolbar-palette");
@@ -309,15 +319,96 @@ test("Windows Glass saves separate window and terminal opacities across style ch
   await app.press("id:settings-nav-interface");
   await app.waitFor("id:style-glass");
   expect(app.count("id:windowTintOpacity")).toBe(0);
+  expect(app.count("id:glass-preview")).toBe(0);
   await app.press("label:Glass");
   await app.waitFor("id:windowTintOpacity");
+
+  const style = (id: string) => parseViewColor(app.viewStyle(`id:${id}`)?.backgroundColor);
+  const opacity = (id: string) => Math.round(style(`preview-${id}`).a * 100);
+
+  // An older saved config without the opacity fields starts from the defaults.
+  expect(opacity("window-tint")).toBe(60);
+  expect(opacity("terminal-background")).toBe(20);
+  expect(style("preview-selected-tab").r).toBe(255);
+  expect(Math.round(style("preview-selected-tab").a * 100)).toBe(12);
+
+  // The preview follows light and dark appearances without changing the alphas.
+  expect(style("preview-terminal-background").r).toBeLessThan(40);
+  await app.press("label:Light");
+  await app.waitUntil(() => style("preview-terminal-background").r > 200);
+  expect(opacity("window-tint")).toBe(60);
+  expect(opacity("terminal-background")).toBe(20);
+  expect(Math.round(style("preview-selected-tab").a * 100)).toBe(64);
+  await app.press("label:Dark");
+  await app.waitUntil(() => style("preview-terminal-background").r < 40);
+  expect(Math.round(style("preview-selected-tab").a * 100)).toBe(12);
+
+  // Settings has focus, so the main window is solid; the preview still moves live.
+  await app.waitUntil(() => app.window("main").state()?.focused === false, { timeout: 5000 });
+  await app.waitUntil(() => style("workspace").a === 1);
+  expect(app.window("settings").state()?.focused).toBe(true);
   await app.drag("label:Window tint opacity", { x: -180, y: 0 });
+  expect(opacity("window-tint")).toBe(0);
+  expect(opacity("terminal-background")).toBe(20);
   await app.drag("label:Terminal background opacity", { x: 180, y: 0 });
+  expect(opacity("terminal-background")).toBe(100);
+
   await app.press("label:Classic");
   expect(app.count("id:terminalBackgroundOpacity")).toBe(0);
+  expect(app.count("id:preview-window-tint")).toBe(0);
   const saved = () => JSON.parse(app.storage()["nexu.settings.v1"] ?? "{}");
   await app.waitUntil(() => saved().interfaceStyle === "classic" && saved().terminalBackgroundOpacity === 100);
   expect(saved().windowTintOpacity).toBe(0);
+  expect(saved().tintWithTheme).toBe(false);
+
+  await app.press("label:Glass");
+  await app.waitFor("id:windowTintOpacity");
+  expect(opacity("window-tint")).toBe(0);
+  expect(opacity("terminal-background")).toBe(100);
+
+  // Closing Settings refocuses the main window, which uses the saved values.
+  await app.keyboard.press("ctrl+shift+w");
+  await app.waitUntil(() => app.window("settings").state() === null, { timeout: 5000 });
+  await app.waitUntil(() => app.window("main").state()?.focused === true, { timeout: 5000 });
+  await app.waitUntil(() => style("workspace").a === 0, { timeout: 5000 });
+});
+
+test("Windows Glass keeps pane and tab highlights to a single hairline over Acrylic", async () => {
+  const app = await open("../App.tsx", {
+    platform: "windows",
+    width: 1200,
+    height: 800,
+    storage: { "nexu.settings.v1": JSON.stringify({ onboarded: true, revision: 8, interfaceStyle: "glass", colorScheme: "dark", sidebarVisible: true, toolbarLayout: "left" }) },
+  });
+  await app.waitFor("id:pane-terminal", { timeout: 20000 });
+  const pane: any = app.viewStyle("id:pane-1");
+  expect(Math.round(parseViewColor(pane?.backgroundColor).a * 100)).toBe(20);
+  expect(pane?.boxShadow?.length).toBe(1);
+  expect(pane?.boxShadow?.[0]?.inset).toBe(true);
+  expect(pane?.backgroundImage).toBe(undefined);
+  const tab: any = app.viewStyle("id:sidebar-tab-0");
+  expect(Math.round(parseViewColor(tab?.backgroundColor).a * 100)).toBe(12);
+  expect(tab?.boxShadow?.length).toBe(1);
+  expect(tab?.boxShadow?.[0]?.inset).toBe(true);
+});
+
+test("Windows Glass keeps saved opacity values from an older config", async () => {
+  const app = await open("../App.tsx", {
+    platform: "windows",
+    width: 1200,
+    height: 800,
+    storage: { "nexu.settings.v1": JSON.stringify({ onboarded: true, revision: 8, interfaceStyle: "glass", windowTintOpacity: 47, terminalBackgroundOpacity: 33 }) },
+  });
+  await app.waitFor("id:toolbar-palette", { timeout: 20000 });
+  await app.press("id:toolbar-palette");
+  await app.type("id:palette-input", "settings");
+  await app.press("id:palette-row-app.settings");
+  await app.waitFor("id:settings-nav-interface", { timeout: 10000 });
+  await app.press("id:settings-nav-interface");
+  await app.waitFor("id:windowTintOpacity");
+  const opacity = (id: string) => Math.round(parseViewColor(app.viewStyle(`id:preview-${id}`)?.backgroundColor).a * 100);
+  expect(opacity("window-tint")).toBe(47);
+  expect(opacity("terminal-background")).toBe(33);
 });
 
 test("glass uses platform defaults and chrome uses Rex tokens directly", () => {

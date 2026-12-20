@@ -128,6 +128,13 @@ export function popTransition() {
  * no opaque fill or fake box-shadow smothering the glass); off macOS or in
  * Classic, a crisp layered pill fallback. */
 export function selectedGlass() {
+  if (platform.os === "windows" && glassOn()) {
+    const dark = appearance() === "dark";
+    return {
+      backgroundColor: dark ? "rgba(255,255,255,0.12)" : "rgba(255,255,255,0.64)",
+      boxShadow: `inset 0 0 0 1px ${dark ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.06)"}`,
+    };
+  }
   const mac = platform.os === "macos";
   if (mac && glassOn()) {
     return {
@@ -161,6 +168,9 @@ export function selectedGlass() {
  * In a dark theme the light also falls a little way in: with `glow` as
  * shadows, for a box that keeps its size, else see [`paneGlassGlow`]. */
 export function paneGlassEdge(glow = false): string {
+  if (platform.os === "windows") {
+    return `inset 0 0 0 1px ${appearance() === "dark" ? "rgba(255,255,255,0.09)" : "rgba(0,0,0,0.09)"}`;
+  }
   return (
     appearance() === "dark"
       ? [
@@ -184,7 +194,7 @@ export function paneGlassEdge(glow = false): string {
  * the window server at every size: with a few panes, dragging the edge
  * between them missed a third of the frames. */
 export function paneGlassGlow(height: number): string | undefined {
-  if (appearance() !== "dark" || height <= 0) return undefined;
+  if (platform.os === "windows" || appearance() !== "dark" || height <= 0) return undefined;
   const falloff = [[0, 0.5], [2, 0.31], [4, 0.16], [6, 0.067], [8, 0.023], [10, 0]];
   const glow = (to: string, alpha: number) =>
     `linear-gradient(${to}, ${falloff.map(([y, k]) => `rgba(255,255,255,${(alpha * k).toFixed(4)}) ${((y / height) * 100).toFixed(3)}%`).join(", ")})`;

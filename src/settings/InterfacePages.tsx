@@ -1,6 +1,8 @@
 // Settings ▸ Interface, and its Tabs and Panes pages.
 
-import { platform, View } from "nsh";
+import { platform, Text, View } from "nsh";
+import { terminalTheme } from "../state/appearance";
+import { mix } from "../state/themes";
 import {
   setSetting,
   settings,
@@ -15,7 +17,7 @@ import {
   type ToolbarLayout,
   type Visibility,
 } from "../state/settings";
-import { Caption, Card, DisclosureRow, glassOn, InterfaceStyleArt, PopupSelect, Row, SchemeArt, Section, Segmented, Slider, Stepper, Switch, TabIconStack, Tile, Value } from "../ui";
+import { Caption, Card, color, DisclosureRow, glassAlpha, glassGround, glassOn, InterfaceStyleArt, paneGlassEdge, PopupSelect, Row, SchemeArt, Section, Segmented, selectedGlass, Slider, Stepper, Switch, TabIconStack, Tile, translucent, Value } from "../ui";
 import { goTo } from "./SettingsWindow";
 
 const VISIBILITY = [
@@ -49,6 +51,31 @@ function OpacityRow(props: { label: string; setting: "windowTintOpacity" | "term
   );
 }
 
+function AcrylicPreview() {
+  const tint = (name: "chart-1" | "chart-2" | "chart-5") => mix(color("chrome"), color(name), 0.48);
+  return (
+    <View
+      testID="glass-preview"
+      class="rounded-[8px] overflow-hidden border border-preview-border"
+      style={{ backgroundImage: `linear-gradient(115deg, ${tint("chart-1")}, ${tint("chart-5")} 48%, ${tint("chart-2")})` }}
+    >
+      <View testID="preview-window-tint" class="p-1.5 gap-1.5" style={glassGround(color("chrome"), true)}>
+        <View testID="preview-selected-tab" class="self-start rounded-full px-3 py-0.5" style={selectedGlass()}>
+          <Text class="text-[11px] text-foreground">Terminal</Text>
+        </View>
+        <View
+          testID="preview-terminal-background"
+          class="flex-row items-center gap-1 rounded-[5px] px-2.5 py-2"
+          style={{ backgroundColor: translucent(terminalTheme().background, glassAlpha.pane), boxShadow: paneGlassEdge() }}
+        >
+          <Text class="font-mono text-[12px]" style={{ color: terminalTheme().foreground }}>PS ~&gt; git status</Text>
+          <View class="w-1.5 h-3.5" style={{ backgroundColor: terminalTheme().cursor }} />
+        </View>
+      </View>
+    </View>
+  );
+}
+
 export function InterfacePage() {
   const s = settings;
   const showOpacity = () => platform.os === "windows" && glassOn();
@@ -56,7 +83,7 @@ export function InterfacePage() {
     <View testID="page-interface">
       <Section
         title="Appearance"
-        footnote={showOpacity() ? "The window tint sits behind all panes. Lower both values to see more of the desktop when Nexu is active." : undefined}
+        footnote={showOpacity() ? "Preview over a sample background. Focus the terminal window to see your desktop; Windows controls the blur. Nexu paints its Glass solid while inactive." : undefined}
       >
         <Card>
           {/* Rex: Color scheme, a divider, then Interface style. */}
@@ -104,6 +131,10 @@ export function InterfacePage() {
           <Row label="Tint with theme" control={<Switch label="Tint with theme" checked={s().tintWithTheme} onChange={(v) => setSetting("tintWithTheme", v)} />} />
           {showOpacity() ? (
             <>
+              <View class="h-px bg-separator" />
+              <View class="py-2.5">
+                <AcrylicPreview />
+              </View>
               <OpacityRow label="Window tint opacity" setting="windowTintOpacity" />
               <OpacityRow label="Terminal background opacity" setting="terminalBackgroundOpacity" />
             </>
