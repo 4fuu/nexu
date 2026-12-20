@@ -85,7 +85,7 @@ function ShellMenuChoices() {
  * is its own ContextMenu trigger, so a secondary click opens at the pointer
  * and closing returns the keyboard focus to the button that opened it; a
  * primary click on ⌄ toggles the menu anchored below it. */
-export function NewTabShellControl(props: { newTabLabel: string; below?: boolean }) {
+export function NewTabShellControl(props: { newTabLabel: string; below?: boolean; testIDs?: boolean }) {
   const open = signal(false);
   const source = signal<"plus" | "shell" | null>(null);
   const plusOffset = signal(4);
@@ -142,7 +142,7 @@ export function NewTabShellControl(props: { newTabLabel: string; below?: boolean
     <IconButton
       ref={(r: ViewRef) => (plusRef = r)}
       variant="toolbar"
-      testID="toolbar-new-tab"
+      testID={props.testIDs === false ? undefined : "toolbar-new-tab"}
       icon="plus"
       label={props.newTabLabel}
       onContextMenu={contextMenuOffset("plus")}
@@ -156,7 +156,7 @@ export function NewTabShellControl(props: { newTabLabel: string; below?: boolean
     <IconButton
       ref={(r: ViewRef) => (shellRef = r)}
       variant="menu"
-      testID="toolbar-new-tab-shell"
+      testID={props.testIDs === false ? undefined : "toolbar-new-tab-shell"}
       icon="chevronDown"
       label="New Tab with Shell"
       pressed={open()}

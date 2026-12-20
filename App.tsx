@@ -29,10 +29,8 @@ import { paneDragEnd, paneDragMove } from "./src/state/paneDrag";
 
 
 /** Where the tabs are: the sidebar on the left or right, or the bar above
- * or below the panes (a hidden sidebar's tabs go above). A value of its
- * own: the layout must not follow every setting (`settings()` is a new
- * object each time one changes), or any change would rebuild the
- * workspace, its terminals and the onboarding's step with it. */
+ * or below the panes (a hidden sidebar's tabs go above). Derived so
+ * unrelated settings changes don't re-evaluate the workspace's layout. */
 const layoutMode = computed<"left" | "right" | "above" | "below">(() => {
   const l = settings().toolbarLayout;
   // Compact keeps a hidden sidebar's layout: the panes take the window, no
@@ -57,6 +55,18 @@ const trafficLightsInset = platform.os === "macos" ? 80 : 0;
 
 /** Rex's Compact panes: edge to edge, hairlines between them. */
 const compactPanes = computed(() => settings().paneStyle === "compact");
+
+/** Whether the pane area draws the window's own buttons. */
+const paneControls = () =>
+  ownWindowControls && (layoutMode() === "below" || layoutMode() === "left" || (layoutMode() === "right" && !sidebarOpen()));
+
+/** How far the first pane's header keeps clear of macOS's traffic lights. */
+const paneLeadingInset = () =>
+  layoutMode() === "above"
+    ? 0
+    : layoutMode() === "right" || layoutMode() === "below" || (layoutMode() === "left" && !sidebarOpen())
+      ? trafficLightsInset
+      : 0;
 import { CommandPalette } from "./src/overlays/CommandPalette";
 import { SessionSwitcher } from "./src/overlays/SessionSwitcher";
 import { ActivityPopover } from "./src/overlays/ActivityPopover";
@@ -223,60 +233,62 @@ function Workspace() {
         onMouseMove={paneDragMove}
         onMouseUp={paneDragEnd}
       >
-        {layoutMode() === "left" || layoutMode() === "right" ? (
-          // Rex's sidebar layout: the sidebar the window's full height on its
-          // side, the panes from the window's top beside it, no toolbar.
-          <View
-            class={`flex-1 ${layoutMode() === "right" ? "flex-row-reverse" : "flex-row"}`}
-            onMouseMove={sidebarResizeMove}
-            onMouseUp={sidebarResizeEnd}
-          >
-            <SessionSidebar />
+        {/* One stable workspace tree: the sidebar, the toolbar and the panes
+            keep their views when the layout changes, so the terminals are
+            never made again and their frames can slide together. */}
+        <View
+          class="flex-1"
+          style={{ flexDirection: sidebarSide() === "right" ? "row-reverse" : "row" }}
+          onMouseMove={sidebarResizeMove}
+          onMouseUp={sidebarResizeEnd}
+        >
+          <SessionSidebar />
+          <View class="flex-1" style={{ flexDirection: layoutMode() === "below" ? "column-reverse" : "column" }}>
+            {layoutMode() === "above" || layoutMode() === "below" ? (
+              <Toolbar position={layoutMode() === "below" ? "below" : "above"} />
+            ) : null}
             {/* Compact: the panes run to the window's edges, hairlines between. */}
             <View
-              class="flex-1"
-              style={compactPanes() ? undefined : layoutMode() === "right" ? { paddingTop: 8, paddingLeft: 8, paddingBottom: 8 } : { paddingTop: 8, paddingRight: 8, paddingBottom: 8 }}
+              class={`flex-1 ${
+                compactPanes() && layoutMode() === "above"
+                  ? "border-t border-pane-border"
+                  : compactPanes() && layoutMode() === "below"
+                    ? "border-b border-pane-border"
+                    : ""
+              }`}
+              style={
+                compactPanes()
+                  ? undefined
+                  : layoutMode() === "above"
+                    ? { marginLeft: 8, marginRight: 8, marginBottom: 8 }
+                    : layoutMode() === "below"
+                      ? { marginLeft: 8, marginRight: 8, marginTop: 8 }
+                      : undefined
+              }
             >
-              {/* On the right, the window's buttons are the sidebar's, and on
-                  macOS the traffic lights sit over the first pane's header;
-                  with the sidebar hidden (Compact), both are the panes'. */}
-              <PaneArea
-                windowControls={(layoutMode() === "left" || !sidebarOpen()) && ownWindowControls}
-                titleBar
-                leadingInset={layoutMode() === "right" || !sidebarOpen() ? trafficLightsInset : 0}
-              />
+              {/* The comfortable sidebar layouts keep their gutter inside
+                  this wrapper, so onboarding still covers the full column. */}
+              <View
+                class="flex-1"
+                style={
+                  compactPanes()
+                    ? undefined
+                    : layoutMode() === "left"
+                      ? { paddingTop: 8, paddingRight: 8, paddingBottom: 8 }
+                      : layoutMode() === "right"
+                        ? { paddingTop: 8, paddingLeft: 8, paddingBottom: 8 }
+                        : undefined
+                }
+              >
+                {/* On the right, the window's buttons are the sidebar's, and on
+                    macOS the traffic lights sit over the first pane's header;
+                    with the sidebar hidden (Compact), both are the panes'. */}
+                <PaneArea windowControls={paneControls()} titleBar={layoutMode() !== "above"} leadingInset={paneLeadingInset()} />
+              </View>
               <Onboarding />
             </View>
           </View>
-        ) : layoutMode() === "below" ? (
-          // The tab bar under the panes: the panes start at the window's top
-          // (its buttons in the top right pane's header), the bar at its foot.
-          <>
-            <View
-              class={`flex-1 flex-row ${compactPanes() ? "border-b border-pane-border" : ""}`}
-              style={compactPanes() ? undefined : { paddingLeft: 8, paddingRight: 8, paddingTop: 8 }}
-            >
-              <View class="flex-1">
-                <PaneArea windowControls={ownWindowControls} leadingInset={trafficLightsInset} titleBar />
-                <Onboarding />
-              </View>
-            </View>
-            <Toolbar position="below" />
-          </>
-        ) : (
-          <>
-            <Toolbar />
-            <View
-              class={`flex-1 flex-row ${compactPanes() ? "border-t border-pane-border" : ""}`}
-              style={compactPanes() ? undefined : { paddingLeft: 8, paddingRight: 8, paddingBottom: 8 }}
-            >
-              <View class="flex-1">
-                <PaneArea windowControls={false} />
-                <Onboarding />
-              </View>
-            </View>
-          </>
-        )}
+        </View>
         {currentSession() == null ? <EmptyState /> : null}
         <If when={overlay()?.kind === "palette"}>
           <CommandPalette />

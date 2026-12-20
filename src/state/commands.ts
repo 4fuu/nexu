@@ -15,7 +15,7 @@ import { showToast } from "./toasts";
 import { appVersion, canInstallUpdate, checkForUpdates, installUpdate } from "./updates";
 import { closeOtherTabsAction, requestClosePane, requestCloseSession, requestCloseTab } from "./closing";
 import { shellChoices } from "./shell";
-import { setSidebarVisible, sidebarOpen } from "../workspace/Sidebar";
+import { moveTabsAbove, setSidebarVisible, sidebarOpen } from "../workspace/Sidebar";
 import { pluginActions, pluginState, reloadPlugins, runPluginAction } from "./plugins";
 
 export type CommandGroup = "Window" | "App" | "Session" | "Tab" | "Pane" | "Find" | "View" | "Edit" | "Plugins";
@@ -363,7 +363,7 @@ export function keysOf(c: Command): string[] {
 /** Between the tabs above the panes and the sidebar on its side (Left
  * unless it was Right). */
 function toggleToolbarLayout() {
-  if (sidebarOpen()) setSetting("toolbarLayout", "above");
+  if (sidebarOpen()) moveTabsAbove();
   else setSidebarVisible(true);
 }
 
