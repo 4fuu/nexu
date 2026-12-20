@@ -102,7 +102,9 @@ test("the sidebar shows by default: sessions with their tabs; it hides and comes
 });
 
 test("splitting from the pane header adds a pane; zoom and close become available", async () => {
-  const app = await start({ toolbarLayout: "below", closeConfirm: "never" });
+  // A current revision keeps Below, which puts the window controls in the
+  // top-right pane's header; older saved layouts rewrite it to Above.
+  const app = await start({ toolbarLayout: "below", closeConfirm: "never", revision: 8 });
   await app.waitFor("id:pane-header", { timeout: 10000 });
   // One pane: splitting stays; zoom and close are not rendered at all.
   expect(app.shows("label:Split Right (Ctrl+Shift+D)")).toBe(true);
@@ -116,7 +118,9 @@ test("splitting from the pane header adds a pane; zoom and close become availabl
   // the two hidden buttons.
   const splitDown = app.layout("label:Split Down (Ctrl+Shift+E)")!;
   const controls = app.layout("id:window-controls")!;
-  expect(controls.x - (splitDown.x + splitDown.width)).toBeLessThan(16);
+  const gap = controls.x - (splitDown.x + splitDown.width);
+  expect(gap).toBeGreaterThanOrEqual(0);
+  expect(gap).toBeLessThan(16);
 
   await app.press("label:Split Right (Ctrl+Shift+D)");
   // Two panes; the focused one (the new one) shows its buttons, Zoom and
