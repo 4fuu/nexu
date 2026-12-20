@@ -199,7 +199,7 @@ enum EmuCmd {
     Output(Vec<u8>),
     Attach { client: ClientId, tx: FrameTx },
     Detach { client: ClientId },
-    Resize { cols: u16, rows: u16 },
+    Resize { cols: u16, rows: u16, cell: Option<(u16, u16)> },
     Clear { screen: bool },
     Format { format: TextFormat, reply: Sender<Result<String, String>> },
 }
@@ -218,7 +218,10 @@ struct Pane {
     program_title: Option<String>,
     last_output: Instant,
     /// Each client's declared size, so ownership can move back.
-    sizes: HashMap<ClientId, (u16, u16)>,
+    sizes: HashMap<ClientId, Size>,
+    /// The owner's cell size in pixels; `None` for an owner on protocol 6,
+    /// which gets the default.
+    cell: Option<(u16, u16)>,
     command: Vec<String>,
     /// The initial executable name (shell) spawned for the pane; used as the
     /// fallback when live foreground process inspection returns nothing.
@@ -347,7 +350,7 @@ impl State {
         let frame = encode(&ServerMsg::Model(model.clone()));
         let mut legacy: HashMap<u32, Frame> = HashMap::new();
         for c in self.clients.values() {
-            if c.protocol != PROTOCOL_VERSION {
+            if c.protocol < MODEL_PROTOCOL {
                 let f = legacy
                     .entry(c.protocol)
                     .or_insert_with(|| Arc::new(crate::proto::legacy::model_frame(&model, c.protocol).unwrap_or_default()));
@@ -397,6 +400,10 @@ impl State {
         strip_legacy_pane_env(&mut cmd);
         cmd.env("TERM_PROGRAM", "Nexu");
         cmd.env("TERM_PROGRAM_VERSION", VERSION);
+        #[cfg(target_os = "macos")]
+        if let Some(lang) = default_lang() {
+            cmd.env("LANG", lang);
+        }
         cmd.env("NEXU_PANE_ID", id.to_string());
         cmd.env("NEXU", "1");
         // Nexu's `rex` command, for Rex plugins' programs (`rex do …`).
@@ -458,6 +465,7 @@ impl State {
                 program_title: None,
                 last_output: Instant::now(),
                 sizes: HashMap::new(),
+                cell: None,
                 command,
                 start_program: program,
                 start_cwd: cwd,
@@ -1083,12 +1091,18 @@ impl State {
         let _ = p.emu.send(EmuCmd::Attach { client, tx });
     }
 
-    fn resize(&mut self, client: ClientId, pane: PaneId, cols: u16, rows: u16) {
-        let (cols, rows) = (cols.clamp(2, 1000), rows.clamp(1, 500));
+    /// `cell` is the client's cell size in pixels; `None` from a client
+    /// on protocol 6, which does not give one.
+    fn resize(&mut self, client: ClientId, pane: PaneId, cols: u16, rows: u16, cell: Option<(u16, u16)>) {
+        let size = Size {
+            cols: cols.clamp(2, 1000),
+            rows: rows.clamp(1, 500),
+            cell: cell.map(|(w, h)| (w.clamp(1, 1000), h.clamp(1, 1000))),
+        };
         let Some(p) = self.panes.get_mut(&pane) else {
             return;
         };
-        p.sizes.insert(client, (cols, rows));
+        p.sizes.insert(client, size);
         // The owner's size applies; a client becomes owner when nobody is.
         if p.info.owner.is_none() || !self.clients.contains_key(&p.info.owner.unwrap_or(0)) {
             p.info.owner = Some(client);
@@ -1096,7 +1110,7 @@ impl State {
         if p.info.owner != Some(client) {
             return;
         }
-        apply_size(p, cols, rows);
+        apply_size(p, size);
         self.touch();
     }
 
@@ -1107,8 +1121,8 @@ impl State {
         // Typing takes ownership of the size.
         if p.info.owner != Some(client) {
             p.info.owner = Some(client);
-            if let Some(&(c, r)) = p.sizes.get(&client) {
-                apply_size(p, c, r);
+            if let Some(&size) = p.sizes.get(&client) {
+                apply_size(p, size);
             }
             self.dirty = true;
         }
@@ -1125,9 +1139,9 @@ impl State {
             if p.info.owner == Some(client) {
                 // Hand the size to another client that declared one.
                 p.info.owner = None;
-                if let Some((&other, &(c, r))) = p.sizes.iter().next() {
+                if let Some((&other, &size)) = p.sizes.iter().next() {
                     p.info.owner = Some(other);
-                    apply_size(p, c, r);
+                    apply_size(p, size);
                 }
             }
         }
@@ -1135,14 +1149,26 @@ impl State {
     }
 }
 
-fn apply_size(p: &mut Pane, cols: u16, rows: u16) {
-    if p.info.cols == cols && p.info.rows == rows {
+/// A size a client declared for a pane.
+#[derive(Clone, Copy)]
+struct Size {
+    cols: u16,
+    rows: u16,
+    cell: Option<(u16, u16)>,
+}
+
+fn apply_size(p: &mut Pane, Size { cols, rows, cell }: Size) {
+    // A client without a cell size (protocol 6) reports the mouse in its own
+    // units, which the default cell matches, as before.
+    if p.info.cols == cols && p.info.rows == rows && p.cell == cell {
         return;
     }
     p.info.cols = cols;
     p.info.rows = rows;
-    let _ = p.emu.send(EmuCmd::Resize { cols, rows });
-    let _ = p.master.resize(PtySize { rows, cols, pixel_width: 0, pixel_height: 0 });
+    p.cell = cell;
+    let _ = p.emu.send(EmuCmd::Resize { cols, rows, cell });
+    let (pixel_width, pixel_height) = cell.map_or((0, 0), |(w, h)| (cols.saturating_mul(w), rows.saturating_mul(h)));
+    let _ = p.master.resize(PtySize { rows, cols, pixel_width, pixel_height });
 }
 
 fn list_dir(path: &str) -> Result<DirListing, String> {
@@ -1214,7 +1240,9 @@ fn pane_emulator(
             EmuCmd::Detach { client } => {
                 subscribers.remove(&client);
             }
-            EmuCmd::Resize { cols, rows } => {
+            EmuCmd::Resize { cols, rows, cell } => {
+                let (w, h) = cell.unwrap_or(crate::emu::DEFAULT_CELL);
+                emu.set_cell_size(w, h);
                 emu.resize(cols, rows);
                 let frame = encode(&ServerMsg::Resized { pane, cols, rows });
                 subscribers.retain(|_, tx| tx.send(frame.clone()));
@@ -1260,7 +1288,9 @@ fn handle_other(pane: PaneId, emu: &mut Emulator, subscribers: &mut HashMap<Clie
         EmuCmd::Detach { client } => {
             subscribers.remove(&client);
         }
-        EmuCmd::Resize { cols, rows } => {
+        EmuCmd::Resize { cols, rows, cell } => {
+            let (w, h) = cell.unwrap_or(crate::emu::DEFAULT_CELL);
+            emu.set_cell_size(w, h);
             emu.resize(cols, rows);
             let frame = encode(&ServerMsg::Resized { pane, cols, rows });
             subscribers.retain(|_, tx| tx.send(frame.clone()));
@@ -1588,6 +1618,80 @@ fn foreground_program(master: &(dyn MasterPty + Send)) -> Option<String> {
     if name.is_empty() { None } else { Some(name.to_owned()) }
 }
 
+/// The `LANG` panes get when Nex has no locale, as when it starts from the
+/// Dock: the system's language in UTF-8, as Rex and Terminal set. Without it,
+/// `pbcopy` reads UTF-8 as Mac Roman and `❯` becomes `‚ùØ`.
+#[cfg(target_os = "macos")]
+fn default_lang() -> Option<&'static str> {
+    static LANG: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    LANG.get_or_init(|| {
+        let set = |k: &str| std::env::var_os(k).is_some_and(|v| !v.is_empty());
+        if set("LANG") || set("LC_ALL") || set("LC_CTYPE") {
+            return None;
+        }
+        let system = system_locale();
+        Some(utf8_locale(system.as_ref().map(|(l, r)| (l.as_str(), r.as_str()))))
+    })
+    .as_deref()
+}
+
+/// The system's language and region codes, as `("fr", "FR")`.
+#[cfg(target_os = "macos")]
+fn system_locale() -> Option<(String, String)> {
+    use std::ffi::{CStr, c_char, c_void};
+    #[link(name = "CoreFoundation", kind = "framework")]
+    unsafe extern "C" {
+        static kCFLocaleLanguageCode: *const c_void;
+        static kCFLocaleCountryCode: *const c_void;
+        fn CFLocaleCopyCurrent() -> *const c_void;
+        fn CFLocaleGetValue(locale: *const c_void, key: *const c_void) -> *const c_void;
+        fn CFStringGetCString(s: *const c_void, buf: *mut c_char, size: isize, encoding: u32) -> u8;
+        fn CFRelease(cf: *const c_void);
+    }
+    const UTF8: u32 = 0x0800_0100;
+    let string = |s: *const c_void| -> Option<String> {
+        if s.is_null() {
+            return None;
+        }
+        let mut buf = [0 as c_char; 64];
+        // SAFETY: `s` is a CFString; the call writes at most `buf.len()` bytes, NUL included.
+        if unsafe { CFStringGetCString(s, buf.as_mut_ptr(), buf.len() as isize, UTF8) } == 0 {
+            return None;
+        }
+        // SAFETY: on success `buf` holds a NUL-terminated string.
+        unsafe { CStr::from_ptr(buf.as_ptr()) }.to_str().ok().map(str::to_owned)
+    };
+    // SAFETY: the values belong to `locale` and are read before it is released.
+    unsafe {
+        let locale = CFLocaleCopyCurrent();
+        if locale.is_null() {
+            return None;
+        }
+        let lang = string(CFLocaleGetValue(locale, kCFLocaleLanguageCode));
+        let region = string(CFLocaleGetValue(locale, kCFLocaleCountryCode));
+        CFRelease(locale);
+        lang.zip(region)
+    }
+}
+
+/// `fr_FR.UTF-8` when the C library has that locale (it has no `en_FR`),
+/// else `en_US.UTF-8`.
+#[cfg(target_os = "macos")]
+fn utf8_locale(lang_region: Option<(&str, &str)>) -> String {
+    if let Some((lang, region)) = lang_region {
+        let name = format!("{lang}_{region}.UTF-8");
+        if let Ok(c) = std::ffi::CString::new(name.as_str()) {
+            // SAFETY: `c` is NUL-terminated; a locale it returns is freed at once.
+            let loc = unsafe { libc::newlocale(libc::LC_CTYPE_MASK, c.as_ptr(), std::ptr::null_mut()) };
+            if !loc.is_null() {
+                unsafe { libc::freelocale(loc) };
+                return name;
+            }
+        }
+    }
+    "en_US.UTF-8".into()
+}
+
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
 fn foreground_program(_master: &(dyn MasterPty + Send)) -> Option<String> {
     None
@@ -1803,8 +1907,7 @@ fn serve_client(state: Arc<Mutex<State>>, stream: TcpStream) {
             return;
         }
     }
-    let legacy = protocol != PROTOCOL_VERSION;
-    if legacy && !LEGACY_PROTOCOLS.contains(&protocol) {
+    if protocol != PROTOCOL_VERSION && !LEGACY_PROTOCOLS.contains(&protocol) {
         reject(&mut writer, &format!("Protocol {protocol} is not supported; the server speaks {PROTOCOL_VERSION}."));
         return;
     }
@@ -1816,7 +1919,7 @@ fn serve_client(state: Arc<Mutex<State>>, stream: TcpStream) {
         let mut info = st.info.clone();
         info.clients = st.clients.len() as u32;
         let _ = tx.send(encode(&ServerMsg::Welcome { client: id, info }));
-        let model = if legacy {
+        let model = if protocol < MODEL_PROTOCOL {
             Arc::new(crate::proto::legacy::model_frame(&st.model(), protocol).unwrap_or_default())
         } else {
             encode(&ServerMsg::Model(st.model()))
@@ -1875,7 +1978,10 @@ fn serve_client(state: Arc<Mutex<State>>, stream: TcpStream) {
                 }
             }
             ClientMsg::Input { pane, data } => st.input(client, pane, data),
-            ClientMsg::Resize { pane, cols, rows } => st.resize(client, pane, cols, rows),
+            ClientMsg::Resize { pane, cols, rows } => st.resize(client, pane, cols, rows, None),
+            ClientMsg::ResizeWithCell { pane, cols, rows, cell_width, cell_height } => {
+                st.resize(client, pane, cols, rows, Some((cell_width, cell_height)))
+            }
             ClientMsg::Ping { nonce } => st.send_to(client, &ServerMsg::Pong { nonce }),
         }
     }
