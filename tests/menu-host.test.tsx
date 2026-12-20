@@ -26,12 +26,13 @@ test("a closing menu fades in place and releases input immediately", async () =>
   const menu = app.layout("role:menu")!;
   expect(row.x).toBeGreaterThan(200);
   expect(menu.width).toBe(320);
+  expect(app.shows("id:a-menu-scrim")).toBe(true);
 
   // The scrim takes the outside press, closing the menu without pressing
   // the button under it.
   await app.press("id:bg-press");
   expect(app.texts()).toContain("pressed: 0");
-  expect(app.shows("id:a-scrim")).toBe(false);
+  expect(app.shows("id:a-menu-scrim")).toBe(false);
   expect(app.shows("id:a-Alpha-one")).toBe(true);
   // The closing popup keeps its anchor and width while it fades.
   expect(samePlace(app.layout("id:a-Alpha-one")!, row)).toBe(true);
