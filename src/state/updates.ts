@@ -20,11 +20,9 @@ import { confirmClose, settingsOpen } from "./ui";
 export type UpdateState =
   /** A development run, or a build without an updater: nothing to check. */
   | { kind: "unavailable" }
-  /** Managed by Scoop: it checks for a newer version, but only
+  /** Managed by Scoop: a newer version was found, but only
    * `scoop update nexu` upgrades it and no download or install is offered. */
-  | { kind: "scoop"; status: "idle" | "checking" | "upToDate" }
-  | { kind: "scoop"; status: "available"; version: string }
-  | { kind: "scoop"; status: "error"; message: string }
+  | { kind: "scoop"; version: string }
   | { kind: "idle" }
   | { kind: "checking" }
   | { kind: "upToDate" }
@@ -39,8 +37,6 @@ export const updateState = signal<UpdateState>({ kind: "idle" });
 
 /** Whether the person is to be told: they asked, or an update is ready. */
 const telling = signal(false);
-/** A dismissed Scoop version: later background checks stay quiet for it. */
-let dismissedScoopVersion: string | null = null;
 
 export interface UpdateNotice {
   text: string;
@@ -52,7 +48,11 @@ export interface UpdateNotice {
 }
 
 export const SCOOP_HINT = "Run scoop update nexu to update Nexu.";
-/** The notice and Settings line for a newer Scoop-managed version. */
+/** The compact notice line for a newer Scoop-managed version. */
+export function scoopNoticeText(version: string): string {
+  return `${version} · scoop update nexu`;
+}
+/** The Settings line for a newer Scoop-managed version. */
 export function scoopAvailableText(version: string): string {
   return `Nexu ${version} is available. ${SCOOP_HINT}`;
 }
@@ -77,8 +77,7 @@ export const updateNotice = computed((): UpdateNotice | null => {
         action: "Relaunch Now",
       };
     case "scoop":
-      if (s.status !== "available") return null;
-      return { text: scoopAvailableText(s.version), busy: false, ready: false };
+      return { text: scoopNoticeText(s.version), busy: false, ready: false };
     default:
       return null;
   }
@@ -86,7 +85,7 @@ export const updateNotice = computed((): UpdateNotice | null => {
 
 export const dismissUpdateNotice = () => {
   const s = updateState();
-  if (s.kind === "scoop" && s.status === "available") dismissedScoopVersion = s.version;
+  if (s.kind === "scoop") setSetting("dismissedScoopVersion", s.version);
   telling.set(false);
 };
 
@@ -159,38 +158,8 @@ export function startUpdates() {
     updateState.set({ kind: "unavailable" });
     return;
   }
-  if (isScoopInstall()) updateState.set({ kind: "scoop", status: "idle" });
   setTimeout(() => void checkForUpdates({ quiet: true }), 8000);
   setInterval(() => void checkForUpdates({ quiet: true }), INTERVAL);
-}
-
-async function checkScoopForUpdates(quiet: boolean): Promise<void> {
-  if (!updatesAvailableHere()) {
-    updateState.set({ kind: "unavailable" });
-    if (!quiet) {
-      showToast({ kind: "info", title: "Updates are disabled in this build", body: "This build has no update source configured." }, 3500);
-    }
-    return;
-  }
-  busy = true;
-  updateState.set({ kind: "scoop", status: "checking" });
-  try {
-    const found = await checkForUpdate();
-    setSetting("lastUpdateCheck", Date.now());
-    if (!found) {
-      updateState.set({ kind: "scoop", status: "upToDate" });
-      if (!quiet) showToast({ kind: "success", title: "Nexu is up to date" }, 2500);
-      return;
-    }
-    updateState.set({ kind: "scoop", status: "available", version: found.version });
-    if (!quiet || found.version !== dismissedScoopVersion) telling.set(true);
-  } catch (e) {
-    const message = e instanceof Error ? e.message : String(e);
-    updateState.set({ kind: "scoop", status: "error", message });
-    if (!quiet) showToast({ kind: "error", title: "Couldn't check for updates", body: message }, 5000);
-  } finally {
-    busy = false;
-  }
 }
 
 /**
@@ -200,10 +169,6 @@ async function checkScoopForUpdates(quiet: boolean): Promise<void> {
  */
 export async function checkForUpdates(opts: { quiet?: boolean } = {}): Promise<void> {
   if (busy) return;
-  if (isScoopInstall()) {
-    await checkScoopForUpdates(opts.quiet ?? false);
-    return;
-  }
   const st = updateState();
   // A downloaded update stays ready; checking again would only find it again.
   if (st.kind === "ready" || st.kind === "downloading") {
@@ -225,6 +190,11 @@ export async function checkForUpdates(opts: { quiet?: boolean } = {}): Promise<v
     if (!found) {
       updateState.set({ kind: "upToDate" });
       if (!opts.quiet) showToast({ kind: "success", title: "Nexu is up to date" }, 2500);
+      return;
+    }
+    if (isScoopInstall()) {
+      updateState.set({ kind: "scoop", version: found.version });
+      if (!opts.quiet || found.version !== settings().dismissedScoopVersion) telling.set(true);
       return;
     }
     if (found.canInstall && settings().autoDownloadUpdates) {

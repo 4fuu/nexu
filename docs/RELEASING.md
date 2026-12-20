@@ -262,17 +262,19 @@ from `Nex.executablePath()`, the running app executable path. It does not use
 elsewhere, or a host with the server under another path cannot make a
 non-Scoop install look Scoop-managed (and vice versa). Scoop installs use the
 same signed manifest check at launch, every four hours, and from manual
-checks, but updates stay notify-only: a newer version shows
-`Nexu <version> is available. Run scoop update nexu to update Nexu.` with no
-update action button. Dismissing that notice suppresses repeat background
-notices for the same version; a newer version or a manual check can show it
-again, while background checks stay silent when up to date or on failure.
-Download, install-on-quit, release-page opening, restart, and manual
-self-replacement remain disabled; automatic download and install settings are
-always disabled for Scoop installs and are not rewritten. This check does not
-rely on `canInstall`, because a per-user Scoop directory is writable. The
-app's own `Nexu.exe`, `nexud.exe`, shortcut and command never overwrite Nex's
-Scoop install, shortcut, or shim.
+checks, but updates stay notify-only: a newer version shows the compact
+notice `<version> · scoop update nexu` (Settings keeps the detailed
+`Nexu <version> is available. Run scoop update nexu to update Nexu.` line)
+with no update action button. Dismissing that notice stores the version in
+settings, suppressing repeat background notices for the same version across
+restarts; a newer version or a manual check can show it again, while
+background checks stay silent when up to date or on failure. Download,
+install-on-quit, release-page opening, restart, and manual self-replacement
+remain disabled; automatic download and install settings are always disabled
+for Scoop installs and are not rewritten. This check does not rely on
+`canInstall`, because a per-user Scoop directory is writable. The app's own
+`Nexu.exe`, `nexud.exe`, shortcut and command never overwrite Nex's Scoop
+install, shortcut, or shim.
 
 This repository is also the reviewable Scoop bucket source: after a pushed
 tag is published, the `bucket` workflow job proposes `bucket/nexu.json` in a
@@ -293,10 +295,12 @@ artifact and copy it to `bucket/nexu.json` on a branch for review.
 
 - `src/state/updates.ts` disables updates when no updater is configured.
 - Scoop installs still run the signed manifest check, but only notify the
-  available version and `scoop update nexu`; they never call download, open a
-  release page, install, restart, or run commands, and their automatic
-  download/install controls stay disabled without changing saved preferences.
-  Detection follows the app executable path only.
+  available version with the compact `<version> · scoop update nexu` notice
+  and detailed Settings line; they never call download, open a release page,
+  install, restart, or run commands. Their automatic download/install controls
+  stay disabled without changing saved automatic-update preferences, and a
+  dismissed version is persisted in settings so background checks stay quiet
+  across restarts. Detection follows the app executable path only.
 - Manual fallback for an update this run cannot install always opens
   `https://github.com/4fuu/nexu/releases/latest`, not a manifest-provided URL.
 - The ready notice no longer promises that tabs or sessions are lossless.
@@ -336,10 +340,11 @@ failures.
 `tests/update-notice.test.tsx` covers the update UI, fixed release-page
 fallback, unconfigured builds, Scoop detection from the app executable with
 mismatched server paths, Scoop notify-only startup/scheduled/manual checks,
-dismissal suppression for the same version, silent background no-update and
-failure paths, disabled Scoop automatic controls without preference changes,
-no Scoop download/open/install/restart calls, and embedded/detached server
-install behavior.
+compact Scoop notice and detailed Settings line, dismissal suppression for
+the same version across background checks and restarts, silent background
+no-update and failure paths, disabled Scoop automatic controls without
+preference changes, no Scoop download/open/install/restart calls, and
+embedded/detached server install behavior.
 
 A full local packaging check can copy the repo `nsh.json` into a scratch app,
 inject a throwaway test key with `scripts/release/prepare.mjs`, run

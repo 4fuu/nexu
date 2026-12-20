@@ -135,8 +135,7 @@ test("a Scoop install checks at startup and shows the version with the Scoop com
   await app.clock!.runFor(8000);
   await app.waitFor("id:update-notice");
   expect(checks).toBe(1);
-  expect(app.texts().some((text) => text.includes("Nexu 9.9.10 is available"))).toBe(true);
-  expect(app.texts().some((text) => text.includes("scoop update nexu"))).toBe(true);
+  expect(app.texts().some((text) => text.includes("9.9.10 · scoop update nexu"))).toBe(true);
   expect(app.shows("id:update-notice-action")).toBe(false);
   await app.press("id:update-notice-close");
   expect(app.shows("id:update-notice")).toBe(false);
@@ -162,18 +161,59 @@ test("a dismissed Scoop version stays quiet in background checks until a newer o
   await app.press("id:update-notice-close");
   expect(app.shows("id:update-notice")).toBe(false);
 
-  await app.clock!.runFor(4 * 60 * 60 * 1000);
+  await app.clock!.fastForward(4 * 60 * 60 * 1000);
   expect(checks).toBe(2);
   expect(app.shows("id:update-notice")).toBe(false);
 
   found = { ...UPDATE, version: "9.9.11" };
-  await app.clock!.runFor(4 * 60 * 60 * 1000);
+  await app.clock!.fastForward(4 * 60 * 60 * 1000);
   expect(checks).toBe(3);
   await app.waitFor("id:update-notice");
-  expect(app.texts().some((text) => text.includes("Nexu 9.9.11 is available"))).toBe(true);
-  expect(app.texts().some((text) => text.includes("scoop update nexu"))).toBe(true);
+  expect(app.texts().some((text) => text.includes("9.9.11 · scoop update nexu"))).toBe(true);
   expect(app.openedUrls()).toEqual([]);
   expect(calls).toEqual([]);
+}, 60000);
+
+test("a dismissed Scoop version stays quiet after restarting while manual checks still show it", async () => {
+  let checks = 0;
+  const first = await startWith({
+    settings: { autoDownloadUpdates: true, autoInstallUpdates: true },
+    executablePath: SCOOP_EXE,
+    clock: true,
+    checkForUpdate: () => {
+      checks++;
+      return UPDATE;
+    },
+  });
+  await first.app.clock!.runFor(8000);
+  await first.app.waitFor("id:update-notice");
+  await first.app.press("id:update-notice-close");
+  await first.app.clock!.fastForward(200);
+  await first.app.waitUntil(() => JSON.parse(first.app.storage()["nexu.settings.v1"] ?? "{}").dismissedScoopVersion === "9.9.10", { timeout: 5000 });
+  const saved = JSON.parse(first.app.storage()["nexu.settings.v1"] ?? "{}");
+  expect(saved.dismissedScoopVersion).toBe("9.9.10");
+  first.app.dispose();
+
+  let restartedChecks = 0;
+  const second = await startWith({
+    settings: saved,
+    executablePath: SCOOP_EXE,
+    clock: true,
+    checkForUpdate: () => {
+      restartedChecks++;
+      return UPDATE;
+    },
+  });
+  await second.app.clock!.runFor(8000);
+  expect(restartedChecks).toBe(1);
+  expect(second.app.shows("id:update-notice")).toBe(false);
+
+  await openUpdatesInPalette(second.app);
+  await second.app.waitFor("id:update-notice");
+  expect(restartedChecks).toBe(2);
+  expect(second.app.texts().some((text) => text.includes("9.9.10 · scoop update nexu"))).toBe(true);
+  expect(second.app.openedUrls()).toEqual([]);
+  expect(second.calls).toEqual([]);
 }, 60000);
 
 test("Scoop Settings checks manually and keeps automatic updates disabled without changing preferences", async () => {
@@ -199,8 +239,8 @@ test("Scoop Settings checks manually and keeps automatic updates disabled withou
   await app.press("id:update-check");
   await app.waitFor("id:update-notice", { timeout: 10000 });
   expect(checks).toBe(before + 1);
-  expect(app.texts().some((text) => text.includes("Nexu 9.9.10 is available"))).toBe(true);
-  expect(app.texts().some((text) => text.includes("scoop update nexu"))).toBe(true);
+  expect(app.texts().some((text) => text.includes("9.9.10 · scoop update nexu"))).toBe(true);
+  expect(app.texts().some((text) => text.includes("Nexu 9.9.10 is available. Run scoop update nexu to update Nexu."))).toBe(true);
   expect(app.shows("id:update-notice-action")).toBe(false);
   expect(app.shows("id:update-install")).toBe(false);
   expect(app.shows("id:update-download")).toBe(false);
@@ -237,6 +277,7 @@ test("manual Scoop checks can show a dismissed version again and report up to da
   await openUpdatesInPalette(app);
   await app.waitFor("id:update-notice");
   expect(checks).toBe(2);
+  expect(app.texts().some((text) => text.includes("9.9.10 · scoop update nexu"))).toBe(true);
 
   found = null;
   await openUpdatesInPalette(app);
@@ -256,7 +297,7 @@ test("background Scoop checks stay silent when there is no update", async () => 
     },
   });
   await app.clock!.runFor(8000);
-  await app.clock!.runFor(4 * 60 * 60 * 1000);
+  await app.clock!.fastForward(4 * 60 * 60 * 1000);
   expect(checks).toBe(2);
   expect(app.shows("id:update-notice")).toBe(false);
   expect(app.shows("id:toast")).toBe(false);
