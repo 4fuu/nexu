@@ -8,7 +8,7 @@
 // here: there is no toolbar above the panes, which start at the window's
 // top.
 
-import { cleanup, computed, LayoutAnimation, platform, Scroll, signal, Text, View, type ViewRef } from "nsh";
+import { cleanup, computed, LayoutAnimation, platform, reduceMotion, Scroll, signal, Text, View, type ViewRef } from "nsh";
 import { registerTabTarget, tabDropKey } from "../state/paneDrag";
 import { TitleBar } from "nsh/base";
 import { currentWindow, Menu } from "nsh/desktop";
@@ -17,7 +17,7 @@ import { currentSessionId, currentTab, paneInfo, sessions } from "../nex/client"
 import type { SessionInfo, TabInfo } from "../nex/types";
 import { requestCloseSession, requestCloseTab } from "../state/closing";
 import { bindingsOf, commandsById, openSettings } from "../state/commands";
-import { setSetting, settings } from "../state/settings";
+import { setSetting, settings, type ToolbarLayout } from "../state/settings";
 import { shellChoices } from "../state/shell";
 import { openPalette, overlay, ownWindowControls, terminalFocused, terminalRef, windowMaximized } from "../state/ui";
 import { color, colorTransition, closeWindowMenuFor, drawnMenus, duration, glassOn, IconButton, MenuItem, MenuSeparator, motion, openMeasuredWindowMenu, openWindowMenu, popupMenuWidth, selectedGlass, sidebarBevel, translucent, WindowControls, shortcutLabel, StatusDot, TabIconStack } from "../ui";
@@ -48,56 +48,94 @@ export const sidebarOpen = computed(() => {
  * leftward on the right. */
 const widening = (dx: number) => (sidebarSide() === "right" ? -dx : dx);
 
-/** Whether the sidebar is drawn open: its width slides to and from 0 around
- * the setting's change (closing slides it out, then the layout switches;
- * opening switches the layout with it closed, then slides it in). */
-const expanded = signal(true);
+/** Hidden in a bar layout, the sidebar keeps its content until the slide out
+ * ends; then it is unmounted so no hidden controls remain in the tree. */
+const closingSidebar = signal(false);
+let hideContentTimer: ReturnType<typeof setTimeout> | null = null;
+let hideContentGeneration = 0;
+
+/** How long the sidebar's slide lasts: none with animation off or reduced motion. */
+function slideDuration(): number {
+  return reduceMotion() ? 0 : duration(motion.sheet);
+}
+
+/** Slides the next layout change: the sidebar's width and the panes beside it
+ * move together from the frames on screen. */
+function slideSidebar(ms: number): void {
+  if (ms > 0) {
+    LayoutAnimation.configureNext({
+      duration: ms,
+      update: { type: "easeInEaseOut", duration: ms },
+    });
+  }
+}
+
+function cancelHideContent(): void {
+  hideContentGeneration++;
+  if (hideContentTimer != null) {
+    clearTimeout(hideContentTimer);
+    hideContentTimer = null;
+  }
+  if (closingSidebar()) closingSidebar.set(false);
+}
+
+function holdContentForClose(ms: number): void {
+  cancelHideContent();
+  if (ms <= 0 || !sidebarOpen()) return;
+  closingSidebar.set(true);
+  const generation = hideContentGeneration;
+  hideContentTimer = setTimeout(() => {
+    if (generation !== hideContentGeneration) return;
+    hideContentTimer = null;
+    if (closingSidebar()) closingSidebar.set(false);
+  }, ms + 40);
+}
 
 /** Shows or hides the sidebar, sliding. Shown from a bar layout (Above or
  * Below), it comes in on the left. */
 export function setSidebarVisible(visible: boolean): void {
-  if (visible && !sidebarOpen()) {
-    const l = settings().toolbarLayout;
-    if (l === "above" || l === "below") {
-      setSetting("toolbarLayout", "left");
-      if (settings().sidebarVisible) {
-        // Already marked visible: slide in from closed.
-        expanded.set(false);
-        setTimeout(() => {
-          LayoutAnimation.configureNext(LayoutAnimation.create(duration(motion.sheet), "easeInEaseOut", "opacity"));
-          expanded.set(true);
-        }, 16);
-        return;
-      }
-    }
-  }
-  if (visible === settings().sidebarVisible) return;
-  const ms = duration(motion.sheet);
-  const slide = () => LayoutAnimation.configureNext(LayoutAnimation.create(ms, "easeInEaseOut", "opacity"));
-  if (ms === 0) {
-    expanded.set(visible);
-    setSetting("sidebarVisible", visible);
+  const s = settings();
+  if (visible) {
+    const bar = s.toolbarLayout === "above" || s.toolbarLayout === "below";
+    if (!bar && s.sidebarVisible) return;
+    const ms = slideDuration();
+    cancelHideContent();
+    slideSidebar(ms);
+    if (bar) setSetting("toolbarLayout", "left");
+    if (!s.sidebarVisible) setSetting("sidebarVisible", true);
     return;
   }
-  if (!visible) {
-    // Once it has slid out (a timer too: the end is not promised).
-    let done = false;
-    const finish = () => {
-      if (done) return;
-      done = true;
-      setSetting("sidebarVisible", false);
-    };
-    LayoutAnimation.configureNext(LayoutAnimation.create(ms, "easeInEaseOut", "opacity"), finish);
-    expanded.set(false);
-    setTimeout(finish, ms + 40);
-  } else {
-    expanded.set(false);
-    setSetting("sidebarVisible", true);
-    setTimeout(() => {
-      slide();
-      expanded.set(true);
-    }, 16);
+  if (!s.sidebarVisible) return;
+  if (sidebarOpen()) {
+    const ms = slideDuration();
+    holdContentForClose(ms);
+    slideSidebar(ms);
   }
+  setSetting("sidebarVisible", false);
+}
+
+/** Changes the toolbar layout, sliding when the sidebar moves with it. */
+export function setToolbarLayout(layout: ToolbarLayout): void {
+  const s = settings();
+  const sidebar = layout === "left" || layout === "right";
+  if (s.toolbarLayout === layout && (!sidebar || s.sidebarVisible)) return;
+  const ms = slideDuration();
+  if (sidebar) {
+    cancelHideContent();
+    // Switching sides moves the sidebar across the window: snap that rather
+    // than sliding it through the panes.
+    if ((s.toolbarLayout === "right") === (layout === "right")) slideSidebar(ms);
+    if (s.toolbarLayout !== layout) setSetting("toolbarLayout", layout);
+    if (!s.sidebarVisible) setSetting("sidebarVisible", true);
+    return;
+  }
+  if (sidebarOpen() && sidebarSide() === "left") {
+    holdContentForClose(ms);
+    slideSidebar(ms);
+  } else {
+    cancelHideContent();
+  }
+  if (s.toolbarLayout !== layout) setSetting("toolbarLayout", layout);
 }
 
 /** The sidebar's width now. */
@@ -163,7 +201,7 @@ function TabRow(props: { session: SessionInfo; tab: TabInfo; index: number }) {
   let menuId: number | null = null;
   let cancelMeasure: (() => void) | null = null;
   const dropKey = `sidebar-tab-${props.tab.id}`;
-  cleanup(registerTabTarget(dropKey, props.tab.id, () => el));
+  cleanup(registerTabTarget(dropKey, props.tab.id, () => (sidebarOpen() ? el : null)));
   cleanup(() => {
     cancelMeasure?.();
     if (menuId != null) closeWindowMenuFor(windowId, menuId, "unmount");
@@ -351,10 +389,13 @@ function SessionGroup(props: { session: SessionInfo; index: number }) {
 
 export function SessionSidebar() {
   const right = () => sidebarSide() === "right";
-  // Hidden, it stays in the layout (Compact) at no width.
-  const shown = () => expanded() && settings().sidebarVisible;
+  const shown = () => sidebarOpen();
+  const compactSide = () =>
+    settings().paneStyle === "compact" && (settings().toolbarLayout === "left" || settings().toolbarLayout === "right");
+  const contentShown = () => compactSide() || shown() || closingSidebar();
   let listEl: any;
-  cleanup(registerTabTarget("sidebar-bar", null, () => listEl));
+  cleanup(registerTabTarget("sidebar-bar", null, () => (shown() ? listEl : null)));
+  cleanup(() => cancelHideContent());
   // Narrowed, the title bar drops secondary buttons (Activity, then Command
   // Palette) instead of clipping + against the sidebar's edge.
   const titleRoom = () =>
@@ -367,88 +408,95 @@ export function SessionSidebar() {
       // Compact panes start at Rex's two-line bevel divider (on the side
       // toward them); comfortable ones float apart.
       class="h-full overflow-hidden"
-      style={{ width: shown() ? sidebarWidth() : 0 }}
+      accessibilityElementsHidden={!shown()}
+      style={{ width: shown() ? sidebarWidth() : 0, pointerEvents: shown() ? undefined : "none" }}
     >
-      {/* Its content keeps its width against the window's edge, so as the
-          sidebar narrows it slides out toward that edge rather than
-          squeezing. */}
-      <View class={`absolute top-0 bottom-0 ${right() ? "left-0" : "right-0"}`} style={{ width: sidebarWidth() }}>
-      {/* On the right off macOS, the window's own buttons sit above it, at
-          the window's top right corner. */}
-      {right() && ownWindowControls ? (
-        <TitleBar class="h-[32px]">
-          <View class="flex-1 h-full flex-row">
+      {contentShown() ? (
+        // Its content keeps its width against the window's edge, so as the
+        // sidebar narrows it slides out toward that edge rather than
+        // squeezing.
+        <View class={`absolute top-0 bottom-0 ${right() ? "left-0" : "right-0"}`} style={{ width: sidebarWidth() }}>
+          {/* On the right off macOS, the window's own buttons sit above it, at
+              the window's top right corner. */}
+          {right() && ownWindowControls ? (
+            <TitleBar class="h-[32px]">
+              <View class="flex-1 h-full flex-row">
+                <View class="flex-1" />
+                <WindowControls maximized={windowMaximized()} />
+              </View>
+            </TitleBar>
+          ) : null}
+          {/* Its title bar: it moves the window, and keeps clear of macOS's
+              traffic lights; the controls take their presses. The sidebar
+              button sits at the window's edge, on either side. */}
+          <TitleBar class="h-[40px]">
+            <View class={`flex-1 h-full items-center gap-0.5 pl-2 pr-1 ${right() ? "flex-row-reverse" : "flex-row"}`}>
+              <IconButton
+                variant="toolbar"
+                icon={right() ? "sidebarRight" : "sidebar"}
+                testID="session-pill"
+                label={hint("view.toggleSidebar")}
+                onPress={() => setSidebarVisible(false)}
+              />
+              <View class="flex-1" />
+              <View class="flex-row items-center gap-0.5">
+                {showActivity() ? (
+                  <IconButton
+                    variant="toolbar"
+                    testID="toolbar-activity"
+                    icon="eye"
+                    label={hint("view.toggleActivity", "Show Activity")}
+                    pressed={overlay()?.kind === "activity"}
+                    onPress={() => overlay.set(overlay()?.kind === "activity" ? null : { kind: "activity" })}
+                  />
+                ) : null}
+                {showPalette() ? (
+                  <IconButton
+                    variant="toolbar"
+                    testID="toolbar-palette"
+                    icon="command"
+                    label={hint("app.commandPalette")}
+                    pressed={overlay()?.kind === "palette"}
+                    onPress={() => openPalette()}
+                  />
+                ) : null}
+                <NewTabShellControl newTabLabel={hint("tab.new")} />
+              </View>
+            </View>
+          </TitleBar>
+          {/* The list's free space: a pane dragged here becomes a tab. */}
+          <Scroll
+            ref={(r: any) => (listEl = r)}
+            class="flex-1 mx-1 rounded-[12px] border border-transparent"
+            style={
+              tabDropKey() === "sidebar-bar"
+                ? { ...colorTransition(), borderColor: color("ring"), backgroundColor: translucent(color("ring"), 0.1) }
+                : colorTransition()
+            }
+          >
+            <View class="px-1 pt-1 pb-2">
+              <Each of={sessions()} key={(s) => s.id}>
+                {(s, i) => <SessionGroup session={s()} index={i()} />}
+              </Each>
+            </View>
+          </Scroll>
+          <View class="h-10 flex-row items-center px-2 gap-0.5">
+            <IconButton variant="toolbar" icon="gear" testID="sidebar-settings" label={hint("app.settings")} onPress={() => openSettings()} />
             <View class="flex-1" />
-            <WindowControls maximized={windowMaximized()} />
+            <IconButton variant="toolbar" icon="stackPlus" testID="sidebar-new-session" label={hint("session.new")} onPress={() => void A.newSession()} />
           </View>
-        </TitleBar>
-      ) : null}
-      {/* Its title bar: it moves the window, and keeps clear of macOS's
-          traffic lights; the controls take their presses. The sidebar
-          button sits at the window's edge, on either side. */}
-      <TitleBar class="h-[40px]">
-        <View class={`flex-1 h-full items-center gap-0.5 pl-2 pr-1 ${right() ? "flex-row-reverse" : "flex-row"}`}>
-          <IconButton
-            variant="toolbar"
-            icon={right() ? "sidebarRight" : "sidebar"}
-            testID="session-pill"
-            label={hint("view.toggleSidebar")}
-            onPress={() => setSidebarVisible(false)}
-          />
-          <View class="flex-1" />
-          <View class="flex-row items-center gap-0.5">
-          {showActivity() ? (
-            <IconButton
-              variant="toolbar"
-              testID="toolbar-activity"
-              icon="eye"
-              label={hint("view.toggleActivity", "Show Activity")}
-              pressed={overlay()?.kind === "activity"}
-              onPress={() => overlay.set(overlay()?.kind === "activity" ? null : { kind: "activity" })}
-            />
+          {settings().paneStyle === "compact" ? (
+            <View
+              class={`absolute top-0 bottom-0 w-[2px] ${right() ? "left-0 flex-row-reverse" : "right-0 flex-row"}`}
+              style={{ pointerEvents: "none" }}
+            >
+              <View class="w-px h-full" style={{ backgroundColor: sidebarBevel().inner }} />
+              <View class="w-px h-full" style={{ backgroundColor: sidebarBevel().outer }} />
+            </View>
           ) : null}
-          {showPalette() ? (
-            <IconButton
-              variant="toolbar"
-              testID="toolbar-palette"
-              icon="command"
-              label={hint("app.commandPalette")}
-              pressed={overlay()?.kind === "palette"}
-              onPress={() => openPalette()}
-            />
-          ) : null}
-          <NewTabShellControl newTabLabel={hint("tab.new")} />
-          </View>
-        </View>
-      </TitleBar>
-      {/* The list's free space: a pane dragged here becomes a tab. */}
-      <Scroll
-        ref={(r: any) => (listEl = r)}
-        class="flex-1 mx-1 rounded-[12px] border border-transparent"
-        style={tabDropKey() === "sidebar-bar" ? { ...colorTransition(), borderColor: color("ring"), backgroundColor: translucent(color("ring"), 0.1) } : colorTransition()}
-      >
-        <View class="px-1 pt-1 pb-2">
-          <Each of={sessions()} key={(s) => s.id}>
-            {(s, i) => <SessionGroup session={s()} index={i()} />}
-          </Each>
-        </View>
-      </Scroll>
-      <View class="h-10 flex-row items-center px-2 gap-0.5">
-        <IconButton variant="toolbar" icon="gear" testID="sidebar-settings" label={hint("app.settings")} onPress={() => openSettings()} />
-        <View class="flex-1" />
-        <IconButton variant="toolbar" icon="stackPlus" testID="sidebar-new-session" label={hint("session.new")} onPress={() => void A.newSession()} />
-      </View>
-      {settings().paneStyle === "compact" && shown() ? (
-        <View
-          class={`absolute top-0 bottom-0 w-[2px] ${right() ? "left-0 flex-row-reverse" : "right-0 flex-row"}`}
-          style={{ pointerEvents: "none" }}
-        >
-          <View class="w-px h-full" style={{ backgroundColor: sidebarBevel().inner }} />
-          <View class="w-px h-full" style={{ backgroundColor: sidebarBevel().outer }} />
+          <ResizeEdge />
         </View>
       ) : null}
-      <ResizeEdge />
-      </View>
     </View>
   );
 }
