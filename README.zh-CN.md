@@ -22,9 +22,9 @@ nsh run
 
 ## 调整 Windows 玻璃效果
 
-在 **Settings → Interface → Appearance** 选择 **Glass**。在下方的 **Acrylic** 区域调低 **Window tint opacity**，整个窗口就能透出更多桌面背景。文字看不清时，单独调高 **Terminal background opacity**，不影响工具栏。**Reset opacity** 只重置这两个滑块。
+在 **Settings → Interface → Appearance** 选择 **Glass**。**Window tint opacity** 控制整个窗口的底色，**Terminal background opacity** 单独调整终端面板的底色，不影响工具栏。打开 Settings 时，可在示例背景上实时预览两层底色的效果。
 
-预览使用示例背景。切回终端窗口可查看实际桌面效果，模糊半径由 Windows 控制。
+模糊半径由 Windows 控制。切回终端窗口即可看到桌面；与其他 Desktop Acrylic 窗口一样，Nexu 在窗口失焦时底色会变实。
 
 ## 参与开发
 

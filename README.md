@@ -22,9 +22,9 @@ Open a tab with Ctrl+Shift+T (⌘T on macOS) and run `echo Nexu`. See Settings �
 
 ## Windows Glass
 
-Choose **Settings → Interface → Appearance → Glass**. Under **Acrylic**, lower **Window tint opacity** to see more of the desktop or raise **Terminal background opacity** to improve contrast without changing the toolbar. **Reset opacity** restores only these two sliders.
+Choose **Settings → Interface → Appearance → Glass**. **Window tint opacity** controls the colour wash over the whole window; **Terminal background opacity** adds the panes' own colour without changing the toolbar. While Settings is open, a preview layers both tints over a sample background.
 
-The preview uses a sample background. Focus the terminal to see the effect over your desktop. Windows controls the blur radius.
+Windows controls the Acrylic blur radius. Focus the terminal window to see your desktop; like other Desktop Acrylic windows, Nexu draws its background solid while it is inactive.
 
 ## Development
 
