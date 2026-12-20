@@ -393,7 +393,7 @@ function PaneCard(props: {
               <IconButton testID="pane-close" variant="pane" icon="close" label={labelWith("Close Pane", "pane.close")} disabled={!multi()} onPress={() => requestClosePane(props.id)} />
             </View>
           ) : null}
-          {props.windowControls ? <WindowControls class="self-start ml-1" maximized={windowMaximized()} height={HEADER} /> : null}
+          {props.windowControls ? <WindowControls class="ml-1" maximized={windowMaximized()} /> : null}
         </View>
       ) : null}
       <NexTerminal

@@ -379,7 +379,7 @@ export function SessionSidebar() {
         <TitleBar class="h-[32px]">
           <View class="flex-1 h-full flex-row">
             <View class="flex-1" />
-            <WindowControls class="self-start" maximized={windowMaximized()} height={32} />
+            <WindowControls maximized={windowMaximized()} />
           </View>
         </TitleBar>
       ) : null}
