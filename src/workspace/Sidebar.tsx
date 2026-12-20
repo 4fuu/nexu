@@ -17,7 +17,7 @@ import { currentSessionId, currentTab, paneInfo, sessions } from "../nex/client"
 import type { SessionInfo, TabInfo } from "../nex/types";
 import { requestCloseSession, requestCloseTab } from "../state/closing";
 import { bindingsOf, commandsById, openSettings } from "../state/commands";
-import { setSetting, settings, type ToolbarLayout } from "../state/settings";
+import { setSetting, settings } from "../state/settings";
 import { shellChoices } from "../state/shell";
 import { openPalette, overlay, ownWindowControls, terminalFocused, terminalRef, windowMaximized } from "../state/ui";
 import { color, colorTransition, closeWindowMenuFor, drawnMenus, duration, glassOn, IconButton, MenuItem, MenuSeparator, motion, openMeasuredWindowMenu, openWindowMenu, popupMenuWidth, selectedGlass, sidebarBevel, translucent, WindowControls, shortcutLabel, StatusDot, TabIconStack } from "../ui";
@@ -59,12 +59,13 @@ function slideDuration(): number {
   return reduceMotion() ? 0 : duration(motion.sheet);
 }
 
-/** Slides the next layout change: the sidebar's width and the panes beside it
- * move together from the frames on screen. */
+/** Slides the next layout change: the sidebar's width, the panes beside it and
+ * newly mounted content move together from the frames on screen. */
 function slideSidebar(ms: number): void {
   if (ms > 0) {
     LayoutAnimation.configureNext({
       duration: ms,
+      create: { type: "easeInEaseOut", property: "opacity", duration: ms },
       update: { type: "easeInEaseOut", duration: ms },
     });
   }
@@ -114,28 +115,13 @@ export function setSidebarVisible(visible: boolean): void {
   setSetting("sidebarVisible", false);
 }
 
-/** Changes the toolbar layout, sliding when the sidebar moves with it. */
-export function setToolbarLayout(layout: ToolbarLayout): void {
-  const s = settings();
-  const sidebar = layout === "left" || layout === "right";
-  if (s.toolbarLayout === layout && (!sidebar || s.sidebarVisible)) return;
+/** Moves the sidebar's tabs above the panes, sliding. */
+export function moveTabsAbove(): void {
+  if (!sidebarOpen()) return;
   const ms = slideDuration();
-  if (sidebar) {
-    cancelHideContent();
-    // Switching sides moves the sidebar across the window: snap that rather
-    // than sliding it through the panes.
-    if ((s.toolbarLayout === "right") === (layout === "right")) slideSidebar(ms);
-    if (s.toolbarLayout !== layout) setSetting("toolbarLayout", layout);
-    if (!s.sidebarVisible) setSetting("sidebarVisible", true);
-    return;
-  }
-  if (sidebarOpen() && sidebarSide() === "left") {
-    holdContentForClose(ms);
-    slideSidebar(ms);
-  } else {
-    cancelHideContent();
-  }
-  if (s.toolbarLayout !== layout) setSetting("toolbarLayout", layout);
+  holdContentForClose(ms);
+  slideSidebar(ms);
+  setSetting("toolbarLayout", "above");
 }
 
 /** The sidebar's width now. */
@@ -162,7 +148,7 @@ export function sidebarResizeEnd(): void {
 function ResizeEdge() {
   return (
     <View
-      testID="sidebar-resize"
+      testID={sidebarOpen() ? "sidebar-resize" : undefined}
       class={`absolute top-0 bottom-0 w-[5px] ${sidebarSide() === "right" ? "left-0" : "right-0"}`}
       style={{ cursor: "col-resize" }}
       onPressDown={(e: any) => {
@@ -265,7 +251,7 @@ function TabRow(props: { session: SessionInfo; tab: TabInfo; index: number }) {
   const fill = () => (lit() ? "" : glassOn() ? "hover:bg-glass-hover" : "hover:bg-tab-hover");
   return (
     <View
-      testID={`sidebar-tab-${props.index}`}
+      testID={sidebarOpen() ? `sidebar-tab-${props.index}` : undefined}
       ref={(r: any) => (el = r)}
       role="tab"
       accessibilityLabel={tabTitle(props.tab)}
@@ -295,11 +281,11 @@ function TabRow(props: { session: SessionInfo; tab: TabInfo; index: number }) {
       <TabIconStack tab={props.tab} active={lit()} size={22} />
       <TitleLabel class="flex-1" parts={tabTitleParts(props.tab)} mainClass={lit() ? "font-medium text-foreground" : "text-tab-foreground-inactive"} />
       {hovered() ? (
-        <IconButton testID={`sidebar-tab-close-${props.index}`} variant="tab" icon="close" label={hint("tab.close", "Close Tab")} onPress={() => requestCloseTab(props.tab.id)} />
+        <IconButton testID={sidebarOpen() ? `sidebar-tab-close-${props.index}` : undefined} variant="tab" icon="close" label={hint("tab.close", "Close Tab")} onPress={() => requestCloseTab(props.tab.id)} />
       ) : lit() ? (
         <IconButton
           ref={windows ? (r) => (moreRef = r) : undefined}
-          testID={`sidebar-tab-more-${props.index}`}
+          testID={sidebarOpen() ? `sidebar-tab-more-${props.index}` : undefined}
           variant="tab"
           icon="dots"
           label="Tab Menu"
@@ -359,7 +345,7 @@ function SessionGroup(props: { session: SessionInfo; index: number }) {
   return (
     <View class={props.index > 0 ? "mt-4" : ""}>
       <View
-        testID={`sidebar-session-${props.index}`}
+        testID={sidebarOpen() ? `sidebar-session-${props.index}` : undefined}
         role="button"
         accessibilityLabel={`Session ${props.session.name}`}
         accessibilityState={{ selected: current() }}
@@ -418,7 +404,7 @@ export function SessionSidebar() {
         <View class={`absolute top-0 bottom-0 ${right() ? "left-0" : "right-0"}`} style={{ width: sidebarWidth() }}>
           {/* On the right off macOS, the window's own buttons sit above it, at
               the window's top right corner. */}
-          {right() && ownWindowControls ? (
+          {shown() && right() && ownWindowControls ? (
             <TitleBar class="h-[32px]">
               <View class="flex-1 h-full flex-row">
                 <View class="flex-1" />
@@ -434,7 +420,7 @@ export function SessionSidebar() {
               <IconButton
                 variant="toolbar"
                 icon={right() ? "sidebarRight" : "sidebar"}
-                testID="session-pill"
+                testID={shown() ? "session-pill" : undefined}
                 label={hint("view.toggleSidebar")}
                 onPress={() => setSidebarVisible(false)}
               />
@@ -443,7 +429,7 @@ export function SessionSidebar() {
                 {showActivity() ? (
                   <IconButton
                     variant="toolbar"
-                    testID="toolbar-activity"
+                    testID={shown() ? "toolbar-activity" : undefined}
                     icon="eye"
                     label={hint("view.toggleActivity", "Show Activity")}
                     pressed={overlay()?.kind === "activity"}
@@ -453,14 +439,14 @@ export function SessionSidebar() {
                 {showPalette() ? (
                   <IconButton
                     variant="toolbar"
-                    testID="toolbar-palette"
+                    testID={shown() ? "toolbar-palette" : undefined}
                     icon="command"
                     label={hint("app.commandPalette")}
                     pressed={overlay()?.kind === "palette"}
                     onPress={() => openPalette()}
                   />
                 ) : null}
-                <NewTabShellControl newTabLabel={hint("tab.new")} />
+                <NewTabShellControl newTabLabel={hint("tab.new")} testIDs={shown()} />
               </View>
             </View>
           </TitleBar>
@@ -481,9 +467,9 @@ export function SessionSidebar() {
             </View>
           </Scroll>
           <View class="h-10 flex-row items-center px-2 gap-0.5">
-            <IconButton variant="toolbar" icon="gear" testID="sidebar-settings" label={hint("app.settings")} onPress={() => openSettings()} />
+            <IconButton variant="toolbar" icon="gear" testID={shown() ? "sidebar-settings" : undefined} label={hint("app.settings")} onPress={() => openSettings()} />
             <View class="flex-1" />
-            <IconButton variant="toolbar" icon="stackPlus" testID="sidebar-new-session" label={hint("session.new")} onPress={() => void A.newSession()} />
+            <IconButton variant="toolbar" icon="stackPlus" testID={shown() ? "sidebar-new-session" : undefined} label={hint("session.new")} onPress={() => void A.newSession()} />
           </View>
           {settings().paneStyle === "compact" ? (
             <View

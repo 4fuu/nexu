@@ -2,7 +2,7 @@
 //
 //   NEXU_HOME=<temp dir> NEXU_NO_DAEMON=1 nsh test tests/sidebar.test.tsx
 
-import { expect, open, test } from "nsh/test";
+import { expect, open, test, type App, type LayoutTreeNode } from "nsh/test";
 
 test("dragging the sidebar's edge resizes it, within its bounds", async () => {
   const app = await open("../App.tsx", {
@@ -49,6 +49,12 @@ const start = (settings: Record<string, unknown>, extra: StartOptions = {}) =>
     },
   });
 
+function treeCount(app: App, testID: string): number {
+  const walk = (nodes: LayoutTreeNode[]): number =>
+    nodes.reduce((n, node) => n + (node.testID === testID ? 1 : 0) + walk(node.children), 0);
+  return walk(app.layoutTree());
+}
+
 test("comfortable hides and restores the sidebar under the tab bar on both sides", async () => {
   for (const side of ["left", "right"] as const) {
     const app = await start({ toolbarLayout: side, sidebarVisible: true, paneStyle: "comfortable" });
@@ -56,7 +62,9 @@ test("comfortable hides and restores the sidebar under the tab bar on both sides
     const sidebar = app.layout("id:session-sidebar")!;
     expect(sidebar.width).toBe(260);
     expect(sidebar.x).toBe(side === "left" ? 0 : 940);
-    expect(app.layout("id:pane-0")!.y).toBe(8);
+    const initialPane = app.layout("id:pane-area")!;
+    expect(initialPane.x).toBe(side === "left" ? 260 : 8);
+    expect(initialPane.y).toBe(8);
 
     await app.press("id:session-pill");
     await app.waitFor("id:tab-strip");
@@ -92,6 +100,8 @@ test("compact slides the sidebar to no width and restores it from the shortcut o
     await app.press("id:session-pill");
     await app.waitUntil(() => (app.layout("id:session-sidebar")?.width ?? 0) === 0, { timeout: 5000 });
     expect(app.count("id:tab-strip")).toBe(0);
+    expect(treeCount(app, "window-controls")).toBe(1);
+    expect(treeCount(app, "sidebar-tab-0")).toBe(0);
     const hiddenPane = app.layout("id:pane-area")!;
     expect(hiddenPane.x).toBe(0);
     expect(hiddenPane.y).toBe(0);
@@ -104,10 +114,35 @@ test("compact slides the sidebar to no width and restores it from the shortcut o
     const sidebar = app.layout("id:session-sidebar")!;
     expect(sidebar.width).toBe(260);
     expect(sidebar.x).toBe(side === "left" ? 0 : 940);
+    expect(treeCount(app, "window-controls")).toBe(1);
     const restoredPane = app.layout("id:pane-area")!;
     expect(restoredPane.x).toBe(side === "left" ? 260 : 0);
     expect(restoredPane.width).toBe(940);
     expect(restoredPane.y).toBe(0);
+  }
+});
+
+test("hiding keeps one set of window controls and session button while the sidebar content is retained", async () => {
+  for (const side of ["left", "right"] as const) {
+    const app = await start({ toolbarLayout: side, sidebarVisible: true, paneStyle: "comfortable" }, { clock: {} });
+    await app.waitFor("id:sidebar-tab-0", { timeout: 20000 });
+    app.clock!.pause();
+
+    await app.press("id:session-pill");
+    await app.clock!.runFor(32);
+    expect(treeCount(app, "window-controls")).toBe(1);
+    expect(treeCount(app, "session-pill")).toBe(1);
+    expect(treeCount(app, "sidebar-tab-0")).toBe(0);
+    expect(app.shows("id:sidebar-settings")).toBe(false);
+
+    // The retained sidebar does not intercept the toolbar's session button.
+    await app.press("id:session-pill");
+    await app.clock!.runFor(32);
+    expect(app.shows("id:sidebar-tab-0")).toBe(true);
+    expect(treeCount(app, "window-controls")).toBe(1);
+    expect(treeCount(app, "session-pill")).toBe(1);
+    app.clock!.resume();
+    await app.waitUntil(() => JSON.parse(app.storage()["nexu.settings.v1"]).sidebarVisible === true, { timeout: 5000 });
   }
 });
 
