@@ -5,7 +5,7 @@
 // pop-up menus: 10 pt corners, 4 pt inset, 24 pt rows, 13 pt labels, the
 // menu tokens and the accent highlight with a white label.
 
-import { platform, signal, Text, View, windowSize, type JSX } from "nsh";
+import { batch, computed, platform, signal, Text, View, windowSize, type JSX } from "nsh";
 import {
   ContextMenu as BaseContextMenu,
   MenuItem as BaseMenuItem,
@@ -77,6 +77,9 @@ interface OpenWindowMenu extends WindowMenuRequest {
 }
 
 const windowMenus = signal<Record<string, OpenWindowMenu | null>>({});
+// The last menu each window opened, kept for the exit animation: NSH keeps
+// the closing popup mounted and anchored to its trigger until it is gone.
+const lastWindowMenus = signal<Record<string, OpenWindowMenu | null>>({});
 let nextWindowMenu = 0;
 let nextMenuRequest = 0;
 const windowMenuRequests = new Map<string, number>();
@@ -124,11 +127,15 @@ export function openWindowMenu(windowId: string, request: WindowMenuRequest): nu
   beginWindowMenuRequest(windowId);
   const previous = windowMenus()[windowId];
   const id = ++nextWindowMenu;
-  if (previous) {
-    windowMenus.update((m) => ({ ...m, [windowId]: null }));
-    previous.onClose?.("replace");
-  }
-  windowMenus.update((m) => ({ ...m, [windowId]: { ...request, id } }));
+  const menu = { ...request, id };
+  batch(() => {
+    if (previous) {
+      windowMenus.update((m) => ({ ...m, [windowId]: null }));
+      previous.onClose?.("replace");
+    }
+    windowMenus.update((m) => ({ ...m, [windowId]: menu }));
+    lastWindowMenus.update((m) => ({ ...m, [windowId]: menu }));
+  });
   return id;
 }
 
@@ -155,20 +162,23 @@ export function menuLocked(windowId: string): boolean {
  * content: its invisible anchor sits at the menu point in window points. */
 export function MenuHost(props: { window: string }) {
   const current = () => windowMenus()[props.window] ?? null;
+  // The closing popup stays anchored to this trigger: keep the last menu's
+  // point, width and content until another opens in this window.
+  const shown = computed(() => current() ?? lastWindowMenus()[props.window] ?? null);
   return (
     <ContextMenu
       open={!!current()}
       onOpenChange={(next, reason) => {
         if (!next) closeWindowMenu(props.window, reason);
       }}
-      width={current()?.width ?? 180}
-      maxWidth={current()?.maxWidth}
+      width={shown()?.width ?? 180}
+      maxWidth={shown()?.maxWidth}
       trigger={
         <View
           class="absolute"
           style={{
-            left: current()?.x ?? 0,
-            top: Math.max(0, (current()?.y ?? 1) - 1),
+            left: shown()?.x ?? 0,
+            top: Math.max(0, (shown()?.y ?? 1) - 1),
             width: 1,
             height: 1,
             opacity: 0,
@@ -177,7 +187,7 @@ export function MenuHost(props: { window: string }) {
         />
       }
     >
-      {current()?.content ?? null}
+      <>{shown()?.content ?? null}</>
     </ContextMenu>
   );
 }
@@ -311,8 +321,8 @@ export function ContextMenu(props: {
   testID?: string;
   onCancel?: () => void;
 }) {
-  const ms = duration(motion.popover);
-  const animated = ms > 0;
+  const ms = () => duration(motion.popover);
+  const animated = () => ms() > 0;
   return (
     <BaseContextMenu
       testID={props.testID}
@@ -328,16 +338,16 @@ export function ContextMenu(props: {
         boxShadow: shadow.panel,
         minWidth: props.width,
         ...(props.maxWidth ? { maxWidth: props.maxWidth } : {}),
-        ...(animated
+        ...(animated()
           ? {
               transitionProperty: "opacity, transform",
-              transitionDuration: ms,
+              transitionDuration: ms(),
               transitionTimingFunction: motion.easeOut,
             }
           : {}),
       }}
-      popupStartingStyle={animated ? { opacity: 0, transform: "scale(0.97)" } : undefined}
-      popupEndingStyle={animated ? { opacity: 0, transform: "scale(0.98)" } : undefined}
+      popupStartingStyle={animated() ? { opacity: 0, transform: "scale(0.97)" } : undefined}
+      popupEndingStyle={animated() ? { opacity: 0, transform: "scale(0.98)" } : undefined}
       trigger={props.trigger}
     >
       {props.children}
