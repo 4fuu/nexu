@@ -102,11 +102,48 @@ test("the sidebar shows by default: sessions with their tabs; it hides and comes
 });
 
 test("splitting from the pane header adds a pane; zoom and close become available", async () => {
-  const app = await start();
+  const app = await start({ toolbarLayout: "below", closeConfirm: "never" });
+  await app.waitFor("id:pane-header", { timeout: 10000 });
+  // One pane: splitting stays; zoom and close are not rendered at all.
+  expect(app.shows("label:Split Right (Ctrl+Shift+D)")).toBe(true);
+  expect(app.shows("label:Split Down (Ctrl+Shift+E)")).toBe(true);
+  expect(app.count("id:pane-zoom")).toBe(0);
+  expect(app.count("id:pane-close")).toBe(0);
+  expect(app.count("label:Zoom Pane (Ctrl+Shift+Z)")).toBe(0);
+  expect(app.count("label:Close Pane (Ctrl+Shift+W)")).toBe(0);
+  expect(app.shows("id:window-controls")).toBe(true);
+  // The split buttons sit beside the window controls, with no gap left for
+  // the two hidden buttons.
+  const splitDown = app.layout("label:Split Down (Ctrl+Shift+E)")!;
+  const controls = app.layout("id:window-controls")!;
+  expect(controls.x - (splitDown.x + splitDown.width)).toBeLessThan(16);
+
   await app.press("label:Split Right (Ctrl+Shift+D)");
-  // Two panes; the focused one (the new one) shows its buttons, Close
-  // enabled now that there is another pane.
+  // Two panes; the focused one (the new one) shows its buttons, Zoom and
+  // Close enabled now that there is another pane.
   await app.waitUntil(() => app.count("id:pane-area") === 1 && app.count("id:pane-close") === 1, { timeout: 10000 });
+  expect(app.count("id:pane-zoom")).toBe(1);
+  expect(app.enabled("id:pane-zoom")).toBe(true);
+  expect(app.enabled("id:pane-close")).toBe(true);
+
+  // Zoom fills the pane area with the focused pane; Unzoom restores both.
+  const area = app.layout("id:pane-area")!;
+  await app.press("id:pane-zoom");
+  await app.waitUntil(() => app.count("label:Unzoom Pane (Ctrl+Shift+Z)") === 1, { timeout: 5000 });
+  expect(app.layout("id:pane-header")!.width).toBeGreaterThan(area.width * 0.9);
+  expect(app.enabled("id:pane-close")).toBe(true);
+  await app.press("id:pane-zoom");
+  await app.waitUntil(() => app.count("label:Zoom Pane (Ctrl+Shift+Z)") === 1, { timeout: 5000 });
+  expect(app.layout("id:pane-header >> nth=0")!.width).toBeLessThan(area.width / 2);
+
+  // Closing the focused pane returns to one pane, where Zoom and Close are
+  // gone again.
+  await app.press("id:pane-close");
+  await app.waitUntil(() => app.count("id:pane-header") === 1 && app.count("id:pane-close") === 0, { timeout: 10000 });
+  expect(app.count("id:pane-zoom")).toBe(0);
+  expect(app.shows("label:Split Right (Ctrl+Shift+D)")).toBe(true);
+  expect(app.shows("label:Split Down (Ctrl+Shift+E)")).toBe(true);
+  expect(app.shows("id:window-controls")).toBe(true);
 });
 
 test("Settings opens on its own window and changes the pane style", async () => {
