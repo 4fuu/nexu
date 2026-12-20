@@ -163,32 +163,37 @@ export function menuLocked(windowId: string): boolean {
 export function MenuHost(props: { window: string }) {
   const current = () => windowMenus()[props.window] ?? null;
   // The closing popup stays anchored to this trigger: keep the last menu's
-  // point, width and content until another opens in this window.
+  // point, width and content until another opens in this window. Each menu
+  // gets its own ContextMenu so NSH focuses the new first row on opening.
   const shown = computed(() => current() ?? lastWindowMenus()[props.window] ?? null);
   return (
-    <ContextMenu
-      open={!!current()}
-      onOpenChange={(next, reason) => {
-        if (!next) closeWindowMenu(props.window, reason);
-      }}
-      width={shown()?.width ?? 180}
-      maxWidth={shown()?.maxWidth}
-      trigger={
-        <View
-          class="absolute"
-          style={{
-            left: shown()?.x ?? 0,
-            top: Math.max(0, (shown()?.y ?? 1) - 1),
-            width: 1,
-            height: 1,
-            opacity: 0,
-            pointerEvents: "none",
+    <Each of={shown() ? [shown()!] : []} key={(menu) => menu.id}>
+      {(menu) => (
+        <ContextMenu
+          open={!!current()}
+          onOpenChange={(next, reason) => {
+            if (!next) closeWindowMenu(props.window, reason);
           }}
-        />
-      }
-    >
-      <>{shown()?.content ?? null}</>
-    </ContextMenu>
+          width={menu().width}
+          maxWidth={menu().maxWidth}
+          trigger={
+            <View
+              class="absolute"
+              style={{
+                left: menu().x,
+                top: Math.max(0, menu().y - 1),
+                width: 1,
+                height: 1,
+                opacity: 0,
+                pointerEvents: "none",
+              }}
+            />
+          }
+        >
+          <>{menu().content ?? null}</>
+        </ContextMenu>
+      )}
+    </Each>
   );
 }
 

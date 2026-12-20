@@ -6,6 +6,13 @@ import { MenuHost, MenuItem, MenuScrim, menuLocked, openWindowMenu } from "../sr
 import { setSetting } from "../src/state/settings";
 
 const count = signal(0);
+const picked = signal("none");
+const hits = signal(0);
+
+function pick(name: string) {
+  picked.set(name);
+  hits.update((n) => n + 1);
+}
 
 function openMenu(windowId: string, label: string, x: number, y: number, width: number) {
   openWindowMenu(windowId, {
@@ -15,8 +22,8 @@ function openMenu(windowId: string, label: string, x: number, y: number, width: 
     maxWidth: width,
     content: (
       <>
-        <MenuItem testID={`${windowId}-${label}-one`} label={`${label} One`} onSelect={() => count.update((n) => n + 1)} />
-        <MenuItem testID={`${windowId}-${label}-two`} label={`${label} Two`} onSelect={() => count.update((n) => n + 1)} />
+        <MenuItem testID={`${windowId}-${label}-one`} label={`${label} One`} onSelect={() => pick(`${windowId}:${label}:one`)} />
+        <MenuItem testID={`${windowId}-${label}-two`} label={`${label} Two`} onSelect={() => pick(`${windowId}:${label}:two`)} />
       </>
     ),
   });
@@ -37,6 +44,9 @@ mount(() => {
         </View>
         <Text testID="count" class="text-[13px] text-foreground">
           pressed: {count()}
+        </Text>
+        <Text testID="picked" class="text-[13px] text-foreground">
+          picked: {picked()} hits: {hits()}
         </Text>
         <View testID="open-a-alpha" role="button" class="h-8 w-40 items-center justify-center bg-tab" onPress={() => openMenu("a", "Alpha", 240, 160, 320)}>
           <Text class="text-[13px] text-foreground">Alpha A</Text>

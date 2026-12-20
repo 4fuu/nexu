@@ -73,10 +73,22 @@ test("a menu reopened during another's exit shows its own rows at its own anchor
   expect(app.count("role:menu")).toBe(1);
 });
 
+test("a directly opened menu focuses its first row and Enter picks it once", async () => {
+  const app = await start();
+  await app.press("id:open-a-beta");
+  await app.waitFor("id:a-Beta-one");
+  expect(app.spanStyle("text:Beta One").color).toBe("#ffffffff");
+  await app.keyboard.press("enter");
+  expect(app.texts()).toContain("picked: a:Beta:one hits: 1");
+  await app.wait(300);
+  expect(app.texts()).toContain("picked: a:Beta:one hits: 1");
+});
+
 test("switching menus while one is open replaces its rows and anchor", async () => {
   const app = await start();
   await app.press("id:open-a-alpha");
   await app.waitFor("id:a-Alpha-one");
+  expect(app.spanStyle("text:Alpha One").color).toBe("#ffffffff");
 
   await app.keyboard.press("f2");
   await app.waitFor("id:a-Beta-one");
@@ -88,6 +100,12 @@ test("switching menus while one is open replaces its rows and anchor", async () 
   expect(row.x).toBeLessThan(120);
   expect(row.y).toBeGreaterThan(290);
   expect(row.y).toBeLessThan(340);
+  // The switched menu starts focused on its first row: Enter chooses it once.
+  expect(app.spanStyle("text:Beta One").color).toBe("#ffffffff");
+  await app.keyboard.press("enter");
+  expect(app.texts()).toContain("picked: a:Beta:one hits: 1");
+  await app.wait(300);
+  expect(app.texts()).toContain("picked: a:Beta:one hits: 1");
 });
 
 test("closing one window's menu keeps its anchor while another window opens its own", async () => {
