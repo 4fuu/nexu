@@ -25,8 +25,10 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # A newer main push replaces an older one; each PR has its own group; manual
+  # runs get a unique group so they neither cancel nor get cancelled.
+  group: ci-${{ github.event_name == 'workflow_dispatch' && format('manual-{0}', github.run_id) || github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -74,6 +76,15 @@ jobs:
           # main still leaves a warm cache.
           save-if: ${{ github.ref == 'refs/heads/main' }}
           cache-on-failure: true
+          # nsh writes its Cargo workspaces under the gitignored .nsh directory.
+          # rust-cache saves only target directories, so the generated
+          # Cargo.lock files were re-resolved on every run and picked up
+          # unrelated dependency changes. Cache both lock files with the
+          # targets they built. Adding paths changes the cache version, so the
+          # first run saves a fresh entry that includes them.
+          cache-directories: |
+            .nsh/rust-describe/Cargo.lock
+            .nsh/rust/Cargo.lock
           workspaces: |
             crates/nex-core
             crates/nexd
