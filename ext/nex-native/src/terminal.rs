@@ -324,6 +324,17 @@ fn scrollbar_row_for_top(thumb_top_px: f32, thumb_h: f32, history: usize, view_h
     (progress * history as f32).round() as usize
 }
 
+thread_local! {
+    /// The terminal under the pointer, told when the modifiers change.
+    static HOVERED: RefCell<Option<Rc<dyn Fn(&Modifiers)>>> = RefCell::new(None);
+}
+
+fn hovered_modifiers_changed(mods: &Modifiers) {
+    if let Some(f) = HOVERED.with(|c| c.borrow().clone()) {
+        f(mods);
+    }
+}
+
 /// The view's state.
 #[derive(Clone)]
 struct View_ {
@@ -332,9 +343,12 @@ struct View_ {
     cx: Scope<NexTerminalEvent>,
     sink: ElementRef,
     focused: Signal<bool>,
-    /// The arrow over a pane its modifier would drag, or one being dragged
-    /// (it's the pane that moves, not text to select); else the text cursor.
+    /// The open hand over a pane its modifier would drag, the closed hand
+    /// while one is dragged (it's the pane that moves, not text to select);
+    /// else the text cursor.
     pane_cursor: Signal<Cursor>,
+    /// The pointer is over this terminal.
+    hovered: Rc<Cell<bool>>,
     composition: Signal<Option<String>>,
     metrics: Memo<Metrics>,
     pad: Memo<(f32, f32)>,
@@ -518,11 +532,13 @@ impl View_ {
         (col, row)
     }
 
+    /// In device pixels, the unit the cell size is given to programs in.
     fn geometry(&self) -> MouseGeometry {
         let m = self.metrics.get_untracked();
         let (px_, py_) = self.pad.get_untracked();
         let (w, h) = self.size.get();
-        MouseGeometry { width: w, height: h, cell_w: m.cell_w, cell_h: m.line_h, pad_x: px_, pad_y: py_ }
+        let r = pixel_ratio();
+        MouseGeometry { width: w * r, height: h * r, cell_w: m.cell_w * r, cell_h: m.line_h * r, pad_x: px_ * r, pad_y: py_ * r }
     }
 
     /// The surface the selection gesture measures drags against.
@@ -560,8 +576,8 @@ impl View_ {
                 action,
                 button,
                 mods_of(mods),
-                pos.x.0,
-                pos.y.0,
+                pos.x.0 * pixel_ratio(),
+                pos.y.0 * pixel_ratio(),
             )
         };
         if let Some(b) = bytes {
@@ -577,6 +593,23 @@ impl View_ {
             Some("ctrl") => mods.ctrl && !mods.alt,
             Some("ctrl+shift") => mods.ctrl && mods.shift,
             _ => false,
+        }
+    }
+
+    /// The modifier went down or up with the pointer still: the hovered
+    /// pane's cursor follows (open hand while it is held), without waiting
+    /// for the mouse to move.
+    fn modifiers_changed(&self, mods: &Modifiers) {
+        if !self.hovered.get() || self.drag.get().is_some() {
+            return;
+        }
+        let now = self.pane_cursor.get_untracked();
+        if self.pane_drag_held(mods) {
+            if now != Cursor::Grab {
+                self.pane_cursor.set(Cursor::Grab);
+            }
+        } else if now == Cursor::Grab {
+            self.pane_cursor.set(Cursor::Text);
         }
     }
 
@@ -657,7 +690,7 @@ impl View_ {
         // the program while there is more than one pane.)
         if self.pane_drag_held(&mods) {
             self.drag.set(Some(DragKind::Pane));
-            self.pane_cursor.set(Cursor::Default);
+            self.pane_cursor.set(Cursor::Grabbing);
             self.emit_pane_drag("start", e.page_position);
             return;
         }
@@ -720,8 +753,10 @@ impl View_ {
         }
         let (col, row) = self.cell_at(e.position);
         let held = e.modifiers.ctrl || e.modifiers.cmd;
-        let want = if grab || over_sb {
+        let want = if over_sb {
             Cursor::Default
+        } else if grab {
+            Cursor::Grab
         } else if e.pressed_button.is_none() && self.open_links.get_untracked() && (held || !self.tracking()) && self.link_at(col, row).is_some() {
             Cursor::Pointer
         } else {
@@ -775,7 +810,7 @@ impl View_ {
     fn mouse_up(&self, e: &MouseEvent) {
         if let Some(DragKind::Pane) = self.drag.get() {
             self.drag.set(None);
-            self.pane_cursor.set(if self.pane_drag_held(&e.modifiers) { Cursor::Default } else { Cursor::Text });
+            self.pane_cursor.set(if self.pane_drag_held(&e.modifiers) { Cursor::Grab } else { Cursor::Text });
             self.emit_pane_drag("end", e.page_position);
             return;
         }
@@ -784,7 +819,13 @@ impl View_ {
             self.scrollbar_dragging.set(false);
             let over_sb = self.scrollbar_state().is_some() && self.in_scrollbar_track(e.position);
             self.scrollbar_hover.set(over_sb);
-            self.pane_cursor.set(if over_sb || self.pane_drag_held(&e.modifiers) { Cursor::Default } else { Cursor::Text });
+            self.pane_cursor.set(if over_sb {
+                Cursor::Default
+            } else if self.pane_drag_held(&e.modifiers) {
+                Cursor::Grab
+            } else {
+                Cursor::Text
+            });
             return;
         }
         match self.drag.take() {
@@ -1202,6 +1243,14 @@ fn family_list(list: &str, mut monospaced: impl FnMut(&str) -> bool, fallback: &
     out.join(", ")
 }
 
+/// A cell's width in points: the font's advance plus the character
+/// spacing, on whole device pixels, so each column starts on one and a
+/// character is drawn alike in every column.
+fn cell_width(advance: f32, spacing: f32, ratio: f32) -> f32 {
+    let ratio = ratio.max(f32::MIN_POSITIVE);
+    ((advance + spacing).max(1.0) * ratio).round().max(1.0) / ratio
+}
+
 fn default_family() -> &'static str {
     if cfg!(windows) {
         "Cascadia Mono, Cascadia Code, Consolas, monospace"
@@ -1229,7 +1278,7 @@ pub fn NexTerminal(props: NexTerminalProps, cx: Scope<NexTerminalEvent>) -> impl
         let font = format!("{size}px {family}");
         let tm = text_metrics(&font, "0000000000");
         let advance = tm.width.0 / 10.0;
-        let cell_w = (advance + props.letter_spacing.get() as f32).max(1.0);
+        let cell_w = cell_width(advance, props.letter_spacing.get() as f32, pixel_ratio());
         let line_h = (size * props.line_height.get().clamp(0.8, 3.0) as f32).round().max(1.0);
         let (ascent, descent) = (tm.ascent.0, tm.descent.0);
         let baseline = ((line_h - (ascent + descent)) / 2.0 + ascent).round();
@@ -1266,6 +1315,7 @@ pub fn NexTerminal(props: NexTerminalProps, cx: Scope<NexTerminalEvent>) -> impl
         sink: element_ref(),
         focused: signal(false),
         pane_cursor: signal(Cursor::Text),
+        hovered: Rc::new(Cell::new(false)),
         composition: signal(None),
         metrics,
         pad,
@@ -1432,7 +1482,7 @@ pub fn NexTerminal(props: NexTerminalProps, cx: Scope<NexTerminalEvent>) -> impl
 
     // Sizes: the cells the layout fits, asked of the server once they hold
     // for a moment (a drag of a split's edge lays out every frame).
-    let pending_size: Rc<Cell<Option<(u16, u16)>>> = Rc::new(Cell::new(None));
+    let pending_size: Rc<Cell<Option<(u16, u16, (u16, u16))>>> = Rc::new(Cell::new(None));
     let size_timer: Rc<Cell<Option<Spawned<()>>>> = Rc::new(Cell::new(None));
     // The cells a size fits, with the font and padding as they are now.
     let fit: Rc<dyn Fn(f32, f32)> = {
@@ -1453,18 +1503,23 @@ pub fn NexTerminal(props: NexTerminalProps, cx: Scope<NexTerminalEvent>) -> impl
             }
             let cols = (((w - 2.0 * px_) / m.cell_w).floor() as i32).clamp(2, 1000) as u16;
             let rows = (((h - 2.0 * py_) / m.line_h).floor() as i32).clamp(1, 500) as u16;
+            // In device pixels, as mouse reports are, so programs map them to cells.
+            let r = pixel_ratio();
+            let cell = (keys::whole_cell(m.cell_w * r) as u16, keys::whole_cell(m.line_h * r) as u16);
             let first = pending_size.get().is_none() && term().requested.get() == (0, 0);
-            let same = pending_size.replace(Some((cols, rows))) == Some((cols, rows));
-            if same && term().requested.get() == (cols, rows) {
+            let before = pending_size.replace(Some((cols, rows, cell)));
+            if before == Some((cols, rows, cell)) && term().requested.get() == (cols, rows) && term().requested_cell.get() == cell {
                 return;
             }
-            v.cx.emit(NexTerminalEvent::Resize(cols as f64, rows as f64));
+            if before.map(|(c, r, _)| (c, r)) != Some((cols, rows)) || term().requested.get() != (cols, rows) {
+                v.cx.emit(NexTerminalEvent::Resize(cols as f64, rows as f64));
+            }
             let apply = {
                 let pending = pending_size.clone();
                 let term = term.clone();
                 move || {
-                    if let Some((c, r)) = pending.get() {
-                        store().request_size(&term(), c, r);
+                    if let Some((c, r, cell)) = pending.get() {
+                        store().request_size(&term(), c, r, cell);
                     }
                 }
             };
@@ -1490,12 +1545,14 @@ pub fn NexTerminal(props: NexTerminalProps, cx: Scope<NexTerminalEvent>) -> impl
         }
     };
     // A new font size, family or padding fits a different number of cells in
-    // the same bounds, and lays nothing out again: ask for them here.
+    // the same bounds, and lays nothing out again: ask for them here. So does
+    // a screen with another pixel ratio, for the cell size in pixels.
     {
         let v = v.clone();
         effect(move || {
             v.metrics.with(|_| ());
             v.pad.get();
+            pixel_ratio();
             let (w, h) = v.size.get();
             if w > 0.0 && h > 0.0 {
                 untracked(|| fit(w, h));
@@ -1798,7 +1855,13 @@ pub fn NexTerminal(props: NexTerminalProps, cx: Scope<NexTerminalEvent>) -> impl
         .on_mouse_move(move |e: &MouseEvent| mv.mouse_move(e))
         .on_mouse_enter({
             let cx = hover_cx.clone();
-            move |_: &MouseEvent| cx.emit(NexTerminalEvent::Hover(true))
+            let v = v.clone();
+            move |_: &MouseEvent| {
+                v.hovered.set(true);
+                let h = v.clone();
+                HOVERED.with(|c| *c.borrow_mut() = Some(Rc::new(move |m: &Modifiers| h.modifiers_changed(m))));
+                cx.emit(NexTerminalEvent::Hover(true))
+            }
         })
         .on_mouse_leave({
             let cx = hover_cx.clone();
@@ -1807,10 +1870,18 @@ pub fn NexTerminal(props: NexTerminalProps, cx: Scope<NexTerminalEvent>) -> impl
                 if !matches!(v.drag.get(), Some(DragKind::Scrollbar { .. })) {
                     v.scrollbar_hover.set(false);
                 }
+                v.hovered.set(false);
+                if v.pane_cursor.get_untracked() == Cursor::Grab {
+                    v.pane_cursor.set(Cursor::Text);
+                }
                 cx.emit(NexTerminalEvent::Hover(false))
             }
         })
         .on_mouse_up(move |e: &MouseEvent| up.mouse_up(e))
+        // Keys reach the focused pane's terminal; the pane under the pointer
+        // may be another one.
+        .on_key_down(|e: &KeyEvent| hovered_modifiers_changed(&e.modifiers))
+        .on_key_up(|e: &KeyEvent| hovered_modifiers_changed(&e.modifiers))
         .on_wheel(move |e: &WheelEvent| wh.wheel(e))
         .on_file_drag_enter({
             let cx = hover_cx.clone();
@@ -2024,6 +2095,16 @@ mod tests {
         assert!(!next.glides_from(None, Duration::ZERO));
         assert!(!CursorCell { pane: 2, ..next }.glides_from(Some(&at), Duration::ZERO));
         assert!(!CursorCell { grid: (9.0, 20.0, 10.0, 6.0), ..next }.glides_from(Some(&at), Duration::ZERO));
+    }
+
+    #[test]
+    fn cells_are_whole_device_pixels() {
+        // Cascadia Mono's advance at 16 points.
+        assert_eq!(cell_width(9.375, 0.0, 2.0), 9.5);
+        assert_eq!(cell_width(9.375, 0.0, 1.0), 9.0);
+        assert_eq!(cell_width(9.375, 0.5, 2.0), 10.0);
+        assert_eq!(cell_width(8.0, 0.0, 2.0), 8.0);
+        assert_eq!(cell_width(0.2, 0.0, 2.0), 1.0);
     }
 
     #[test]

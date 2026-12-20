@@ -2,6 +2,7 @@
 //! endpoint, never connects to or stops a foreign/incompatible server, and
 //! ignores the old Nex environment.
 
+use nex_core::proto::PROTOCOL_VERSION;
 use std::io::Write;
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
@@ -77,7 +78,7 @@ fn status_and_stop_reject_foreign_and_incompatible_endpoints() {
     listener.set_nonblocking(true).unwrap();
     let addr = listener.local_addr().unwrap().to_string();
 
-    for (product, protocol) in [("nex", 6), ("nexu", 999)] {
+    for (product, protocol) in [("nex", PROTOCOL_VERSION), ("nexu", 999)] {
         let endpoint = format!(
             r#"{{"product":"{product}","protocol":{protocol},"address":"{addr}","token":"old-token","pid":1,"version":"0.1.0"}}"#
         );
@@ -166,7 +167,7 @@ fn own_server_publishes_nexu_endpoint_and_stops() {
     assert_eq!(mode, 0o600);
     let endpoint: serde_json::Value = serde_json::from_slice(&std::fs::read(&endpoint_file).unwrap()).unwrap();
     assert_eq!(endpoint["product"], "nexu");
-    assert_eq!(endpoint["protocol"], 6);
+    assert_eq!(endpoint["protocol"], PROTOCOL_VERSION);
     assert_eq!(endpoint["pid"], child.id());
     assert!(!legacy.join("server.json").exists());
 
