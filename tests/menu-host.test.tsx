@@ -7,7 +7,9 @@ import { expect, open, test, type App } from "nsh/test";
 const VIEW = { platform: "windows", width: 800, height: 600, colorScheme: "dark" } as const;
 
 async function start(): Promise<App> {
-  const app = await open("../tests/MenuHostHarness.tsx", VIEW);
+  // A manual clock keeps a closing menu on screen through the next steps
+  // until the test advances time, independent of how slow the host is.
+  const app = await open("../tests/MenuHostHarness.tsx", { ...VIEW, clock: {} });
   await app.waitFor("id:bg-press");
   return app;
 }
