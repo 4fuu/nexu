@@ -5,6 +5,73 @@ identity (`Nexu`, `com.4fuu.nexu`, `nexu`, `NEXU_*`, the `nexud` server binary)
 and never trusts Nex's update source, signing key, download URLs, or install
 directories. Both apps can be installed and run for the same user.
 
+## Publish a stable release
+
+Only a **tag push** to `4fuu/nexu` publishes a release. The [Release workflow](https://github.com/4fuu/nexu/actions/workflows/release.yml) builds all four platforms together. **Run workflow** checks packages without publishing. The NSH signature authenticates the update manifest; it does not provide Windows Authenticode signing or macOS notarization.
+
+### Once, before the first release
+
+1. In [Environments](https://github.com/4fuu/nexu/settings/environments), create `nexu-release`. Add a required reviewer who can approve the release. Under **Selected branches and tags**, allow only the tag pattern `v*`. In [Rulesets](https://github.com/4fuu/nexu/settings/rules), restrict creation of `v*` tags to release maintainers and prevent changes and deletion. Check that the person pushing the tag can create it and that an eligible reviewer can approve the signing job.
+2. Install NSH 0.10.1 and GitHub CLI on a trusted workstation. Authenticate `gh` as a repository admin. In a private directory outside the checkout, run the following in PowerShell. Stop on any error. If a signing key already exists, use its backup instead of generating another one. Existing installations trust the key embedded in their packages.
+
+```powershell
+if ((Test-Path ./update.secret) -or (Test-Path ./update.pub)) { throw 'Key files already exist' }
+nsh keygen update | Out-Null
+if ($LASTEXITCODE) { throw 'Key generation failed' }
+Get-Content -Raw ./update.secret | gh secret set NEXU_UPDATE_KEY --env nexu-release -R 4fuu/nexu
+if ($LASTEXITCODE) { throw 'Signing secret upload failed' }
+Get-Content -Raw ./update.pub | gh variable set NEXU_UPDATE_PUBLIC_KEY -R 4fuu/nexu
+if ($LASTEXITCODE) { throw 'Public key upload failed' }
+```
+
+3. Keep an encrypted offline backup of both files. GitHub cannot return the private key. Never paste it into a ticket, chat, command argument or repository variable. The public key belongs at repository scope because the package jobs run outside the signing environment.
+
+### For each release
+
+Run the following in Bash from the fork checkout with Node.js, Git and `gh` installed. Check that `origin` is `4fuu/nexu`. Leave the source version alone: a tag supplies the production version and build. Change `n` to the next unused number for the same Hong Kong date, including any failed tag attempts.
+
+```bash
+set -euo pipefail
+repo=4fuu/nexu
+git fetch origin main --tags
+sha=$(git rev-parse origin/main)
+gh run list -R "$repo" --commit "$sha" --workflow ci.yml --json conclusion,url
+gh secret list -R "$repo" --env nexu-release --json name --jq '.[].name' | grep -Fx NEXU_UPDATE_KEY
+NEXU_UPDATE_PUBLIC_KEY=$(gh variable get NEXU_UPDATE_PUBLIC_KEY -R "$repo" --json value --jq .value)
+export NEXU_UPDATE_PUBLIC_KEY
+node scripts/release/keys.mjs validate >/dev/null
+day=$(TZ=Asia/Hong_Kong date +%F)
+n=1
+tag=v$(node scripts/release/version.mjs date "$day" --n "$n" --field version)
+node scripts/release/version.mjs tag "$tag"
+git tag --list "$tag"
+gh release list -R "$repo" --limit 5
+```
+
+Confirm the commit was reviewed, all three platform jobs passed, the tag is unused, and the version exceeds the latest release. For docs-only commits with no CI run, check that the code matches the tested commit. Stop if any check fails. Push only this tag, never all local tags:
+
+```bash
+git tag -a "$tag" "$sha" -m "Nexu ${tag#v}"
+git push origin "refs/tags/$tag"
+gh run list -R "$repo" --workflow release.yml --commit "$sha" --event push
+```
+
+Open the run for the **tag**, check the four packages and `verify`, then approve `nexu-release` under **Review deployments**. The workflow generates notes, signs the update manifest, and checks the 12 uploaded assets before making the draft public. Do not create a second release in the GitHub UI.
+
+### Verify the public downloads
+
+```bash
+gh release view "$tag" -R "$repo" --json url,isDraft,isPrerelease,assets --jq '{url,isDraft,isPrerelease,files:[.assets[].name]}'
+test "$(gh api "repos/$repo/releases/latest" --jq .tag_name)" = "$tag"
+dest=$(mktemp -d)
+gh release download "$tag" -R "$repo" --dir "$dest"
+(cd "$dest" && shasum -a 256 -c SHA256SUMS)
+```
+
+Check that `latest.json` names this version and `com.4fuu.nexu`, and that `latest.json.sig` is present. Install the matching archive alongside Nex. Check that settings and sessions are separate. On Windows, try both Glass sliders and the Shell and tab menus. From the second release onward, test an upgrade from the previous signed build. Review the [Scoop change](#scoop) separately.
+
+If signing or upload fails, inspect the failed job and any draft before rerunning. Never move a published tag or replace its archives. To undo a bad release, revert the faulty change through a pull request and publish the fix with a higher build. A failed `bucket` job after publication only needs the Scoop follow-up; do not retag the app.
+
 ## Release identity
 
 | Item | Value |
@@ -61,23 +128,7 @@ A release build injects the update configuration at package time. The
 repository never stores a signing key, and the committed `nsh.json` never
 contains an upstream public key or download source.
 
-To enable production releases, the maintainer responsible for keys must:
-
-1. Generate an update key pair once outside this repository with NSH's keygen
-   (`nsh keygen keys/update`), keep `update.secret` offline, and record the
-   public key. Do not generate production keys from a build agent or commit
-   either file.
-2. In GitHub, create a protected environment named `nexu-release` with
-   required reviewers and a deployment policy limited to protected release
-   tags (`v*`; the signing job runs on tag refs). Store the secret
-   `NEXU_UPDATE_KEY` in that environment (the base64 secret key) and the
-   repository variable `NEXU_UPDATE_PUBLIC_KEY` (the base64 public key).
-3. Protect `v*` tags so only maintainers can create them and only on reviewed
-   commits on `main`. The workflow also refuses tags that are not ancestors of
-   `origin/main`, and refuses repositories other than `4fuu/nexu`.
-4. Push a protected tag `vYYYY.MDD.N`. No tag, merge, or release is created
-   by the pull-request workflow, and manual `workflow_dispatch` runs never
-   sign, publish, or propose bucket updates, even when dispatched on a tag.
+Follow the [one-time setup](#once-before-the-first-release) on a trusted workstation. Do not generate production keys on a build agent or commit either file. The workflow rejects release tags outside the history of `origin/main` and repositories other than `4fuu/nexu`.
 
 Without `NEXU_UPDATE_PUBLIC_KEY`, a push to main skips packaging. A manual
 `workflow_dispatch` run without the key still packages and verifies all four
