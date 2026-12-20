@@ -7,6 +7,7 @@ import { expect, open, test } from "nsh/test";
 import { isScoopPath } from "../src/state/updates";
 
 const UPDATE = { version: "9.9.10", build: 2, notes: "", canInstall: true };
+const SCOOP_EXE = "C:\\Users\\me\\scoop\\apps\\nexu\\current\\Nexu.exe";
 
 test("Scoop paths are recognized without confusing Nex or source installs", () => {
   expect(isScoopPath("C:\\Users\\me\\scoop\\apps\\nexu\\current\\Nexu.exe")).toBe(true);
@@ -28,6 +29,7 @@ type StartOptions = {
   downloadUpdate?: () => unknown;
   installOnQuit?: () => unknown;
   installAndRestart?: () => unknown;
+  clock?: boolean;
 };
 
 async function startWith(opts: StartOptions = {}) {
@@ -50,6 +52,7 @@ async function startWith(opts: StartOptions = {}) {
     width: 1100,
     height: 700,
     platform: "macos",
+    ...(opts.clock ? { clock: {} } : {}),
     storage: {
       "nexu.settings.v1": JSON.stringify({ onboarded: true, askFullDiskAccess: false, revision: 7, ...(opts.settings ?? {}) }),
       ...(opts.origin ? { "test.serverOrigin": opts.origin } : {}),
@@ -117,31 +120,170 @@ test("a build without update configuration never checks for updates", async () =
   expect(calls).toEqual([]);
 }, 60000);
 
-test("a Scoop app executable suppresses updates even when the server path is elsewhere", async () => {
+test("a Scoop install checks at startup and shows the version with the Scoop command", async () => {
   let checks = 0;
   const { app, calls } = await startWith({
     settings: { autoDownloadUpdates: true, autoInstallUpdates: true },
-    executablePath: "C:\\Users\\me\\scoop\\apps\\nexu\\current\\Nexu.exe",
+    executablePath: SCOOP_EXE,
     serverBinary: "/home/me/.local/share/Nexu/nexud",
+    clock: true,
     checkForUpdate: () => {
       checks++;
       return UPDATE;
     },
   });
-  await app.wait(9000);
-  expect(checks).toBe(0);
-  await openUpdatesInPalette(app);
-  await app.waitFor("text:Run scoop update nexu to update Nexu.");
+  await app.clock!.runFor(8000);
+  await app.waitFor("id:update-notice");
+  expect(checks).toBe(1);
+  expect(app.texts().some((text) => text.includes("Nexu 9.9.10 is available"))).toBe(true);
+  expect(app.texts().some((text) => text.includes("scoop update nexu"))).toBe(true);
   expect(app.shows("id:update-notice-action")).toBe(false);
   await app.press("id:update-notice-close");
+  expect(app.shows("id:update-notice")).toBe(false);
+  expect(app.openedUrls()).toEqual([]);
+  expect(calls).toEqual([]);
+}, 60000);
+
+test("a dismissed Scoop version stays quiet in background checks until a newer one appears", async () => {
+  let checks = 0;
+  let found: object = UPDATE;
+  const { app, calls } = await startWith({
+    settings: { autoDownloadUpdates: true, autoInstallUpdates: true },
+    executablePath: SCOOP_EXE,
+    clock: true,
+    checkForUpdate: () => {
+      checks++;
+      return found;
+    },
+  });
+  await app.clock!.runFor(8000);
+  await app.waitFor("id:update-notice");
+  expect(checks).toBe(1);
+  await app.press("id:update-notice-close");
+  expect(app.shows("id:update-notice")).toBe(false);
+
+  await app.clock!.runFor(4 * 60 * 60 * 1000);
+  expect(checks).toBe(2);
+  expect(app.shows("id:update-notice")).toBe(false);
+
+  found = { ...UPDATE, version: "9.9.11" };
+  await app.clock!.runFor(4 * 60 * 60 * 1000);
+  expect(checks).toBe(3);
+  await app.waitFor("id:update-notice");
+  expect(app.texts().some((text) => text.includes("Nexu 9.9.11 is available"))).toBe(true);
+  expect(app.texts().some((text) => text.includes("scoop update nexu"))).toBe(true);
+  expect(app.openedUrls()).toEqual([]);
+  expect(calls).toEqual([]);
+}, 60000);
+
+test("Scoop Settings checks manually and keeps automatic updates disabled without changing preferences", async () => {
+  let checks = 0;
+  const { app, calls } = await startWith({
+    settings: { autoDownloadUpdates: true, autoInstallUpdates: true },
+    executablePath: SCOOP_EXE,
+    clock: true,
+    checkForUpdate: () => {
+      checks++;
+      return UPDATE;
+    },
+  });
   await app.keyboard.press("cmd+,");
   await app.waitFor("id:page-general", { timeout: 10000 });
   expect(app.shows("text:Updates are managed by Scoop")).toBe(true);
-  expect(app.shows("text:Nexu is up to date")).toBe(false);
-  for (const id of ["update-check", "auto-download-updates", "auto-install-updates"]) {
+  expect(app.accessibility("id:update-check")?.disabled).not.toBe(true);
+  for (const id of ["auto-download-updates", "auto-install-updates"]) {
     expect(app.accessibility(`id:${id}`)?.disabled).toBe(true);
   }
-  expect(checks).toBe(0);
+
+  const before = checks;
+  await app.press("id:update-check");
+  await app.waitFor("id:update-notice", { timeout: 10000 });
+  expect(checks).toBe(before + 1);
+  expect(app.texts().some((text) => text.includes("Nexu 9.9.10 is available"))).toBe(true);
+  expect(app.texts().some((text) => text.includes("scoop update nexu"))).toBe(true);
+  expect(app.shows("id:update-notice-action")).toBe(false);
+  expect(app.shows("id:update-install")).toBe(false);
+  expect(app.shows("id:update-download")).toBe(false);
+  for (const id of ["auto-download-updates", "auto-install-updates"]) {
+    expect(app.accessibility(`id:${id}`)?.disabled).toBe(true);
+  }
+
+  await app.clock!.runFor(300);
+  const saved = JSON.parse(app.storage()["nexu.settings.v1"] ?? "{}");
+  expect(saved.autoDownloadUpdates).toBe(true);
+  expect(saved.autoInstallUpdates).toBe(true);
+  expect(saved.lastUpdateCheck != null).toBe(true);
+  expect(checks).toBeGreaterThanOrEqual(before + 1);
+  expect(app.openedUrls()).toEqual([]);
+  expect(calls).toEqual([]);
+}, 60000);
+
+test("manual Scoop checks can show a dismissed version again and report up to date", async () => {
+  let checks = 0;
+  let found: object | null = UPDATE;
+  const { app } = await startWith({
+    executablePath: SCOOP_EXE,
+    clock: true,
+    checkForUpdate: () => {
+      checks++;
+      return found;
+    },
+  });
+  await app.clock!.runFor(8000);
+  await app.waitFor("id:update-notice");
+  await app.press("id:update-notice-close");
+  expect(app.shows("id:update-notice")).toBe(false);
+
+  await openUpdatesInPalette(app);
+  await app.waitFor("id:update-notice");
+  expect(checks).toBe(2);
+
+  found = null;
+  await openUpdatesInPalette(app);
+  await app.waitFor("text:Nexu is up to date");
+  expect(checks).toBe(3);
+  expect(app.shows("id:update-notice")).toBe(false);
+}, 60000);
+
+test("background Scoop checks stay silent when there is no update", async () => {
+  let checks = 0;
+  const { app } = await startWith({
+    executablePath: SCOOP_EXE,
+    clock: true,
+    checkForUpdate: () => {
+      checks++;
+      return null;
+    },
+  });
+  await app.clock!.runFor(8000);
+  await app.clock!.runFor(4 * 60 * 60 * 1000);
+  expect(checks).toBe(2);
+  expect(app.shows("id:update-notice")).toBe(false);
+  expect(app.shows("id:toast")).toBe(false);
+  expect(app.texts().some((text) => text.includes("Nexu is up to date"))).toBe(false);
+}, 60000);
+
+test("background Scoop check failures stay silent while manual checks report the error", async () => {
+  let checks = 0;
+  const { app, calls } = await startWith({
+    executablePath: SCOOP_EXE,
+    clock: true,
+    checkForUpdate: () => {
+      checks++;
+      throw new Error("manifest unavailable");
+    },
+  });
+  await app.clock!.runFor(8000);
+  expect(checks).toBe(1);
+  expect(app.shows("id:update-notice")).toBe(false);
+  expect(app.shows("id:toast")).toBe(false);
+  expect(app.texts().some((text) => text.includes("Couldn't check for updates"))).toBe(false);
+
+  await openUpdatesInPalette(app);
+  await app.waitFor("text:Couldn't check for updates");
+  expect(checks).toBe(2);
+  expect(app.texts().some((text) => text.includes("manifest unavailable"))).toBe(true);
+  expect(app.openedUrls()).toEqual([]);
   expect(calls).toEqual([]);
 }, 60000);
 
