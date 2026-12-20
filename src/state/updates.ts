@@ -3,7 +3,8 @@
 // nsh.json's "updater", downloaded in the background, and installed when
 // the app quits or on "Install Update and Relaunch". A build whose nsh.json
 // has no "updater" (the committed file) has updates disabled. A Scoop
-// install is upgraded by Scoop itself and never replaces its own files.
+// install still checks the signed manifest, but Scoop owns its upgrades: it
+// only notifies `scoop update nexu` and never replaces its own files.
 // Sessions live in nexud when a detached server is present; in embedded
 // mode they end with the app, so updates there never schedule an automatic
 // install on quit and never promise that running sessions are kept.
@@ -19,8 +20,9 @@ import { confirmClose, settingsOpen } from "./ui";
 export type UpdateState =
   /** A development run, or a build without an updater: nothing to check. */
   | { kind: "unavailable" }
-  /** Managed by Scoop: only `scoop update nexu` upgrades it. */
-  | { kind: "scoop" }
+  /** Managed by Scoop: a newer version was found, but only
+   * `scoop update nexu` upgrades it and no download or install is offered. */
+  | { kind: "scoop"; version: string }
   | { kind: "idle" }
   | { kind: "checking" }
   | { kind: "upToDate" }
@@ -45,7 +47,15 @@ export interface UpdateNotice {
   action?: string;
 }
 
-const SCOOP_HINT = "Run scoop update nexu to update Nexu.";
+export const SCOOP_HINT = "Run scoop update nexu to update Nexu.";
+/** The compact notice line for a newer Scoop-managed version. */
+export function scoopNoticeText(version: string): string {
+  return `${version} · scoop update nexu`;
+}
+/** The Settings line for a newer Scoop-managed version. */
+export function scoopAvailableText(version: string): string {
+  return `Nexu ${version} is available. ${SCOOP_HINT}`;
+}
 const RELEASES_URL = "https://github.com/4fuu/nexu/releases/latest";
 
 /** What the update notice says now; null: none. */
@@ -67,13 +77,17 @@ export const updateNotice = computed((): UpdateNotice | null => {
         action: "Relaunch Now",
       };
     case "scoop":
-      return { text: SCOOP_HINT, busy: false, ready: false };
+      return { text: scoopNoticeText(s.version), busy: false, ready: false };
     default:
       return null;
   }
 });
 
-export const dismissUpdateNotice = () => telling.set(false);
+export const dismissUpdateNotice = () => {
+  const s = updateState();
+  if (s.kind === "scoop") setSetting("dismissedScoopVersion", s.version);
+  telling.set(false);
+};
 
 /** The installed version ("0.1.0 (1)"), or null in a development run. */
 export function installedVersion(): string | null {
@@ -144,19 +158,8 @@ export function startUpdates() {
     updateState.set({ kind: "unavailable" });
     return;
   }
-  if (isScoopInstall()) {
-    updateState.set({ kind: "scoop" });
-    return;
-  }
   setTimeout(() => void checkForUpdates({ quiet: true }), 8000);
   setInterval(() => void checkForUpdates({ quiet: true }), INTERVAL);
-}
-
-function tellScoop(quiet: boolean) {
-  updateState.set({ kind: "scoop" });
-  if (quiet) return;
-  telling.set(true);
-  showToast({ kind: "info", title: "Updates are managed by Scoop", body: SCOOP_HINT }, 5000);
 }
 
 /**
@@ -166,10 +169,6 @@ function tellScoop(quiet: boolean) {
  */
 export async function checkForUpdates(opts: { quiet?: boolean } = {}): Promise<void> {
   if (busy) return;
-  if (isScoopInstall()) {
-    tellScoop(opts.quiet ?? false);
-    return;
-  }
   const st = updateState();
   // A downloaded update stays ready; checking again would only find it again.
   if (st.kind === "ready" || st.kind === "downloading") {
@@ -193,6 +192,11 @@ export async function checkForUpdates(opts: { quiet?: boolean } = {}): Promise<v
       if (!opts.quiet) showToast({ kind: "success", title: "Nexu is up to date" }, 2500);
       return;
     }
+    if (isScoopInstall()) {
+      updateState.set({ kind: "scoop", version: found.version });
+      if (!opts.quiet || found.version !== settings().dismissedScoopVersion) telling.set(true);
+      return;
+    }
     if (found.canInstall && settings().autoDownloadUpdates) {
       busy = false;
       await download(found, opts.quiet ? "quiet" : "notify");
@@ -212,10 +216,7 @@ export async function checkForUpdates(opts: { quiet?: boolean } = {}): Promise<v
 async function download(update: AppUpdate, mode: "quiet" | "notify" | "restart"): Promise<boolean> {
   const quiet = mode === "quiet";
   if (busy) return false;
-  if (isScoopInstall()) {
-    tellScoop(quiet);
-    return false;
-  }
+  if (isScoopInstall()) return false;
   busy = true;
   if (!quiet) telling.set(true);
   updateState.set({ kind: "downloading", update, progress: 0 });
@@ -247,10 +248,7 @@ async function download(update: AppUpdate, mode: "quiet" | "notify" | "restart")
  * Where this run cannot replace the app (`canInstall` false: a read-only or
  * translocated location), it opens the Nexu releases page instead. */
 export async function installUpdate(): Promise<void> {
-  if (isScoopInstall()) {
-    tellScoop(false);
-    return;
-  }
+  if (isScoopInstall()) return;
   const st = updateState();
   if (st.kind === "available") {
     if (!st.update.canInstall) {
@@ -291,6 +289,7 @@ async function restartForUpdate() {
 
 /** Whether there is an update to install now. */
 export function canInstallUpdate(): boolean {
+  if (isScoopInstall()) return false;
   const st = updateState();
   return st.kind === "ready" || (st.kind === "available" && st.update.canInstall);
 }

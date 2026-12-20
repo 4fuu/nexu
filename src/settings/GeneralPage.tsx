@@ -12,7 +12,10 @@ import {
   hasDetachedServer,
   installedVersion,
   installUpdate,
+  isScoopInstall,
   lastCheckedLabel,
+  SCOOP_HINT,
+  scoopAvailableText,
   updateState,
   type UpdateState,
 } from "../state/updates";
@@ -32,6 +35,7 @@ function badgeOf(st: UpdateState): AppMarkBadge {
     case "downloading":
       return "busy";
     case "scoop":
+      return "available";
     case "unavailable":
       return null;
   }
@@ -45,12 +49,11 @@ function UpdateCard() {
 
   const st = updateState;
   const title = () => {
+    if (isScoopInstall()) return "Updates are managed by Scoop";
     const s = st();
     switch (s.kind) {
       case "unavailable":
         return `Nexu ${appVersion()}`;
-      case "scoop":
-        return "Updates are managed by Scoop";
       case "checking":
         return "Checking for updates…";
       case "available":
@@ -67,11 +70,25 @@ function UpdateCard() {
   };
   const subtitle = () => {
     const s = st();
+    if (isScoopInstall()) {
+      switch (s.kind) {
+        case "scoop":
+          return scoopAvailableText(s.version);
+        case "checking":
+          return "Checking for updates…";
+        case "error":
+          return s.message;
+        case "unavailable":
+          return "This build has no update source configured.";
+        default:
+          return SCOOP_HINT;
+      }
+    }
     switch (s.kind) {
       case "unavailable":
         return "This build has no update source configured.";
       case "scoop":
-        return "Run scoop update nexu to update Nexu.";
+        return scoopAvailableText(s.version);
       case "available":
         return s.update.notes?.split("\n").find((l) => l.trim())?.replace(/^#+\s*/, "") ?? `You have ${installedVersion() ?? appVersion()}.`;
       case "ready":
@@ -95,7 +112,7 @@ function UpdateCard() {
       <Button
         testID="update-check"
         label={s.kind === "error" ? "Try Again" : "Check Now"}
-        disabled={s.kind === "checking" || s.kind === "unavailable" || s.kind === "scoop"}
+        disabled={s.kind === "checking" || s.kind === "unavailable"}
         onPress={() => void checkForUpdates()}
       />
     );
@@ -120,7 +137,7 @@ function UpdateCard() {
 
 export function GeneralPage() {
   const s = settings;
-  const updatesDisabled = () => updateState().kind === "scoop" || updateState().kind === "unavailable";
+  const updatesDisabled = () => isScoopInstall() || updateState().kind === "unavailable";
   const installDisabled = () => updatesDisabled() || !s().autoDownloadUpdates || !hasDetachedServer();
   return (
     <View testID="page-general">

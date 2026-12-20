@@ -177,6 +177,8 @@ export interface Settings {
   autoInstallUpdates: boolean;
   /** When updates were last checked (ms since the epoch), or null. */
   lastUpdateCheck: number | null;
+  /** The Scoop update version whose notice was dismissed, or null. */
+  dismissedScoopVersion: string | null;
   /** The shape of saved settings, for migrations. */
   revision: number;
 }
@@ -287,6 +289,7 @@ export const defaultSettings: Settings = {
   autoDownloadUpdates: true,
   autoInstallUpdates: true,
   lastUpdateCheck: null,
+  dismissedScoopVersion: null,
   revision: 8,
 };
 
