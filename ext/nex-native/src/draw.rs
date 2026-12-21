@@ -17,6 +17,8 @@ pub fn hsla(c: Rgb, alpha: f32) -> Hsla {
 /// Font metrics a row is drawn with.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Metrics {
+    /// The CSS family list, without the size or weight.
+    pub family: String,
     pub font: String,
     pub bold: String,
     pub italic: String,
@@ -522,6 +524,7 @@ mod tests {
 
     fn metrics() -> Metrics {
         Metrics {
+            family: "monospace".into(),
             font: "14px monospace".into(),
             bold: "bold 14px monospace".into(),
             italic: "italic 14px monospace".into(),

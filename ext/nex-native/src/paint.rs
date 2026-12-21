@@ -974,6 +974,7 @@ mod bench {
         e.feed(screenful(&mut seed, 200).as_bytes());
         let f = Renderer::new().frame(e.terminal(), &Theme::default(), &Vec::new(), true);
         let m = Metrics {
+            family: "monospace".into(),
             font: "14px monospace".into(),
             bold: "bold 14px monospace".into(),
             italic: "italic 14px monospace".into(),
