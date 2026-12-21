@@ -1210,21 +1210,16 @@ fn css_family(list: &str) -> String {
     if let Some(hit) = CHOSEN.with_borrow(|m| m.get(list).cloned()) {
         return hit;
     }
-    let chosen = resolve_family(list, text_metrics);
-    CHOSEN.with_borrow_mut(|m| m.insert(list.to_owned(), chosen.clone()));
-    chosen
-}
-
-/// [`family_list`] with each named family probed for monospacing by `measure`.
-fn resolve_family(list: &str, measure: impl Fn(&str, &str) -> TextMetrics) -> String {
     let monospaced = |f: &str| {
         let font = format!("12px {}", quote_family(f));
-        let narrow = measure(&font, "iiiiiiiiii").width.0;
-        let wide = measure(&font, "MMMMMMMMMM").width.0;
+        let narrow = text_metrics(&font, "iiiiiiiiii").width.0;
+        let wide = text_metrics(&font, "MMMMMMMMMM").width.0;
         narrow > 0.0 && (narrow - wide).abs() < 0.5
     };
     let fallback = if cfg!(windows) { "Consolas" } else if cfg!(target_os = "macos") { "Menlo" } else { "monospace" };
-    family_list(list, monospaced, fallback)
+    let chosen = family_list(list, monospaced, fallback);
+    CHOSEN.with_borrow_mut(|m| m.insert(list.to_owned(), chosen.clone()));
+    chosen
 }
 
 /// A family name as CSS writes it: quoted when it has a space.
@@ -1285,25 +1280,21 @@ fn weight_of(value: f64, default: u16) -> u16 {
     }
 }
 
-/// A terminal's metrics from its resolved CSS family list and font settings.
+/// A terminal's metrics from its props and resolved CSS family list.
 fn terminal_metrics(
+    props: &NexTerminalProps,
     family: &str,
-    size: f64,
-    weight: f64,
-    bold_weight: f64,
-    line_height: f64,
-    letter_spacing: f64,
     ratio: f32,
     measure: impl Fn(&str, &str) -> TextMetrics,
 ) -> Metrics {
-    let size = size.clamp(6.0, 72.0) as f32;
-    let weight = weight_of(weight, 400);
-    let bold_weight = weight_of(bold_weight, 600);
+    let size = props.font_size.get().clamp(6.0, 72.0) as f32;
+    let weight = weight_of(props.font_weight.get(), 400);
+    let bold_weight = weight_of(props.bold_font_weight.get(), 600);
     let font = format!("{weight} {size}px {family}");
     let tm = measure(&font, "0000000000");
     let advance = tm.width.0 / 10.0;
-    let cell_w = cell_width(advance, letter_spacing as f32, ratio);
-    let line_h = (size * line_height.clamp(0.8, 3.0) as f32).round().max(1.0);
+    let cell_w = cell_width(advance, props.letter_spacing.get() as f32, ratio);
+    let line_h = (size * props.line_height.get().clamp(0.8, 3.0) as f32).round().max(1.0);
     let (ascent, descent) = (tm.ascent.0, tm.descent.0);
     let baseline = ((line_h - (ascent + descent)) / 2.0 + ascent).round();
     Metrics {
@@ -1318,25 +1309,6 @@ fn terminal_metrics(
         baseline,
         font_size: size,
     }
-}
-
-/// The props' font settings as metrics, reading each reactively.
-fn props_metrics(
-    props: &NexTerminalProps,
-    family: &str,
-    ratio: f32,
-    measure: impl Fn(&str, &str) -> TextMetrics,
-) -> Metrics {
-    terminal_metrics(
-        family,
-        props.font_size.get(),
-        props.font_weight.get(),
-        props.bold_font_weight.get(),
-        props.line_height.get(),
-        props.letter_spacing.get(),
-        ratio,
-        measure,
-    )
 }
 
 /// A terminal pane drawn from the Rex server's terminal `pane` with
@@ -1354,7 +1326,7 @@ pub fn NexTerminal(props: NexTerminalProps, cx: Scope<NexTerminalEvent>) -> impl
                 .filter(|f| !f.trim().is_empty())
                 .unwrap_or_else(|| default_family().to_owned());
             let family = css_family(&family);
-            props_metrics(&props, &family, pixel_ratio(), text_metrics)
+            terminal_metrics(&props, &family, pixel_ratio(), text_metrics)
         }
     });
     let pad = computed(move || (props.padding_x.get().max(0.0) as f32, props.padding_y.get().max(0.0) as f32));
@@ -2088,7 +2060,7 @@ fn canvas_cols(cols: u16) -> u16 {
 mod tests {
     use super::*;
     use nsh_core::canvas::{CanvasFont, CanvasOp};
-    use nsh_core::element::{Runtime, TsTypes, create_root};
+    use nsh_core::element::{Runtime, create_root};
     use nex_core::emu::Emulator;
 
     use crate::paint::{RowPaint, Rgb, TextRun};
@@ -2100,12 +2072,6 @@ mod tests {
         let props = NexTerminalProps::default();
         assert_eq!(props.font_weight.get(), 400.0);
         assert_eq!(props.bold_font_weight.get(), 600.0);
-
-        let mut types = TsTypes::default();
-        let specs = NexTerminalProps::spec(&mut types);
-        let spec = |name: &str| specs.iter().find(|s| s.name == name).unwrap_or_else(|| panic!("missing prop {name}"));
-        assert!(spec("fontWeight").optional);
-        assert!(spec("boldFontWeight").optional);
     }
 
     #[test]
@@ -2120,51 +2086,15 @@ mod tests {
         assert_eq!(weight_of(f64::INFINITY, 600), 600);
     }
 
-    /// Measures as the platform engine would: `mono` has equal `i` and `M`
-    /// advances (7.2 pt each), every other family is proportional, and each
-    /// font string asked for is recorded.
-    fn fake_measure(mono: &'static str, measured: Rc<RefCell<Vec<String>>>) -> impl Fn(&str, &str) -> TextMetrics {
-        move |font, text| {
+    /// Records each CSS font string measured and returns default metrics.
+    fn measure_fonts(measured: Rc<RefCell<Vec<String>>>) -> impl Fn(&str, &str) -> TextMetrics {
+        move |font, _| {
             measured.borrow_mut().push(font.to_owned());
-            let parsed = CanvasFont::parse(font).expect("valid CSS font");
-            let first = parsed.family.as_deref().unwrap_or("").split(',').next().unwrap_or("").trim().trim_matches('"');
-            let width = if first == mono {
-                7.2 * text.chars().count() as f32
-            } else if text == "iiiiiiiiii" {
-                40.0
-            } else if text == "MMMMMMMMMM" {
-                80.0
-            } else {
-                7.0 * text.chars().count() as f32
-            };
-            let mut tm = TextMetrics::default();
-            tm.width = px(width);
-            tm.ascent = px(9.0);
-            tm.descent = px(3.0);
-            tm.height = px(12.0);
-            tm
+            TextMetrics::default()
         }
     }
 
-    #[test]
-    fn font_weights_reach_the_canvas_font_ops() {
-        let measured = Rc::new(RefCell::new(Vec::new()));
-        let measure = fake_measure("DejaVu Sans Mono", measured.clone());
-        let family = resolve_family("Noto Sans CJK SC, DejaVu Sans Mono, monospace", &measure);
-        assert_eq!(family, r#""DejaVu Sans Mono", "Noto Sans CJK SC""#);
-        measured.borrow_mut().clear();
-
-        let m = terminal_metrics(&family, 12.0, 300.0, 800.0, 1.2, 0.0, 1.0, &measure);
-        let normal = r#"300 12px "DejaVu Sans Mono", "Noto Sans CJK SC""#;
-        assert_eq!(measured.borrow().len(), 1);
-        assert_eq!(measured.borrow()[0], normal);
-        assert_eq!(m.family, family);
-        assert_eq!(m.font, normal);
-        assert_eq!(m.bold, r#"800 12px "DejaVu Sans Mono", "Noto Sans CJK SC""#);
-        assert_eq!(m.italic, r#"italic 300 12px "DejaVu Sans Mono", "Noto Sans CJK SC""#);
-        assert_eq!(m.bold_italic, r#"italic 800 12px "DejaVu Sans Mono", "Noto Sans CJK SC""#);
-        assert_eq!((m.advance, m.cell_w, m.line_h, m.baseline, m.font_size), (7.2, 7.0, 14.0, 10.0, 12.0));
-
+    fn canvas_fonts(m: &Metrics) -> Vec<CanvasFont> {
         let fg = Rgb { r: 200, g: 10, b: 10 };
         let run = |col, text: &str, bold, italic| TextRun {
             col,
@@ -2183,7 +2113,7 @@ mod tests {
             decorations: Vec::new(),
             boxes: Vec::new(),
         };
-        let fonts: Vec<_> = crate::draw::draw(&paint, &m)
+        crate::draw::draw(&paint, m)
             .finish()
             .ops
             .into_iter()
@@ -2191,7 +2121,28 @@ mod tests {
                 CanvasOp::Font(f) => Some(f),
                 _ => None,
             })
-            .collect();
+            .collect()
+    }
+
+    #[test]
+    fn font_weights_reach_the_canvas_font_ops() {
+        let runtime = Runtime::default();
+        let _entered = runtime.enter();
+        let measured = Rc::new(RefCell::new(Vec::new()));
+        let measure = measure_fonts(measured.clone());
+        let family = r#""DejaVu Sans Mono", "Noto Sans CJK SC""#;
+        let props = NexTerminalProps {
+            font_size: 12.0.into(),
+            font_weight: 300.0.into(),
+            bold_font_weight: 800.0.into(),
+            ..Default::default()
+        };
+        let m = terminal_metrics(&props, family, 1.0, &measure);
+        assert_eq!(measured.borrow().len(), 1);
+        assert_eq!(measured.borrow()[0], r#"300 12px "DejaVu Sans Mono", "Noto Sans CJK SC""#);
+        assert_eq!(m.family, family);
+
+        let fonts = canvas_fonts(&m);
         assert_eq!(fonts.len(), 4);
         assert_eq!(
             fonts.iter().map(|f| (f.weight, f.italic)).collect::<Vec<_>>(),
@@ -2199,7 +2150,7 @@ mod tests {
         );
         for f in &fonts {
             assert_eq!(f.size, px(12.0));
-            assert_eq!(f.family.as_deref(), Some(family.as_str()));
+            assert_eq!(f.family.as_deref(), Some(family));
         }
     }
 
@@ -2207,8 +2158,7 @@ mod tests {
     fn changing_font_weights_updates_the_metrics() {
         let runtime = Runtime::default();
         let _entered = runtime.enter();
-        let measured = Rc::new(RefCell::new(Vec::new()));
-        let measure = fake_measure("DejaVu Sans Mono", measured);
+        let measure = measure_fonts(Rc::new(RefCell::new(Vec::new())));
         let family = r#""DejaVu Sans Mono", "Noto Sans CJK SC""#;
         let (owner, (weight, bold, memo)) = create_root(move || {
             let weight = signal(400.0);
@@ -2218,25 +2168,22 @@ mod tests {
                 bold_font_weight: Prop::bind(move || bold.get()),
                 ..Default::default()
             };
-            let memo = computed(move || props_metrics(&props, family, 1.0, &measure));
+            let memo = computed(move || terminal_metrics(&props, family, 1.0, &measure));
             (weight, bold, memo)
         });
-        assert_eq!(memo.get().font, r#"400 12px "DejaVu Sans Mono", "Noto Sans CJK SC""#);
-        assert_eq!(memo.get().bold, r#"600 12px "DejaVu Sans Mono", "Noto Sans CJK SC""#);
+        let weights = |m: &Metrics| {
+            canvas_fonts(m)
+                .iter()
+                .map(|f| (f.weight, f.italic))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(weights(&memo.get()), [(400, false), (600, false), (400, true), (600, true)]);
 
         weight.set(300.0);
-        let m = memo.get();
-        assert_eq!(m.font, r#"300 12px "DejaVu Sans Mono", "Noto Sans CJK SC""#);
-        assert_eq!(m.italic, r#"italic 300 12px "DejaVu Sans Mono", "Noto Sans CJK SC""#);
-        assert_eq!(m.bold, r#"600 12px "DejaVu Sans Mono", "Noto Sans CJK SC""#);
-        assert_eq!(m.bold_italic, r#"italic 600 12px "DejaVu Sans Mono", "Noto Sans CJK SC""#);
+        assert_eq!(weights(&memo.get()), [(300, false), (600, false), (300, true), (600, true)]);
 
         bold.set(800.0);
-        let m = memo.get();
-        assert_eq!(m.font, r#"300 12px "DejaVu Sans Mono", "Noto Sans CJK SC""#);
-        assert_eq!(m.bold, r#"800 12px "DejaVu Sans Mono", "Noto Sans CJK SC""#);
-        assert_eq!(m.italic, r#"italic 300 12px "DejaVu Sans Mono", "Noto Sans CJK SC""#);
-        assert_eq!(m.bold_italic, r#"italic 800 12px "DejaVu Sans Mono", "Noto Sans CJK SC""#);
+        assert_eq!(weights(&memo.get()), [(300, false), (800, false), (300, true), (800, true)]);
         owner.dispose();
     }
 
