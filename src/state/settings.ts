@@ -197,13 +197,11 @@ export const BASE_LINE = 1.25;
 
 export const MIN_FONT_WEIGHT = 100;
 export const MAX_FONT_WEIGHT = 900;
-export const DEFAULT_FONT_WEIGHT = 400;
-export const DEFAULT_BOLD_FONT_WEIGHT = 600;
+const DEFAULT_FONT_WEIGHT = 400;
+const DEFAULT_BOLD_FONT_WEIGHT = 600;
 
-/** A font weight in whole steps from 100 to 900; `fallback` for non-numbers. */
-export function clampFontWeight(value: number, fallback = DEFAULT_FONT_WEIGHT): number {
-  return Number.isFinite(value) ? Math.max(MIN_FONT_WEIGHT, Math.min(MAX_FONT_WEIGHT, Math.round(value))) : fallback;
-}
+const clampWeight = (value: unknown, fallback: number) =>
+  typeof value === "number" && Number.isFinite(value) ? Math.max(MIN_FONT_WEIGHT, Math.min(MAX_FONT_WEIGHT, Math.round(value))) : fallback;
 
 export const defaultSettings: Settings = {
   colorScheme: "auto",
@@ -306,7 +304,7 @@ export const defaultSettings: Settings = {
   autoInstallUpdates: true,
   lastUpdateCheck: null,
   dismissedScoopVersion: null,
-  revision: 9,
+  revision: 8,
 };
 
 const KEY = "nexu.settings.v1";
@@ -376,12 +374,11 @@ export async function loadSettings(): Promise<void> {
       if ((stored.revision ?? 1) < 7 && stored.appIcon === "green-gray") delete stored.appIcon;
       // Before revision 8 it was Green Black by default, the same way.
       if ((stored.revision ?? 1) < 8 && stored.appIcon === "green-black") delete stored.appIcon;
-      // Revision 9 adds separate regular and bold weights. Older files
-      // predate them and take the defaults; damaged values fall back too,
-      // and out-of-range numbers keep to whole weights between 100 and 900.
-      if (stored.fontWeight != null) stored.fontWeight = clampFontWeight(stored.fontWeight, DEFAULT_FONT_WEIGHT);
-      if (stored.boldFontWeight != null) stored.boldFontWeight = clampFontWeight(stored.boldFontWeight, DEFAULT_BOLD_FONT_WEIGHT);
-      stored.revision = 9;
+      // Font weights are whole numbers from 100 to 900; older files lack
+      // them and take the defaults through the merge.
+      if (stored.fontWeight != null) stored.fontWeight = clampWeight(stored.fontWeight, DEFAULT_FONT_WEIGHT);
+      if (stored.boldFontWeight != null) stored.boldFontWeight = clampWeight(stored.boldFontWeight, DEFAULT_BOLD_FONT_WEIGHT);
+      stored.revision = 8;
       settings.set(merge(defaultSettings, stored));
     }
   } catch {
