@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+# Prepares a Debian/Ubuntu orb to type-check, build and test Nexu:
+# GTK/WebKit/clang libraries, Rust stable, NSH 0.10 and Zig (libghostty-vt).
+set -euo pipefail
+
+step() { printf '\n==> %s (%ss)\n' "$*" "$SECONDS"; }
+
+bin_dir="$HOME/.local/bin"
+mkdir -p "$bin_dir"
+
+if [ "$(id -u)" -eq 0 ]; then
+  as_root=()
+else
+  as_root=(sudo -n)
+fi
+
+step "System packages"
+packages=(
+  clang
+  libclang-dev
+  libgtk-4-dev
+  libwebkitgtk-6.0-dev
+  libgstreamer1.0-dev
+  libgstreamer-plugins-base1.0-dev
+  libglib2.0-bin
+)
+missing=()
+for package in "${packages[@]}"; do
+  dpkg -s "$package" >/dev/null 2>&1 || missing+=("$package")
+done
+if [ "${#missing[@]}" -gt 0 ]; then
+  "${as_root[@]}" apt-get update -qq
+  "${as_root[@]}" env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "${missing[@]}"
+fi
+
+step "Rust stable"
+if [ ! -x "$HOME/.cargo/bin/cargo" ]; then
+  curl --proto '=https' --tlsv1.2 -fsSL --compressed https://sh.rustup.rs |
+    sh -s -- -y --profile minimal --no-modify-path
+fi
+for tool in "$HOME/.cargo/bin/"*; do
+  ln -sfn "$tool" "$bin_dir/$(basename "$tool")"
+done
+
+step "Zig 0.17.1"
+case "$(uname -m)" in
+  x86_64)
+    zig_asset="zig-x86_64-linux-0.17.1"
+    zig_sha="3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a"
+    ;;
+  *)
+    echo "Unsupported architecture for Zig: $(uname -m)" >&2
+    exit 1
+    ;;
+esac
+zig_root="$HOME/.local/share/zig"
+zig_dir="$zig_root/$zig_asset"
+if [ ! -x "$zig_dir/zig" ]; then
+  work="$(mktemp -d)"
+  trap 'rm -rf "$work"' EXIT
+  curl -fsSL --retry 3 --compressed "https://ziglang.org/download/0.17.1/$zig_asset.tar.xz" -o "$work/zig.tar.xz"
+  echo "$zig_sha  $work/zig.tar.xz" | sha256sum -c -
+  mkdir -p "$zig_root"
+  tar -xJf "$work/zig.tar.xz" -C "$zig_root"
+  rm -rf "$work"
+  trap - EXIT
+fi
+ln -sfn "$zig_dir/zig" "$bin_dir/zig"
+
+step "NSH 0.10"
+nsh_bin="$HOME/.nsh/bin/nsh"
+nsh_version="$("$nsh_bin" --version 2>/dev/null || true)"
+case "$nsh_version" in
+  "nsh 0.10.1"*) ;;
+  *)
+    curl -fsSL --compressed https://nsh.dev/install.sh | NSH_VERSION=v0.10.1 sh
+    ;;
+esac
+
+step "Done"
+"$nsh_bin" --version
+"$HOME/.cargo/bin/cargo" --version
+"$zig_dir/zig" version
