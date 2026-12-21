@@ -107,7 +107,6 @@ function Well(props: { children?: any }) {
 
 function Mono(props: {
   children?: any;
-  class?: string;
   color?: string;
   style?: any;
   bold?: boolean;
@@ -118,7 +117,7 @@ function Mono(props: {
   return (
     <Text
       testID={props.testID}
-      class={`font-mono ${props.class ?? ""}`}
+      class="font-mono"
       style={{
         fontFamily: family(),
         fontSize: s().fontSize,
@@ -143,12 +142,15 @@ function FontPreview() {
   return (
     <Well>
       <View testID="font-preview">
-        <Mono testID="font-preview-regular">
-          ~/rex <Mono color={t().ansi[5]}>⎇</Mono> main $ cargo build && cargo test
+        <Mono>
+          <Mono testID="font-preview-regular">
+            ~/rex <Mono color={t().ansi[5]}>⎇</Mono> main $ cargo build && cargo test
+          </Mono>
         </Mono>
-        <Mono testID="font-preview-regular-2">main.rs:4: warning: unused variable `run`</Mono>
-        <Mono testID="font-preview-bold" bold>
-          Build complete! <Mono testID="font-preview-italic" italic>(1.24 sec)</Mono>{" "}
+        <Mono>main.rs:4: warning: unused variable `run`</Mono>
+        <Mono bold>
+          <Mono testID="font-preview-bold" bold>Build complete!</Mono>{" "}
+          <Mono testID="font-preview-italic" italic>(1.24 sec)</Mono>{" "}
           <Mono testID="font-preview-bold-italic" bold italic>all tests passed</Mono>
         </Mono>
       </View>
@@ -161,7 +163,7 @@ function TerminalFontControl() {
   const s = settings;
   return (
     <View class="flex-row items-center gap-3">
-      <Text testID="terminal-font-name" class="text-[13px] text-foreground line-clamp-1" style={{ fontFamily: s().fontFamily || DEFAULT_FAMILY }}>
+      <Text class="text-[13px] text-foreground line-clamp-1" style={{ fontFamily: s().fontFamily || DEFAULT_FAMILY }}>
         {s().fontFamily || DEFAULT_FAMILY}
       </Text>
       <FontPicker
@@ -195,23 +197,6 @@ function LineHeightControl() {
       width={64}
       value={100 + s().lineHeight}
       onChange={(v) => setSetting("lineHeight", v - 100)}
-    />
-  );
-}
-
-function CharacterSpacingControl() {
-  const s = settings;
-  return (
-    <Stepper
-      testID="character-spacing"
-      label="Character spacing"
-      unit="pt"
-      min={-2}
-      max={8}
-      step={0.5}
-      width={64}
-      value={s().characterSpacing}
-      onChange={(v) => setSetting("characterSpacing", v)}
     />
   );
 }
@@ -550,7 +535,22 @@ export function AdvancedFontPage() {
           <Row label="Regular weight" description="Regular and italic text." control={<FontWeightControl />} />
           <Row label="Bold weight" description="Bold and bold italic text." control={<FontWeightControl bold />} />
           <Row label="Line height" control={<LineHeightControl />} />
-          <Row label="Character spacing" control={<CharacterSpacingControl />} />
+          <Row
+            label="Character spacing"
+            control={
+              <Stepper
+                testID="character-spacing"
+                label="Character spacing"
+                unit="pt"
+                min={-2}
+                max={8}
+                step={0.5}
+                width={64}
+                value={s().characterSpacing}
+                onChange={(v) => setSetting("characterSpacing", v)}
+              />
+            }
+          />
         </Card>
       </Section>
       <Section>

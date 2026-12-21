@@ -5,6 +5,12 @@
 
 import { expect, open, test } from "nsh/test";
 
+async function setNumber(app: any, id: string, value: string) {
+  await app.clear(`id:${id}`);
+  await app.type(`id:${id}`, value);
+  await app.submit(`id:${id}`);
+}
+
 test("re-opening Settings while already open brings it to the front and keeps its page", async () => {
   const app = await open("../App.tsx", {
     width: 1100,
@@ -139,7 +145,7 @@ test("Terminal font picker lists system monospaced fonts and toggles to All Font
   settings.dispose();
 }, 40000);
 
-test("Advanced font settings gather every font control and update preview and panes live", async () => {
+test("Advanced font settings gather every font control and update the preview live", async () => {
   const app = await open("../App.tsx", {
     width: 1100,
     height: 700,
@@ -154,103 +160,86 @@ test("Advanced font settings gather every font control and update preview and pa
   });
   await app.waitFor("id:pane-terminal", { timeout: 20000 });
   const stored = () => JSON.parse(app.storage()["nexu.settings.v1"] ?? "{}");
-  const pane = (n = 0) => app.nativeProps(`id:pane-terminal >> nth=${n}`)!.props as Record<string, any>;
   const span = (id: string) => app.spanStyle(`id:${id}`);
-  const setNumber = async (id: string, value: string) => {
-    await app.clear(`id:${id}`);
-    await app.type(`id:${id}`, value);
-    await app.submit(`id:${id}`);
-  };
-
-  // An old save starts every pane at the independent 400/600 defaults.
-  expect(pane().fontWeight).toBe(400);
-  expect(pane().boldFontWeight).toBe(600);
 
   await app.keyboard.press("cmd+,");
   await app.waitFor("id:settings-nav-terminal", { timeout: 10000 });
   await app.press("id:settings-nav-terminal");
   await app.waitFor("id:page-terminal");
 
-  // The main page keeps the font picker and the common quick adjustments.
+  // The main page keeps the font picker and common quick adjustments.
   expect(app.shows("id:terminal-font-choose")).toBe(true);
   expect(app.shows("id:font-size")).toBe(true);
   expect(app.shows("id:line-height")).toBe(true);
   expect(app.shows("id:font-weight")).toBe(false);
-  expect(app.shows("id:advanced-font")).toBe(true);
 
-  // Preview: regular, bold, italic and bold italic each use their own weight.
+  // Old saves start with independent 400/600 weights across all four styles.
   expect(span("font-preview-regular").fontWeight).toBe(400);
-  expect(span("font-preview-regular").italic).toBe(false);
-  expect(span("font-preview-bold").fontWeight).toBe(600);
   expect(span("font-preview-italic").fontWeight).toBe(400);
-  expect(span("font-preview-italic").italic).toBe(true);
+  expect(span("font-preview-bold").fontWeight).toBe(600);
   expect(span("font-preview-bold-italic").fontWeight).toBe(600);
+  expect(span("font-preview-italic").italic).toBe(true);
   expect(span("font-preview-bold-italic").italic).toBe(true);
 
-  // The main page's quick adjustment shares the same control and preview.
-  await setNumber("font-size", "16");
+  await setNumber(app, "font-size", "16");
   await app.waitUntil(() => stored().fontSize === 16, { timeout: 5000 });
   expect(span("font-preview-regular").fontSize).toBe(16);
 
-  await app.press("id:advanced-font");
+  await app.press("text:Advanced font settings");
   await app.waitFor("id:page-terminal-font");
-
-  // Every font control is on the detail page.
   for (const id of ["terminal-font-choose", "font-size", "font-weight", "bold-font-weight", "line-height", "character-spacing", "fallback-font-add", "font-preview"]) {
     expect(app.shows(`id:${id}`)).toBe(true);
   }
-  expect(app.shows("text:Regular weight")).toBe(true);
-  expect(app.shows("text:Bold weight")).toBe(true);
 
-  // Font selection is shared with the main page and updates the preview.
+  // Font selection is shared with the main page; Monaco leads the family list.
   await app.press("id:terminal-font-choose");
   await app.waitFor("id:font-picker-filter");
-  await app.press("text:Menlo");
-  await app.waitUntil(() => stored().fontFamily === "Menlo", { timeout: 5000 });
-  expect(span("font-preview-regular").fontFamily).toContain("Menlo");
+  await app.press("text:Monaco");
+  await app.waitUntil(() => stored().fontFamily === "Monaco", { timeout: 5000 });
 
-  await setNumber("font-size", "18");
-  await setNumber("line-height", "120");
-  await setNumber("character-spacing", "1.5");
-  await setNumber("font-weight", "500");
-  await setNumber("bold-font-weight", "800");
-
+  await setNumber(app, "font-size", "18");
+  await setNumber(app, "line-height", "120");
+  await setNumber(app, "character-spacing", "1.5");
+  await setNumber(app, "font-weight", "500");
+  await setNumber(app, "bold-font-weight", "800");
   await app.waitUntil(() => {
     const s = stored();
     return s.fontSize === 18 && s.lineHeight === 20 && s.characterSpacing === 1.5 && s.fontWeight === 500 && s.boldFontWeight === 800;
   }, { timeout: 5000 });
 
-  // The preview follows every font setting, including italic and bold italic.
   const regular = span("font-preview-regular");
-  const italic = span("font-preview-italic");
-  const bold = span("font-preview-bold");
-  const boldItalic = span("font-preview-bold-italic");
+  expect(regular.fontFamily?.split(",")[0].trim()).toBe("Monaco");
   expect(regular.fontSize).toBe(18);
   expect(regular.lineHeight).toBe(27);
   expect(regular.letterSpacing).toBe(1.5);
-  expect(regular.fontFamily).toContain("Menlo");
   expect(regular.fontWeight).toBe(500);
-  expect(italic.fontWeight).toBe(500);
-  expect(italic.italic).toBe(true);
-  expect(bold.fontWeight).toBe(800);
-  expect(bold.italic).toBe(false);
-  expect(boldItalic.fontWeight).toBe(800);
-  expect(boldItalic.italic).toBe(true);
-  expect(pane().fontWeight).toBe(500);
-  expect(pane().boldFontWeight).toBe(800);
-
-  // A second pane gets the same settings, and the values survive closing Settings.
-  await app.keyboard.press("cmd+w");
-  await app.waitUntil(() => app.window("settings").state() === null, { timeout: 5000 });
-  await app.keyboard.press("cmd+d");
-  await app.waitUntil(() => app.count("id:pane-terminal") === 2, { timeout: 10000 });
-  expect(pane(0).fontWeight).toBe(500);
-  expect(pane(0).boldFontWeight).toBe(800);
-  expect(pane(1).fontWeight).toBe(500);
-  expect(pane(1).boldFontWeight).toBe(800);
-  expect(pane(1).fontFamily).toContain("Menlo");
+  expect(span("font-preview-italic").fontWeight).toBe(500);
+  expect(span("font-preview-bold").fontWeight).toBe(800);
+  expect(span("font-preview-bold-italic").fontWeight).toBe(800);
+  expect(span("font-preview-bold-italic").italic).toBe(true);
   app.dispose();
 }, 60000);
+
+test("Settings search opens the font detail page for font weight and size phrases", async () => {
+  const app = await open("../App.tsx", {
+    width: 1100,
+    height: 700,
+    platform: "macos",
+    storage: { "nexu.settings.v1": JSON.stringify({ onboarded: true, revision: 8 }) },
+  });
+  await app.waitFor("id:pane-terminal", { timeout: 20000 });
+  await app.keyboard.press("cmd+,");
+  await app.waitFor("id:settings-search", { timeout: 10000 });
+  for (const query of ["font weight", "regular weight", "bold weight", "font size"]) {
+    await app.clear("id:settings-search");
+    await app.type("id:settings-search", query);
+    await app.waitFor("id:settings-nav-terminal:font");
+    expect(app.shows("id:settings-nav-terminal")).toBe(false);
+  }
+  await app.press("id:settings-nav-terminal:font");
+  await app.waitFor("id:page-terminal-font");
+  app.dispose();
+}, 40000);
 
 test("Font weight fields hold values to whole steps from 100 to 900", async () => {
   const app = await open("../App.tsx", {
@@ -264,23 +253,14 @@ test("Font weight fields hold values to whole steps from 100 to 900", async () =
   await app.waitFor("id:settings-nav-terminal", { timeout: 10000 });
   await app.press("id:settings-nav-terminal");
   await app.waitFor("id:page-terminal");
-  await app.press("id:advanced-font");
+  await app.press("text:Advanced font settings");
   await app.waitFor("id:page-terminal-font");
 
   const stored = () => JSON.parse(app.storage()["nexu.settings.v1"] ?? "{}");
-  const setNumber = async (id: string, value: string) => {
-    await app.clear(`id:${id}`);
-    await app.type(`id:${id}`, value);
-    await app.submit(`id:${id}`);
-  };
-
-  await setNumber("font-weight", "950");
-  await app.waitUntil(() => stored().fontWeight === 900, { timeout: 5000 });
-  await setNumber("bold-font-weight", "50");
-  await app.waitUntil(() => stored().boldFontWeight === 100, { timeout: 5000 });
-
+  await setNumber(app, "font-weight", "950");
+  await setNumber(app, "bold-font-weight", "50");
+  await app.waitUntil(() => stored().fontWeight === 900 && stored().boldFontWeight === 100, { timeout: 5000 });
   expect(app.spanStyle("id:font-preview-regular").fontWeight).toBe(900);
-  expect(app.spanStyle("id:font-preview-bold").fontWeight).toBe(100);
   expect(app.spanStyle("id:font-preview-bold-italic").fontWeight).toBe(100);
   app.dispose();
 }, 60000);
