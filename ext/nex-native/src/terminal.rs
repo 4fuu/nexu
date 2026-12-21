@@ -1771,6 +1771,7 @@ pub fn NexTerminal(props: NexTerminalProps, cx: Scope<NexTerminalEvent>) -> impl
         let m = v.metrics;
         let pad = v.pad;
         let composition = v.composition;
+        let font_weight = props.font_weight;
         when(
             move || composition.with(|c| c.as_ref().is_some_and(|t| !t.is_empty())),
             move || {
@@ -1786,6 +1787,7 @@ pub fn NexTerminal(props: NexTerminalProps, cx: Scope<NexTerminalEvent>) -> impl
                         text(move || SharedString::from(composition.get().unwrap_or_default()))
                             .underline()
                             .font_family(move || SharedString::from(m.get().family.clone()))
+                            .font_weight(FontWeight(weight_of(font_weight.get_untracked(), 400)))
                             .text_size(move || Length::from(px(m.get().font_size)))
                             .text_color(move || draw::hsla(theme.get().fg(), 1.0)),
                     )
