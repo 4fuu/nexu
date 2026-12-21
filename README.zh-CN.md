@@ -61,4 +61,4 @@ nsh run
 
 Nexu 基于 Jason Lee 的 [Nex](https://github.com/huacnlee/nex)、[Native Shell](https://nsh.dev)、[Ghostty](https://ghostty.org) 和 [Lucide](https://lucide.dev)，界面设计参考 [Rex](https://www.superlogical.com/rex)。Nexu 独立于 Nex 和 Superlogical。
 
-详见 [MIT 许可证](LICENSE)和[第三方声明](THIRD_PARTY_NOTICES.md)。内置的 Rex 主题色板与 `--super-*` 设计 token 定义版权归 Superlogical 所有。
+上游 Nex 的代码采用 [MIT 许可证](LICENSE)，本分支的修改与新增代码采用 [MIT + NO CLAUDE 许可证](LICENSE-MITNC)。详见[第三方声明](THIRD_PARTY_NOTICES.md)。内置的 Rex 主题色板与 `--super-*` 设计 token 定义版权归 Superlogical 所有。

@@ -38,7 +38,7 @@ test('both languages load without errors, link to each other and name their own 
   expect((await page.request.get('/nexu/og.png')).ok()).toBe(true);
   await expect(page.locator('a[href*="github.com/sponsors"]')).toHaveCount(0);
   await expect(page.locator('a[href="https://github.com/huacnlee/nex"]')).toHaveCount(1);
-  await expect(page.locator('footer')).toContainText('MIT License');
+  await expect(page.locator('footer')).toContainText('MIT + MITNC-1.0');
   await page.getByRole('link', { name: '中文' }).click();
   await expect(page.locator('html')).toHaveAttribute('lang', 'zh-CN');
   await expect(page.locator('.hero-text p').last()).toHaveText('在 Windows 上，Glass 可分别调节窗口底色和终端背景不透明度。');
@@ -54,7 +54,7 @@ test('both languages load without errors, link to each other and name their own 
     expect(alt).not.toContain('Nexu');
   }
   await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', `${site}/zh-CN/`);
-  await expect(page.locator('footer')).toContainText('MIT 许可');
+  await expect(page.locator('footer')).toContainText('MIT + MITNC-1.0 许可');
   expect(errors).toEqual([]);
   expect(forbidden).toEqual([]);
 });

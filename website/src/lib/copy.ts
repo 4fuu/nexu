@@ -57,7 +57,7 @@ const en = {
     omasend: 'A native LocalSend client for files, screenshots and text.',
   },
   footer: 'Nexu is an independent fork of Nex, not affiliated with, endorsed by or supported by Superlogical or the authors of Rex.',
-  built: 'Built with', and: 'and', license: 'MIT License',
+  built: 'Built with', and: 'and', license: 'MIT + MITNC-1.0',
 };
 
 const zh: typeof en = {
@@ -117,7 +117,7 @@ const zh: typeof en = {
     omasend: '原生 LocalSend 客户端，分享文件、截图和文字。',
   },
   footer: 'Nexu 是 Nex 的独立分支，与 Superlogical 及 Rex 的作者没有关联，也未获得其认可或支持。',
-  built: '基于', and: '与', license: 'MIT 许可',
+  built: '基于', and: '与', license: 'MIT + MITNC-1.0 许可',
 };
 
 export const copy: Record<Language, typeof en> = { en, 'zh-CN': zh };
