@@ -3,7 +3,7 @@
 # `latest.json`; a push to main only builds workflow artifacts when the Nexu
 # update public key is configured. A manual workflow_dispatch without the key
 # builds verified test packages with updates disabled and never publishes;
-# manual runs, even on a tag, never sign, publish, or propose a bucket update.
+# manual runs, even on a tag, never sign, publish, or update the bucket.
 # Without both NEXU_UPDATE_PUBLIC_KEY and NEXU_UPDATE_KEY matching, no release
 # is signed or published.
 #
@@ -761,19 +761,17 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: write
-      pull-requests: write
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           ref: main
-          fetch-depth: 0
 
       - uses: actions/download-artifact@b14cf4c92620c250e1c074ab0a5800e37df86765 # v4.2.0
         with:
           name: nexu-release-dist
           path: release-dist
 
-      - name: Propose bucket/nexu.json for review
+      - name: Update bucket/nexu.json on main
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.plan.outputs.version }}
@@ -782,36 +780,27 @@ jobs:
         run: |
           set -euo pipefail
           [ "$REPOSITORY" = "4fuu/nexu" ] || { echo "::error::Scoop bucket updates are only allowed for 4fuu/nexu"; exit 1; }
-          branch="nexu/scoop-bucket-$VERSION"
-          git switch -c "$branch"
-          mkdir -p bucket
-          cp release-dist/nexu.json bucket/nexu.json
-          git add bucket/nexu.json
-          if git diff --cached --quiet; then
-            echo "bucket/nexu.json already matches Nexu $VERSION"
+          [ "$TAG" = "v$VERSION" ]
+          jq -e --arg version "$VERSION" '.version == $version' release-dist/nexu.json >/dev/null
+          if cmp -s release-dist/nexu.json bucket/nexu.json; then
+            echo "Scoop already matches Nexu $VERSION"
             exit 0
           fi
+          current=$(jq -er '.version' bucket/nexu.json)
+          current_build=$(node scripts/release/version.mjs version "$current" --field build)
+          release_build=$(node scripts/release/version.mjs tag "$TAG" --field build)
+          if (( current_build > release_build )); then
+            echo "Skipping $TAG because Scoop already has $current"
+            exit 0
+          fi
+          if (( current_build == release_build )); then
+            echo "::error::Scoop already has $VERSION with different contents"
+            exit 1
+          fi
+          latest=$(gh api "repos/$REPOSITORY/releases/latest" --jq .tag_name)
+          [ "$latest" = "$TAG" ] || { echo "::error::$TAG is not the latest release ($latest)"; exit 1; }
+          cp release-dist/nexu.json bucket/nexu.json
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -m "Update Scoop bucket manifest for Nexu $VERSION"
-          local_tree="$(git rev-parse "HEAD^{tree}")"
-          remote_ref="$(git ls-remote --heads origin "refs/heads/$branch")"
-          if [ -n "$remote_ref" ]; then
-            git fetch --no-tags origin "refs/heads/$branch"
-            remote_tree="$(git rev-parse "FETCH_HEAD^{tree}")"
-            if [ "$remote_tree" != "$local_tree" ]; then
-              echo "::error::Scoop bucket review branch $branch already exists with different contents; refusing to overwrite or reuse it. Review or remove that branch manually."
-              exit 1
-            fi
-            echo "Reusing existing Scoop bucket branch $branch with matching contents"
-          else
-            git push origin "HEAD:refs/heads/$branch"
-          fi
-          existing="$(gh pr list --repo "$REPOSITORY" --head "$branch" --state open --json number --jq '.[0].number // empty')"
-          if [ -n "$existing" ]; then
-            echo "Reusing existing Scoop bucket PR #$existing"
-            exit 0
-          fi
-          gh pr create --repo "$REPOSITORY" --base main --head "$branch" \
-            --title "Update Scoop bucket manifest for Nexu $VERSION" \
-            --body "Adds or updates bucket/nexu.json from the published $TAG release using its verified SHA256SUMS. Review before merging; merging makes this version available through this repository's Scoop bucket. The release workflow never writes bucket/nexu.json to main directly."
+          git commit -m "Update Scoop bucket manifest for Nexu $VERSION" -- bucket/nexu.json
+          git push origin HEAD:refs/heads/main

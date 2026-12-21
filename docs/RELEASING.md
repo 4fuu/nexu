@@ -68,7 +68,7 @@ gh release download "$tag" -R "$repo" --dir "$dest"
 (cd "$dest" && shasum -a 256 -c SHA256SUMS)
 ```
 
-Check that `latest.json` names this version and `com.4fuu.nexu`, and that `latest.json.sig` is present. Install the matching archive alongside Nex. Check that settings and sessions are separate. On Windows, try both Glass sliders and the Shell and tab menus. From the second release onward, test an upgrade from the previous signed build. Review the [Scoop change](#scoop) separately.
+Check that `latest.json` names this version and `com.4fuu.nexu`, and that `latest.json.sig` is present. Install the matching archive alongside Nex. Check that settings and sessions are separate. On Windows, try both Glass sliders and the Shell and tab menus. From the second release onward, test an upgrade from the previous signed build. Confirm that the [Scoop manifest](#scoop) on `main` matches the published `nexu.json`.
 
 If signing or upload fails, inspect the failed job and any draft before rerunning. Never move a published tag or replace its archives. To undo a bad release, revert the faulty change through a pull request and publish the fix with a higher build. A failed `bucket` job after publication only needs the Scoop follow-up; do not retag the app.
 
@@ -179,10 +179,8 @@ The workflow's stages are separated:
   remove a stale draft manually before retrying. An older tag whose job
   finishes after a newer release is refused instead of rolling `latest.json`
   back.
-- `bucket`: pushed-tag-only, after publish. Downloads the verified release
-  artifact and opens or reuses a pull request on a versioned
-  `nexu/scoop-bucket-<version>` branch that adds or updates `bucket/nexu.json`.
-  It never pushes to `main`.
+- `bucket`: after a pushed tag publishes, commits only the verified
+  `bucket/nexu.json` directly to `main` using `GITHUB_TOKEN` with `contents: write`.
 
 `nsh update-manifest` requires an app directory with `nsh.json` and an entry
 file; the verify job uploads a prepared `dist/release/nsh.json` plus an empty
@@ -276,20 +274,15 @@ for Scoop installs and are not rewritten. This check does not rely on
 `Nexu.exe`, `nexud.exe`, shortcut and command never overwrite Nex's Scoop
 install, shortcut, or shim.
 
-This repository is also the reviewable Scoop bucket source: after a pushed
-tag is published, the `bucket` workflow job proposes `bucket/nexu.json` in a
-pull request from `nexu/scoop-bucket-<version>` against `main`. The file is
-intentionally not committed as a placeholder before the first release. If the
-review branch does not exist, the job pushes it normally. If it already exists,
-the job reuses it only when its tree exactly matches the generated commit;
-if the branch has diverged (for example after a manual review commit), the job
-stops with an explicit error and never force-pushes over it. Merge the
-reviewed PR to put `bucket/nexu.json` on `main`, after which installs can use
-`scoop bucket add nexu https://github.com/4fuu/nexu` and `scoop install nexu`.
-The workflow never writes `main` directly. If the repository disallows GitHub
-Actions from creating pull requests, the job still pushes the new review
-branch; open the PR manually, or download the verified `nexu.json` release
-artifact and copy it to `bucket/nexu.json` on a branch for review.
+This repository also serves as the Scoop bucket. The `bucket` job updates
+`main` only when the tag matches the latest public release and its manifest
+version is newer than the installed bucket entry. It skips identical files
+and older versions, and stops if the same version has different contents.
+No pull request or separate token is required.
+
+If `main` advances during the update, Git rejects the push. Rerun only the
+failed `bucket` job so it checks the new `main` before trying again. Never
+force-push or republish the release to update Scoop.
 
 ## Update UI safety
 
