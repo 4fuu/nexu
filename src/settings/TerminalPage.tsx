@@ -5,7 +5,7 @@
 // (Windows: the default one, and shells added by hand).
 // Only settings the terminal honors are shown.
 
-import { computed, platform, Text, View } from "nsh";
+import { computed, platform, Text, View, type JSX } from "nsh";
 import { Nex } from "nex-native";
 import { terminalTheme } from "../state/appearance";
 import {
@@ -518,6 +518,10 @@ export function TerminalPage() {
   );
 }
 
+function FontNumberRow(props: { label: string; description?: string; children?: JSX.Element }) {
+  return <Row label={props.label} description={props.description} control={<View class="w-[88px] items-start">{props.children}</View>} />;
+}
+
 /** Terminal ▸ Advanced Font Settings: every font preference in one place —
  * family, size, regular and bold weights, line height, character spacing,
  * fallback fonts and a live preview. */
@@ -531,26 +535,23 @@ export function AdvancedFontPage() {
         <Card>
           <FontPreview />
           <Row first label="Terminal font" control={<TerminalFontControl />} />
-          <Row label="Font size" control={<FontSizeControl />} />
-          <Row label="Regular weight" description="Regular and italic text." control={<FontWeightControl />} />
-          <Row label="Bold weight" description="Bold and bold italic text." control={<FontWeightControl bold />} />
-          <Row label="Line height" control={<LineHeightControl />} />
-          <Row
-            label="Character spacing"
-            control={
-              <Stepper
-                testID="character-spacing"
-                label="Character spacing"
-                unit="pt"
-                min={-2}
-                max={8}
-                step={0.5}
-                width={64}
-                value={s().characterSpacing}
-                onChange={(v) => setSetting("characterSpacing", v)}
-              />
-            }
-          />
+          <FontNumberRow label="Font size"><FontSizeControl /></FontNumberRow>
+          <FontNumberRow label="Regular weight" description="Regular and italic text."><FontWeightControl /></FontNumberRow>
+          <FontNumberRow label="Bold weight" description="Bold and bold italic text."><FontWeightControl bold /></FontNumberRow>
+          <FontNumberRow label="Line height"><LineHeightControl /></FontNumberRow>
+          <FontNumberRow label="Character spacing">
+            <Stepper
+              testID="character-spacing"
+              label="Character spacing"
+              unit="pt"
+              min={-2}
+              max={8}
+              step={0.5}
+              width={64}
+              value={s().characterSpacing}
+              onChange={(v) => setSetting("characterSpacing", v)}
+            />
+          </FontNumberRow>
         </Card>
       </Section>
       <Section>

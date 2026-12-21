@@ -190,6 +190,12 @@ test("Advanced font settings gather every font control and update the preview li
   for (const id of ["terminal-font-choose", "font-size", "font-weight", "bold-font-weight", "line-height", "character-spacing", "fallback-font-add", "font-preview"]) {
     expect(app.shows(`id:${id}`)).toBe(true);
   }
+  const size = app.layout("id:font-size")!;
+  for (const id of ["font-weight", "bold-font-weight", "line-height", "character-spacing"]) {
+    const field = app.layout(`id:${id}`)!;
+    expect(field.x).toBe(size.x);
+    expect(field.width).toBe(size.width);
+  }
 
   // Font selection is shared with the main page; Monaco leads the family list.
   await app.press("id:terminal-font-choose");
