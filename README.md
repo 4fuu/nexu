@@ -6,9 +6,36 @@ English · [简体中文](README.zh-CN.md)
 
 Nexu is a terminal for Windows, macOS and Linux, forked from [Nex](https://github.com/huacnlee/nex). It groups tabs and split panes into persistent sessions and uses Ghostty's terminal engine. Nexu keeps its settings, sessions and release channel separate from Nex.
 
-## Try Nexu
+## Install Nexu
 
-Check [Nexu releases](https://github.com/4fuu/nexu/releases) for packages. Until the first release, build from source. The upstream installers install Nex.
+Choose one method below or [download the latest release](https://github.com/4fuu/nexu/releases/latest).
+
+### Windows (x64 or ARM64)
+
+If you use [Scoop](https://scoop.sh/), run these commands in PowerShell:
+
+```powershell
+scoop bucket add nexu https://github.com/4fuu/nexu
+scoop install nexu
+```
+
+Scoop installs only notify you of new versions. Run `scoop update nexu` to upgrade.
+
+Without Scoop, run the [PowerShell installer](install.ps1) instead:
+
+```powershell
+irm https://raw.githubusercontent.com/4fuu/nexu/main/install.ps1 | iex
+```
+
+### macOS (Apple silicon) and Linux (x86_64)
+
+Run the [installer](install.sh) as your regular user:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/4fuu/nexu/main/install.sh | sh
+```
+
+## Run from source
 
 Install [NSH](https://nsh.dev) 0.10, stable Rust and the [platform dependencies used by CI](.github/workflows/ci.yml). See [Windows development notes](CONTRIBUTING.md#commands) for ConPTY. From a desktop terminal:
 

@@ -6,9 +6,36 @@
 
 Nexu 是基于 [Nex](https://github.com/huacnlee/nex) 的独立终端，支持 Windows、macOS 和 Linux。它使用 Ghostty 终端引擎，支持持久会话、标签页和分屏。Nexu 与 Nex 分别管理设置、会话和更新渠道。
 
-## 运行 Nexu
+## 安装 Nexu
 
-安装包见 [Nexu 发布页](https://github.com/4fuu/nexu/releases)。首次发布前请从源码运行。上游的安装脚本会安装 Nex。
+任选下列一种方式安装，也可以[直接下载最新版](https://github.com/4fuu/nexu/releases/latest)。
+
+### Windows（x64 或 ARM64）
+
+如果已安装 [Scoop](https://scoop.sh/)，在 PowerShell 中运行：
+
+```powershell
+scoop bucket add nexu https://github.com/4fuu/nexu
+scoop install nexu
+```
+
+通过 Scoop 安装的 Nexu 只提醒有新版本，不会自动更新。升级时运行 `scoop update nexu`。
+
+如果不用 Scoop，在 PowerShell 中运行[安装脚本](install.ps1)：
+
+```powershell
+irm https://raw.githubusercontent.com/4fuu/nexu/main/install.ps1 | iex
+```
+
+### macOS（Apple 芯片）和 Linux（x86_64）
+
+以普通用户身份运行[安装脚本](install.sh)：
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/4fuu/nexu/main/install.sh | sh
+```
+
+## 从源码运行
 
 安装 [NSH](https://nsh.dev) 0.10、稳定版 Rust 和 [CI 中对应平台的依赖](.github/workflows/ci.yml)。Windows 用户请先查看 [ConPTY 配置说明](CONTRIBUTING.md#commands)。在桌面环境的终端中运行：
 
