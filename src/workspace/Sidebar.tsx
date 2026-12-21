@@ -401,7 +401,11 @@ export function SessionSidebar() {
         // Its content keeps its width against the window's edge, so as the
         // sidebar narrows it slides out toward that edge rather than
         // squeezing.
-        <View class={`absolute top-0 bottom-0 ${right() ? "left-0" : "right-0"}`} style={{ width: sidebarWidth() }}>
+        <View
+          class={`absolute top-0 bottom-0 ${right() ? "left-0" : "right-0"}`}
+          style={{ width: sidebarWidth() }}
+          desktop={{ windowDrag: true }}
+        >
           {/* On the right off macOS, the window's own buttons sit above it, at
               the window's top right corner. */}
           {shown() && right() && ownWindowControls ? (
