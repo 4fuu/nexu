@@ -10,6 +10,8 @@ import { Nex } from "nex-native";
 import { terminalTheme } from "../state/appearance";
 import {
   BASE_LINE,
+  MAX_FONT_WEIGHT,
+  MIN_FONT_WEIGHT,
   setSetting,
   settings,
   type BoldBrightColors,
@@ -103,15 +105,27 @@ function Well(props: { children?: any }) {
   );
 }
 
-function Mono(props: { children?: any; class?: string; color?: string; style?: any }) {
+function Mono(props: {
+  children?: any;
+  class?: string;
+  color?: string;
+  style?: any;
+  bold?: boolean;
+  italic?: boolean;
+  testID?: string;
+}) {
+  const s = settings;
   return (
     <Text
+      testID={props.testID}
       class={`font-mono ${props.class ?? ""}`}
       style={{
         fontFamily: family(),
-        fontSize: settings().fontSize,
-        lineHeight: Math.round(settings().fontSize * BASE_LINE * (1 + settings().lineHeight / 100)),
-        letterSpacing: settings().characterSpacing,
+        fontSize: s().fontSize,
+        lineHeight: Math.round(s().fontSize * BASE_LINE * (1 + s().lineHeight / 100)),
+        letterSpacing: s().characterSpacing,
+        fontWeight: props.bold ? s().boldFontWeight : s().fontWeight,
+        fontStyle: props.italic ? "italic" : "normal",
         color: props.color ?? terminalTheme().foreground,
         ...props.style,
       }}
@@ -121,22 +135,106 @@ function Mono(props: { children?: any; class?: string; color?: string; style?: a
   );
 }
 
-/** Rex's three-line sample: a prompt, a warning, a bold result with an
- * italic aside. */
+/** Rex's three-line sample: a prompt, a warning, then a bold result with an
+ * italic aside and a bold italic tail, drawn in the terminal's own font,
+ * size, spacing and weights. */
 function FontPreview() {
   const t = terminalTheme;
   return (
     <Well>
-      <View>
-        <Mono>
+      <View testID="font-preview">
+        <Mono testID="font-preview-regular">
           ~/rex <Mono color={t().ansi[5]}>⎇</Mono> main $ cargo build && cargo test
         </Mono>
-        <Mono>main.rs:4: warning: unused variable `run`</Mono>
-        <Mono class="font-bold">
-          Build complete! <Mono class="italic font-normal">(1.24 sec)</Mono>
+        <Mono testID="font-preview-regular-2">main.rs:4: warning: unused variable `run`</Mono>
+        <Mono testID="font-preview-bold" bold>
+          Build complete! <Mono testID="font-preview-italic" italic>(1.24 sec)</Mono>{" "}
+          <Mono testID="font-preview-bold-italic" bold italic>all tests passed</Mono>
         </Mono>
       </View>
     </Well>
+  );
+}
+
+/** The terminal font row's control: the current family and its chooser. */
+function TerminalFontControl() {
+  const s = settings;
+  return (
+    <View class="flex-row items-center gap-3">
+      <Text testID="terminal-font-name" class="text-[13px] text-foreground line-clamp-1" style={{ fontFamily: s().fontFamily || DEFAULT_FAMILY }}>
+        {s().fontFamily || DEFAULT_FAMILY}
+      </Text>
+      <FontPicker
+        testID="terminal-font-choose"
+        label="Choose Terminal Font"
+        value={s().fontFamily}
+        families={installedMonospacedFamilies()}
+        allFamilies={installedFamilies()}
+        limit={150}
+        defaultLabel={`Default (${DEFAULT_FAMILY})`}
+        onChange={(v) => setSetting("fontFamily", v)}
+      />
+    </View>
+  );
+}
+
+function FontSizeControl() {
+  const s = settings;
+  return <Stepper testID="font-size" label="Font size" unit="pt" min={6} max={48} width={64} value={s().fontSize} onChange={(v) => setSetting("fontSize", v)} />;
+}
+
+function LineHeightControl() {
+  const s = settings;
+  return (
+    <Stepper
+      testID="line-height"
+      label="Line height"
+      unit="%"
+      min={80}
+      max={200}
+      width={64}
+      value={100 + s().lineHeight}
+      onChange={(v) => setSetting("lineHeight", v - 100)}
+    />
+  );
+}
+
+function CharacterSpacingControl() {
+  const s = settings;
+  return (
+    <Stepper
+      testID="character-spacing"
+      label="Character spacing"
+      unit="pt"
+      min={-2}
+      max={8}
+      step={0.5}
+      width={64}
+      value={s().characterSpacing}
+      onChange={(v) => setSetting("characterSpacing", v)}
+    />
+  );
+}
+
+function FontWeightControl(props: { bold?: boolean }) {
+  const s = settings;
+  return (
+    <Stepper
+      testID={props.bold ? "bold-font-weight" : "font-weight"}
+      label={props.bold ? "Bold font weight" : "Font weight"}
+      min={MIN_FONT_WEIGHT}
+      max={MAX_FONT_WEIGHT}
+      step={100}
+      width={64}
+      value={props.bold ? s().boldFontWeight : s().fontWeight}
+      onChange={(v) => {
+        // While typing, a prefix may be out of range; commit holds it to 100–900.
+        if (v < MIN_FONT_WEIGHT || v > MAX_FONT_WEIGHT) return;
+        const weight = Math.round(v);
+        if (props.bold) setSetting("boldFontWeight", weight);
+        else setSetting("fontWeight", weight);
+      }}
+    />
   );
 }
 
@@ -238,33 +336,13 @@ export function TerminalPage() {
       </If>
       <Section title="Typography">
         <Card class="pb-1">
-          <Row
-            first
-            label="Terminal font"
-            control={
-              <View class="flex-row items-center gap-3">
-                <Text class="text-[13px] text-foreground line-clamp-1" style={{ fontFamily: s().fontFamily || DEFAULT_FAMILY }}>
-                  {s().fontFamily || DEFAULT_FAMILY}
-                </Text>
-                <FontPicker
-                  testID="terminal-font-choose"
-                  label="Choose Terminal Font"
-                  value={s().fontFamily}
-                  families={installedMonospacedFamilies()}
-                  allFamilies={installedFamilies()}
-                  limit={150}
-                  defaultLabel={`Default (${DEFAULT_FAMILY})`}
-                  onChange={(v) => setSetting("fontFamily", v)}
-                />
-              </View>
-            }
-          />
+          <Row first label="Terminal font" control={<TerminalFontControl />} />
           <ControlStrip>
             <StripCell first caption="Font size" width={118}>
-              <Stepper label="Font size" unit="pt" min={6} max={48} width={64} value={s().fontSize} onChange={(v) => setSetting("fontSize", v)} />
+              <FontSizeControl />
             </StripCell>
             <StripCell caption="Line height" width={118}>
-              <Stepper label="Line height" unit="%" min={80} max={200} width={64} value={100 + s().lineHeight} onChange={(v) => setSetting("lineHeight", v - 100)} />
+              <LineHeightControl />
             </StripCell>
           </ControlStrip>
           <FontPreview />
@@ -455,25 +533,24 @@ export function TerminalPage() {
   );
 }
 
-/** Terminal ▸ Advanced Font Settings: the preview, character spacing and
- * the fallback fonts, tried in order for characters the font lacks (any
- * installed family: CJK fonts are not monospaced). */
+/** Terminal ▸ Advanced Font Settings: every font preference in one place —
+ * family, size, regular and bold weights, line height, character spacing,
+ * fallback fonts and a live preview. */
 export function AdvancedFontPage() {
   const s = settings;
   const fallbacks = () => s().fallbackFonts;
   const offered = (f: string) => f !== (s().fontFamily || DEFAULT_FAMILY) && !fallbacks().includes(f);
   return (
     <View testID="page-terminal-font">
-      <Section>
+      <Section title="Typography" footnote="Font weights run from 100 to 900. A font without the chosen weight uses its nearest available face.">
         <Card>
           <FontPreview />
-          <Row
-            first
-            label="Character spacing"
-            control={
-              <Stepper label="Character spacing" unit="pt" min={-2} max={8} step={0.5} width={64} value={s().characterSpacing} onChange={(v) => setSetting("characterSpacing", v)} />
-            }
-          />
+          <Row first label="Terminal font" control={<TerminalFontControl />} />
+          <Row label="Font size" control={<FontSizeControl />} />
+          <Row label="Regular weight" description="Regular and italic text." control={<FontWeightControl />} />
+          <Row label="Bold weight" description="Bold and bold italic text." control={<FontWeightControl bold />} />
+          <Row label="Line height" control={<LineHeightControl />} />
+          <Row label="Character spacing" control={<CharacterSpacingControl />} />
         </Card>
       </Section>
       <Section>

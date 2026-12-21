@@ -92,6 +92,10 @@ export interface Settings {
   fontFamily: string;
   fontStyle: FontStyle;
   fontSize: number;
+  /** Regular and italic text weight, 100–900. */
+  fontWeight: number;
+  /** Bold and bold italic text weight, 100–900. */
+  boldFontWeight: number;
   lineHeight: number; // percent added to the font's natural line (0 = Nexu's 14/12)
   characterSpacing: number;
   ligatures: boolean;
@@ -191,6 +195,16 @@ export const DEFAULT_FONT_SIZE = platform.os === "macos" ? 13 : 14;
  * room enough between rows for descenders and underlines. */
 export const BASE_LINE = 1.25;
 
+export const MIN_FONT_WEIGHT = 100;
+export const MAX_FONT_WEIGHT = 900;
+export const DEFAULT_FONT_WEIGHT = 400;
+export const DEFAULT_BOLD_FONT_WEIGHT = 600;
+
+/** A font weight in whole steps from 100 to 900; `fallback` for non-numbers. */
+export function clampFontWeight(value: number, fallback = DEFAULT_FONT_WEIGHT): number {
+  return Number.isFinite(value) ? Math.max(MIN_FONT_WEIGHT, Math.min(MAX_FONT_WEIGHT, Math.round(value))) : fallback;
+}
+
 export const defaultSettings: Settings = {
   colorScheme: "auto",
   // Liquid Glass where the system draws it (macOS); Classic elsewhere.
@@ -226,6 +240,8 @@ export const defaultSettings: Settings = {
   fontFamily: "",
   fontStyle: "regular",
   fontSize: DEFAULT_FONT_SIZE,
+  fontWeight: DEFAULT_FONT_WEIGHT,
+  boldFontWeight: DEFAULT_BOLD_FONT_WEIGHT,
   lineHeight: 0,
   characterSpacing: 0,
   ligatures: true,
@@ -290,7 +306,7 @@ export const defaultSettings: Settings = {
   autoInstallUpdates: true,
   lastUpdateCheck: null,
   dismissedScoopVersion: null,
-  revision: 8,
+  revision: 9,
 };
 
 const KEY = "nexu.settings.v1";
@@ -360,7 +376,12 @@ export async function loadSettings(): Promise<void> {
       if ((stored.revision ?? 1) < 7 && stored.appIcon === "green-gray") delete stored.appIcon;
       // Before revision 8 it was Green Black by default, the same way.
       if ((stored.revision ?? 1) < 8 && stored.appIcon === "green-black") delete stored.appIcon;
-      stored.revision = 8;
+      // Revision 9 adds separate regular and bold weights. Older files
+      // predate them and take the defaults; damaged values fall back too,
+      // and out-of-range numbers keep to whole weights between 100 and 900.
+      if (stored.fontWeight != null) stored.fontWeight = clampFontWeight(stored.fontWeight, DEFAULT_FONT_WEIGHT);
+      if (stored.boldFontWeight != null) stored.boldFontWeight = clampFontWeight(stored.boldFontWeight, DEFAULT_BOLD_FONT_WEIGHT);
+      stored.revision = 9;
       settings.set(merge(defaultSettings, stored));
     }
   } catch {
