@@ -24,3 +24,9 @@ Nex incorporates or supports the following third-party assets and components. Al
 - **Files**: `assets/fonts/SymbolsNerdFontMono-Regular.ttf` (Nerd Fonts v3.5.1, Symbols Only)
 - **Source**: https://github.com/ryanoasis/nerd-fonts
 - **License**: MIT License; the icon sets inside keep their own licenses (MIT, CC BY 4.0, Apache 2.0, OFL 1.1), listed in `assets/fonts/SymbolsNerdFont-LICENSE.txt`
+
+## earshot
+
+- **Files**: `assets/sounds/*.wav` (rendered by `scripts/gen-sounds.sh`)
+- **Source**: https://github.com/Leonxlnx/earshot
+- **License**: MIT License — Copyright (c) 2026 Leon Lin; full text in `assets/sounds/LICENSE-earshot.txt`
