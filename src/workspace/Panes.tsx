@@ -17,9 +17,10 @@ import { requestClosePane } from "../state/closing";
 import { BASE_LINE, blinkPeriod, settings } from "../state/settings";
 import { showToast } from "../state/toasts";
 import { dialogsOpen, find, openPalette, overlay, registerTerminal, selectedPanes, settingsOpen, terminalFocused, terminalRef, unregisterTerminal, windowFocused, windowMaximized, hoveredPane } from "../state/ui";
-import { color, colorTransition, closeWindowMenuFor, drawnMenus, duration, motion, glassAlpha, glassOn, IconButton, MenuItem, MenuSeparator, openWindowMenu, popupMenuWidth, shortcutLabel, terminalFamilies, translucent, WindowControls, AppMark, popTransition, paneGlassEdge, paneGlassGlow, ProgramGlyph, shadow } from "../ui";
+import { color, colorTransition, closeWindowMenuFor, drawnMenus, duration, motion, glassAlpha, glassOn, IconButton, MenuItem, MenuSeparator, openWindowMenu, popupMenuWidth, shortcutLabel, terminalFamilies, translucent, WindowControls, AppMark, popTransition, paneGlassEdge, paneGlassGlow, ProgramGlyph, shadow, beginWindowMenuRequest } from "../ui";
 import { FindBar } from "../overlays/FindBar";
 import { computeRects, dragShares, withShares, type DividerRect } from "./layout";
+import { openPaneMenuRequest, type PaneMenuQuery } from "./paneMenu";
 import { paneTitle, paneTitleParts } from "./titles";
 import { TitleLabel } from "./TitleLabel";
 
@@ -195,6 +196,7 @@ let pressedPane: number | null = null;
 
 function PaneCard(props: {
   id: number;
+  windowId: string;
   tab: TabInfo;
   x: number;
   y: number;
@@ -228,6 +230,7 @@ function PaneCard(props: {
   floating?: boolean;
 }) {
   let ref: NexTerminalRef | undefined;
+  let mounted = true;
   const info = () => paneInfo(props.id);
   const focused = () => props.tab.focused === props.id;
   const multi = () => !!props.floating || layoutPanes(props.tab.layout).length > 1;
@@ -249,6 +252,7 @@ function PaneCard(props: {
     });
   });
   cleanup(() => {
+    mounted = false;
     if (hoveredPane() === props.id) hoveredPane.set(null);
     if (terminalFocused() === props.id) terminalFocused.set(null);
     props.onPaneGone?.(props.id);
@@ -353,7 +357,10 @@ function PaneCard(props: {
           desktop={{ windowDrag: props.titleBar ? true : undefined }}
           onPress={() => A.focusPane(props.id)}
           onContextMenu={(e: any) => {
-            if (!drawnMenus()) return void terminalMenu(props.id, !!selectedPanes()[props.id], false);
+            if (!drawnMenus()) {
+              beginWindowMenuRequest(props.windowId);
+              return void terminalMenu(props.id, !!selectedPanes()[props.id], false);
+            }
             const pos = e?.position ?? { x: 0, y: 0 };
             const inset = contentInset();
             props.onOpenMenu?.(
@@ -489,11 +496,12 @@ function PaneCard(props: {
             }, 0);
           }
         }}
-        onContextMenu={async (e) => {
+        onContextMenu={(e) => {
           if (!drawnMenus()) {
-            const hasSelection = !!(await ref?.hasSelection());
-            const tracksMouse = !!(await ref?.tracksMouse());
-            return terminalMenu(props.id, hasSelection, tracksMouse);
+            void openPaneMenuRequest(props.windowId, ref, !!selectedPanes()[props.id], () => mounted, (state) => {
+              terminalMenu(props.id, state.hasSelection, state.tracksMouse);
+            });
+            return;
           }
           const inset = contentInset();
           const header = headerShown() ? HEADER : 0;
@@ -685,56 +693,53 @@ export function PaneArea(props: { windowControls: boolean; leadingInset?: number
   const paneMenu = signal<PaneMenuState | null>(null);
   let menuToken = 0;
   let menuId: number | null = null;
-  const openPaneMenu = async (pane: number, x: number, y: number, hasSelection: boolean, query?: NexTerminalRef) => {
+  const openPaneMenu = (pane: number, x: number, y: number, hasSelection: boolean, query?: NexTerminalRef) => {
     const token = ++menuToken;
     const current = paneMenu();
     const prior = untracked(() => terminalFocused()) ?? current?.prior ?? untracked(() => focusedPaneId());
-    let selected = hasSelection;
-    let tracksMouse = false;
-    if (query) {
-      // The menu's rows must be final when it opens: a late result that
-      // inserted a row would move the items under the pointer. A newer
-      // request, a closed pane or another menu supersedes this one.
-      try {
-        const [has, tracks] = await Promise.all([query.hasSelection(), query.tracksMouse()]);
-        if (token !== menuToken) return;
-        selected = !!has;
-        tracksMouse = !!tracks;
-      } catch {
-        if (token !== menuToken) return;
-      }
-    }
-    paneMenu.set({ pane, hasSelection: selected, tracksMouse, token, prior });
-    const width = paneMenuWidth();
-    const origin = areaOrigin();
-    menuId = openWindowMenu(windowId, {
-      x: origin.x + x,
-      y: origin.y + y,
-      width,
-      maxWidth: width,
-      content: (
-        <PaneMenuItems
-          pane={() => paneMenu()?.pane ?? null}
-          hasSelection={() => !!paneMenu()?.hasSelection}
-          tracksMouse={() => !!paneMenu()?.tracksMouse}
-        />
-      ),
-      onClose: (reason) => {
-        const now = paneMenu();
-        if (!now || now.token !== token) return;
-        paneMenu.set(null);
-        menuId = null;
-        if (reason === "cancel") {
-          const focused = terminalFocused();
-          if (now.prior != null && (focused == null || focused === now.prior) && paneInfo(now.prior)) {
-            terminalRef(now.prior)?.focus();
+    const show = (state: PaneMenuQuery) => {
+      paneMenu.set({ pane, hasSelection: state.hasSelection, tracksMouse: state.tracksMouse, token, prior });
+      const width = paneMenuWidth();
+      const origin = areaOrigin();
+      menuId = openWindowMenu(windowId, {
+        x: origin.x + x,
+        y: origin.y + y,
+        width,
+        maxWidth: width,
+        content: (
+          <PaneMenuItems
+            pane={() => paneMenu()?.pane ?? null}
+            hasSelection={() => !!paneMenu()?.hasSelection}
+            tracksMouse={() => !!paneMenu()?.tracksMouse}
+          />
+        ),
+        onClose: (reason) => {
+          const now = paneMenu();
+          if (!now || now.token !== token) return;
+          paneMenu.set(null);
+          menuId = null;
+          if (reason === "cancel") {
+            const focused = terminalFocused();
+            if (now.prior != null && (focused == null || focused === now.prior) && paneInfo(now.prior)) {
+              terminalRef(now.prior)?.focus();
+            }
           }
-        }
-      },
-    });
+        },
+      });
+    };
+    if (!query) {
+      beginWindowMenuRequest(windowId);
+      show({ hasSelection, tracksMouse: false });
+      return;
+    }
+    // The menu's rows must be final when it opens: a late result that
+    // inserted a row would move the items under the pointer. A newer
+    // request, a closed pane or another menu supersedes this one.
+    void openPaneMenuRequest(windowId, query, hasSelection, () => token === menuToken, show);
   };
   const paneGone = (pane: number) => {
     menuToken++;
+    beginWindowMenuRequest(windowId);
     if (paneMenu()?.pane !== pane) return;
     paneMenu.set(null);
     if (menuId != null) {
@@ -796,6 +801,7 @@ export function PaneArea(props: { windowControls: boolean; leadingInset?: number
           return (
             <PaneCard
               id={id()}
+              windowId={windowId}
               tab={tab()!}
               x={z() ? 0 : (r()?.x ?? 0)}
               y={z() ? 0 : (r()?.y ?? 0)}
@@ -842,6 +848,7 @@ export function PaneArea(props: { windowControls: boolean; leadingInset?: number
           return (
             <PaneCard
               id={f().pane}
+              windowId={windowId}
               tab={tab()!}
               x={Math.round(b()[0] * size().w)}
               y={Math.round(b()[1] * size().h)}
