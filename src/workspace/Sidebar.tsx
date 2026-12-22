@@ -20,7 +20,7 @@ import { bindingsOf, commandsById, openSettings } from "../state/commands";
 import { setSetting, settings } from "../state/settings";
 import { shellChoices } from "../state/shell";
 import { openPalette, overlay, ownWindowControls, terminalFocused, terminalRef, windowMaximized } from "../state/ui";
-import { color, colorTransition, closeWindowMenuFor, drawnMenus, duration, glassOn, IconButton, MenuItem, MenuSeparator, motion, openMeasuredWindowMenu, openWindowMenu, popupMenuWidth, selectedGlass, sidebarBevel, translucent, WindowControls, shortcutLabel, StatusDot, TabIconStack } from "../ui";
+import { beginWindowMenuRequest, color, colorTransition, closeWindowMenuFor, drawnMenus, duration, glassOn, IconButton, MenuItem, MenuSeparator, motion, openMeasuredWindowMenu, openWindowMenu, popupMenuWidth, selectedGlass, sidebarBevel, translucent, WindowControls, shortcutLabel, StatusDot, TabIconStack } from "../ui";
 import { tabActivity, tabTitle, tabTitleParts, tabTooltip } from "./titles";
 import { TitleLabel } from "./TitleLabel";
 import { NewTabShellControl } from "./ShellMenu";
@@ -197,13 +197,15 @@ function TabRow(props: { session: SessionInfo; tab: TabInfo; index: number }) {
   const menuLabels = () => ["Rename Tab…", props.tab.muted ? "Unmute Tab" : "Mute Tab", "Close Tab"];
   const menuWidth = () => popupMenuWidth(menuLabels());
   const muted = () => props.tab.muted;
-  const nativeMenu = () =>
-    Menu.popup([
+  const nativeMenu = () => {
+    beginWindowMenuRequest(windowId);
+    return Menu.popup([
       { label: "Rename Tab…", onSelect: () => openPalette({ kind: "renameTab", tab: props.tab.id }) },
       { label: props.tab.muted ? "Unmute Tab" : "Mute Tab", onSelect: () => A.muteTab(props.tab.id, !props.tab.muted) },
       { type: "separator" },
       { label: "Close Tab", onSelect: () => requestCloseTab(props.tab.id) },
     ]);
+  };
   const openAt = (x: number, y: number, fromMore: boolean) => {
     openedByMore = fromMore;
     priorTerminal = terminalFocused();
@@ -312,13 +314,15 @@ function SessionGroup(props: { session: SessionInfo; index: number }) {
   });
   const menuLabels = () => ["New Tab", "Rename Session…", "Close Session"];
   const menuWidth = () => popupMenuWidth(menuLabels());
-  const nativeMenu = () =>
-    Menu.popup([
+  const nativeMenu = () => {
+    beginWindowMenuRequest(windowId);
+    return Menu.popup([
       { label: "New Tab", onSelect: () => void A.newTab({ session: props.session.id }) },
       { label: "Rename Session…", onSelect: () => openPalette({ kind: "renameSession", session: props.session.id }) },
       { type: "separator" },
       { label: "Close Session", onSelect: () => requestCloseSession(props.session.id) },
     ]);
+  };
   const openAt = (x: number, y: number) => {
     priorTerminal = terminalFocused();
     const width = menuWidth();

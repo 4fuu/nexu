@@ -17,7 +17,7 @@ import { bindingsOf, commandsById } from "../state/commands";
 import { closeOtherTabsAction, requestCloseTab } from "../state/closing";
 import { settings } from "../state/settings";
 import { openPalette, overlay, ownWindowControls, terminalFocused, terminalRef, windowMaximized } from "../state/ui";
-import { color, colorTransition, closeWindowMenuFor, drawnMenus, glassOn, openMeasuredWindowMenu, openWindowMenu, selectedGlass, translucent, Icon, IconButton, MenuItem, MenuSeparator, popupMenuWidth, ProgressBar, shortcutLabel, TabIconStack, WindowControls } from "../ui";
+import { beginWindowMenuRequest, color, colorTransition, closeWindowMenuFor, drawnMenus, glassOn, openMeasuredWindowMenu, openWindowMenu, selectedGlass, translucent, Icon, IconButton, MenuItem, MenuSeparator, popupMenuWidth, ProgressBar, shortcutLabel, TabIconStack, WindowControls } from "../ui";
 import { tabProgress, tabTitle, tabTitleParts, tabTooltip } from "./titles";
 import { TitleLabel } from "./TitleLabel";
 import { setSidebarVisible, sidebarOpen } from "./Sidebar";
@@ -94,6 +94,7 @@ function TabPill(props: { tab: TabInfo; index: number }) {
   const muted = () => props.tab.muted;
 
   const nativeMenu = () => {
+    beginWindowMenuRequest(windowId);
     const session = sessionOfTab(props.tab.id);
     const closeOthers = session && closeOtherTabsAction(session.id, props.tab.id);
     const canCloseOthers = (session?.tabs.length ?? 0) > 1;
