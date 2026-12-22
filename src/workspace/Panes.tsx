@@ -685,11 +685,26 @@ export function PaneArea(props: { windowControls: boolean; leadingInset?: number
   const paneMenu = signal<PaneMenuState | null>(null);
   let menuToken = 0;
   let menuId: number | null = null;
-  const openPaneMenu = (pane: number, x: number, y: number, hasSelection: boolean, query?: NexTerminalRef) => {
+  const openPaneMenu = async (pane: number, x: number, y: number, hasSelection: boolean, query?: NexTerminalRef) => {
     const token = ++menuToken;
     const current = paneMenu();
     const prior = untracked(() => terminalFocused()) ?? current?.prior ?? untracked(() => focusedPaneId());
-    paneMenu.set({ pane, hasSelection, tracksMouse: false, token, prior });
+    let selected = hasSelection;
+    let tracksMouse = false;
+    if (query) {
+      // The menu's rows must be final when it opens: a late result that
+      // inserted a row would move the items under the pointer. A newer
+      // request, a closed pane or another menu supersedes this one.
+      try {
+        const [has, tracks] = await Promise.all([query.hasSelection(), query.tracksMouse()]);
+        if (token !== menuToken) return;
+        selected = !!has;
+        tracksMouse = !!tracks;
+      } catch {
+        if (token !== menuToken) return;
+      }
+    }
+    paneMenu.set({ pane, hasSelection: selected, tracksMouse, token, prior });
     const width = paneMenuWidth();
     const origin = areaOrigin();
     menuId = openWindowMenu(windowId, {
@@ -717,20 +732,10 @@ export function PaneArea(props: { windowControls: boolean; leadingInset?: number
         }
       },
     });
-    if (!query) return;
-    const update = (patch: Partial<Pick<PaneMenuState, "hasSelection" | "tracksMouse">>) => {
-      const now = paneMenu();
-      if (!now || now.token !== token) return;
-      const next = { ...now, ...patch };
-      if (next.hasSelection === now.hasSelection && next.tracksMouse === now.tracksMouse) return;
-      paneMenu.set(next);
-    };
-    void query.hasSelection().then((selected) => update({ hasSelection: selected }), () => {});
-    void query.tracksMouse().then((tracksMouse) => update({ tracksMouse }), () => {});
   };
   const paneGone = (pane: number) => {
-    if (paneMenu()?.pane !== pane) return;
     menuToken++;
+    if (paneMenu()?.pane !== pane) return;
     paneMenu.set(null);
     if (menuId != null) {
       closeWindowMenuFor(windowId, menuId, "unmount");
@@ -810,7 +815,7 @@ export function PaneArea(props: { windowControls: boolean; leadingInset?: number
               titleBar={!!props.titleBar && (!!z() || (r()?.y ?? 1) === 0)}
               // The pane at the top left keeps clear of macOS's traffic lights.
               leadingInset={(props.leadingInset ?? 0) > 0 && (z() || ((r()?.y ?? 1) === 0 && (r()?.x ?? 1) === 0)) ? props.leadingInset : 0}
-              onOpenMenu={(pane, at, hasSelection, query) => openPaneMenu(pane, at.x, at.y, hasSelection, query)}
+              onOpenMenu={(pane, at, hasSelection, query) => void openPaneMenu(pane, at.x, at.y, hasSelection, query)}
               onPaneGone={paneGone}
               menuOpen={menuOpen}
             />
@@ -844,7 +849,7 @@ export function PaneArea(props: { windowControls: boolean; leadingInset?: number
               h={Math.round(b()[3] * size().h)}
               visible={!f().minimized && size().w > 0}
               floating
-              onOpenMenu={(pane, at, hasSelection, query) => openPaneMenu(pane, at.x, at.y, hasSelection, query)}
+              onOpenMenu={(pane, at, hasSelection, query) => void openPaneMenu(pane, at.x, at.y, hasSelection, query)}
               onPaneGone={paneGone}
               menuOpen={menuOpen}
             />
