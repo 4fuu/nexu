@@ -38,10 +38,22 @@ test("a setting of the wrong type keeps its default; the others are read", async
   expect(now.customShells).toEqual([]);
   expect(now.shortcuts).toEqual({});
   expect(now.status.done.sound).toBe("success");
+  expect(now.commandSound).toBe("success");
   expect(now.fontSize).toBe(17);
   // Old files have no weights and take 400/600; a wrong type keeps the default.
   expect(now.fontWeight).toBe(400);
   expect(now.boldFontWeight).toBe(600);
+  app.dispose();
+});
+
+test("a saved command sound choice is kept when the default changes", async () => {
+  const app = await start(JSON.stringify({ ...saved, revision: 8, commandSound: "warning" }));
+  await app.waitFor("id:tab-0", { timeout: 20000 });
+  await app.keyboard.press("cmd+shift+p");
+  await app.type("id:palette-input", "toggle fps");
+  await app.submit("id:palette-input");
+  await app.waitUntil(() => JSON.parse(app.storage()[KEY] ?? "{}").showFps === true, { timeout: 5000 });
+  expect(JSON.parse(app.storage()[KEY]!).commandSound).toBe("warning");
   app.dispose();
 });
 

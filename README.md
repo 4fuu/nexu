@@ -59,6 +59,6 @@ See the [contribution guide](CONTRIBUTING.md), [upstream sync procedure](docs/up
 
 ## Credits and licensing
 
-Nexu builds on Jason Lee's [Nex](https://github.com/huacnlee/nex), [Native Shell](https://nsh.dev), [Ghostty](https://ghostty.org) and [Lucide](https://lucide.dev). The design follows [Rex](https://www.superlogical.com/rex). Nexu is independent of Nex and Superlogical.
+Nexu builds on Jason Lee's [Nex](https://github.com/huacnlee/nex), [Native Shell](https://nsh.dev), [Ghostty](https://ghostty.org) and [Lucide](https://lucide.dev), with notification sounds from [earshot](https://github.com/Leonxlnx/earshot). The design follows [Rex](https://www.superlogical.com/rex). Nexu is independent of Nex and Superlogical.
 
 Upstream Nex code is under the [MIT license](LICENSE). Modifications and additions in this fork are under the [MIT + NO CLAUDE license](LICENSE-MITNC). See [third-party notices](THIRD_PARTY_NOTICES.md). The built-in Rex theme palettes and `--super-*` design token definitions are Copyright © Superlogical.
