@@ -44,11 +44,16 @@ function shortcutOf(id: string): string | undefined {
   return c ? bindingsOf(c)[0] : undefined;
 }
 
-function terminalMenu(pane: number, hasSelection: boolean, at?: { x: number; y: number }) {
+/** The pane's menu. A program that takes the mouse (Claude Code's
+ * full-screen view) can own a selection this terminal cannot see, so
+ * Send Ctrl+C is a separate, explicit action: Copy stays disabled without
+ * a terminal selection and never sends Ctrl+C on its own. */
+function terminalMenu(pane: number, hasSelection: boolean, tracksMouse: boolean, at?: { x: number; y: number }) {
   const multi = (currentTab() ? layoutPanes(currentTab()!.layout).length : 1) > 1;
   return Menu.popup(
     [
       { label: "Copy", shortcut: shortcutOf("pane.copy"), disabled: !hasSelection, onSelect: () => void copySelectionFrom(pane) },
+      ...(tracksMouse ? [{ label: "Send Ctrl+C", onSelect: () => terminalRef(pane)?.sendText("\x03") }] : []),
       { label: "Paste", shortcut: shortcutOf("pane.paste"), onSelect: () => void pasteClipboardInto(pane) },
       { label: "Select All", onSelect: () => terminalRef(pane)?.selectAll() },
       { type: "separator" },
@@ -73,6 +78,7 @@ function terminalMenu(pane: number, hasSelection: boolean, at?: { x: number; y: 
 
 const PANE_MENU_LABELS = [
   "Copy",
+  "Send Ctrl+C",
   "Paste",
   "Select All",
   "Split Right",
@@ -90,6 +96,7 @@ const PANE_MENU_LABELS = [
 ];
 const PANE_MENU_SHORTCUTS = [
   "pane.copy",
+  null,
   "pane.paste",
   null,
   "pane.splitRight",
@@ -112,11 +119,12 @@ function paneMenuWidth(): number {
 interface PaneMenuState {
   pane: number;
   hasSelection: boolean;
+  tracksMouse: boolean;
   token: number;
   prior: number | null;
 }
 
-function PaneMenuItems(props: { pane: () => number | null; hasSelection: () => boolean }) {
+function PaneMenuItems(props: { pane: () => number | null; hasSelection: () => boolean; tracksMouse: () => boolean }) {
   const pane = () => props.pane();
   const multi = () => {
     const t = currentTab();
@@ -135,6 +143,13 @@ function PaneMenuItems(props: { pane: () => number | null; hasSelection: () => b
         disabled={!props.hasSelection()}
         onSelect={withPane((p) => void copySelectionFrom(p))}
       />
+      {props.tracksMouse() ? (
+        <MenuItem
+          testID="pane-menu-send-ctrl-c"
+          label="Send Ctrl+C"
+          onSelect={withPane((p) => terminalRef(p)?.sendText("\x03"))}
+        />
+      ) : null}
       <MenuItem
         testID="pane-menu-paste"
         label="Paste"
@@ -338,7 +353,7 @@ function PaneCard(props: {
           desktop={{ windowDrag: props.titleBar ? true : undefined }}
           onPress={() => A.focusPane(props.id)}
           onContextMenu={(e: any) => {
-            if (!drawnMenus()) return void terminalMenu(props.id, !!selectedPanes()[props.id]);
+            if (!drawnMenus()) return void terminalMenu(props.id, !!selectedPanes()[props.id], false);
             const pos = e?.position ?? { x: 0, y: 0 };
             const inset = contentInset();
             props.onOpenMenu?.(
@@ -475,7 +490,11 @@ function PaneCard(props: {
           }
         }}
         onContextMenu={async (e) => {
-          if (!drawnMenus()) return terminalMenu(props.id, !!(await ref?.hasSelection()));
+          if (!drawnMenus()) {
+            const hasSelection = !!(await ref?.hasSelection());
+            const tracksMouse = !!(await ref?.tracksMouse());
+            return terminalMenu(props.id, hasSelection, tracksMouse);
+          }
           const inset = contentInset();
           const header = headerShown() ? HEADER : 0;
           const local = e ?? { x: 0, y: 0 };
@@ -670,7 +689,7 @@ export function PaneArea(props: { windowControls: boolean; leadingInset?: number
     const token = ++menuToken;
     const current = paneMenu();
     const prior = untracked(() => terminalFocused()) ?? current?.prior ?? untracked(() => focusedPaneId());
-    paneMenu.set({ pane, hasSelection, token, prior });
+    paneMenu.set({ pane, hasSelection, tracksMouse: false, token, prior });
     const width = paneMenuWidth();
     const origin = areaOrigin();
     menuId = openWindowMenu(windowId, {
@@ -682,6 +701,7 @@ export function PaneArea(props: { windowControls: boolean; leadingInset?: number
         <PaneMenuItems
           pane={() => paneMenu()?.pane ?? null}
           hasSelection={() => !!paneMenu()?.hasSelection}
+          tracksMouse={() => !!paneMenu()?.tracksMouse}
         />
       ),
       onClose: (reason) => {
@@ -698,14 +718,15 @@ export function PaneArea(props: { windowControls: boolean; leadingInset?: number
       },
     });
     if (!query) return;
-    void query.hasSelection().then(
-      (selected) => {
-        const now = paneMenu();
-        if (!now || now.token !== token) return;
-        if (now.hasSelection !== selected) paneMenu.set({ ...now, hasSelection: selected });
-      },
-      () => {},
-    );
+    const update = (patch: Partial<Pick<PaneMenuState, "hasSelection" | "tracksMouse">>) => {
+      const now = paneMenu();
+      if (!now || now.token !== token) return;
+      const next = { ...now, ...patch };
+      if (next.hasSelection === now.hasSelection && next.tracksMouse === now.tracksMouse) return;
+      paneMenu.set(next);
+    };
+    void query.hasSelection().then((selected) => update({ hasSelection: selected }), () => {});
+    void query.tracksMouse().then((tracksMouse) => update({ tracksMouse }), () => {});
   };
   const paneGone = (pane: number) => {
     if (paneMenu()?.pane !== pane) return;

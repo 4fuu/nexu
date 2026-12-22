@@ -208,6 +208,12 @@ impl NexTerminalApi {
         emu.terminal().selection().ok().flatten().is_some()
     }
 
+    /// Whether the program takes the mouse (mouse tracking on): a drag then
+    /// selects in the program, not here.
+    pub fn tracks_mouse(&self) -> bool {
+        self.t.tracking()
+    }
+
     /// Selects everything, scrollback included.
     pub fn select_all(&self) {
         let t = self.t.term();
