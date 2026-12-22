@@ -847,17 +847,14 @@ mod catalog_tests {
         let _serial = HOST.lock().unwrap_or_else(|e| e.into_inner());
         let lua = new_lua();
         install(&lua, std::path::Path::new("/cfg")).unwrap();
-        let missing = std::env::temp_dir().join(format!("nexu-rex-test-missing-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&missing);
-        let _ = std::fs::remove_file(&missing);
-        lua.globals().set("__nex_test_missing", missing.to_string_lossy().into_owned()).unwrap();
+        let executable = std::env::current_exe().unwrap();
+        lua.globals().set("not_a_directory", executable.to_str().unwrap()).unwrap();
         lua.load(r#"rex.action{ name = "go", run = function()
                       local ls = rex.exec({ "/opt/homebrew/bin/rex", "--autostart", "false", "ls", "--json" })
                       local w = rex.exec({ "rex", "--autostart=false", "window", "new", "-s", "3", "Fix it", "--cwd", "/src", "--json", "--", "sh", "-c", "claude --resume x" })
                       -- The rest go to Nexu's rex command (none here), not to the Rex named.
-                      -- No rex on PATH, no REX_BLOCK, and no directory to start in:
-                      -- the test must not reach the host's rex or close a real pane.
-                      local bad, why = rex.exec({ "/no/such/dir/rex", "block", "close" }, { env = { PATH = __nex_test_missing, REX_BLOCK = false }, cwd = __nex_test_missing })
+                      -- An invalid cwd also blocks Windows from starting rex via the parent's PATH.
+                      local bad, why = rex.exec({ "/no/such/dir/rex", "block", "close" }, { env = { PATH = not_a_directory, REX_BLOCK = false }, cwd = not_a_directory })
                       result = { rex.json.decode(ls.stdout).sessions[1].label, rex.json.decode(w.stdout).window_id, bad == nil, tostring(why) }
                     end }"#)
             .exec()
