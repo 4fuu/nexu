@@ -44,11 +44,16 @@ function shortcutOf(id: string): string | undefined {
   return c ? bindingsOf(c)[0] : undefined;
 }
 
-function terminalMenu(pane: number, hasSelection: boolean, at?: { x: number; y: number }) {
+/** The pane's menu. A program that takes the mouse (Claude Code's
+ * full-screen view) can own a selection this terminal cannot see, so
+ * Send Ctrl+C is a separate, explicit action: Copy stays disabled without
+ * a terminal selection and never sends Ctrl+C on its own. */
+function terminalMenu(pane: number, hasSelection: boolean, tracksMouse: boolean, at?: { x: number; y: number }) {
   const multi = (currentTab() ? layoutPanes(currentTab()!.layout).length : 1) > 1;
   return Menu.popup(
     [
       { label: "Copy", shortcut: shortcutOf("pane.copy"), disabled: !hasSelection, onSelect: () => void copySelectionFrom(pane) },
+      ...(tracksMouse ? [{ label: "Send Ctrl+C", onSelect: () => terminalRef(pane)?.sendText("\x03") }] : []),
       { label: "Paste", shortcut: shortcutOf("pane.paste"), onSelect: () => void pasteClipboardInto(pane) },
       { label: "Select All", onSelect: () => terminalRef(pane)?.selectAll() },
       { type: "separator" },
@@ -73,6 +78,7 @@ function terminalMenu(pane: number, hasSelection: boolean, at?: { x: number; y: 
 
 const PANE_MENU_LABELS = [
   "Copy",
+  "Send Ctrl+C",
   "Paste",
   "Select All",
   "Split Right",
@@ -90,6 +96,7 @@ const PANE_MENU_LABELS = [
 ];
 const PANE_MENU_SHORTCUTS = [
   "pane.copy",
+  null,
   "pane.paste",
   null,
   "pane.splitRight",
@@ -112,11 +119,12 @@ function paneMenuWidth(): number {
 interface PaneMenuState {
   pane: number;
   hasSelection: boolean;
+  tracksMouse: boolean;
   token: number;
   prior: number | null;
 }
 
-function PaneMenuItems(props: { pane: () => number | null; hasSelection: () => boolean }) {
+function PaneMenuItems(props: { pane: () => number | null; hasSelection: () => boolean; tracksMouse: () => boolean }) {
   const pane = () => props.pane();
   const multi = () => {
     const t = currentTab();
@@ -135,6 +143,13 @@ function PaneMenuItems(props: { pane: () => number | null; hasSelection: () => b
         disabled={!props.hasSelection()}
         onSelect={withPane((p) => void copySelectionFrom(p))}
       />
+      {props.tracksMouse() ? (
+        <MenuItem
+          testID="pane-menu-send-ctrl-c"
+          label="Send Ctrl+C"
+          onSelect={withPane((p) => terminalRef(p)?.sendText("\x03"))}
+        />
+      ) : null}
       <MenuItem
         testID="pane-menu-paste"
         label="Paste"
@@ -338,7 +353,7 @@ function PaneCard(props: {
           desktop={{ windowDrag: props.titleBar ? true : undefined }}
           onPress={() => A.focusPane(props.id)}
           onContextMenu={(e: any) => {
-            if (!drawnMenus()) return void terminalMenu(props.id, !!selectedPanes()[props.id]);
+            if (!drawnMenus()) return void terminalMenu(props.id, !!selectedPanes()[props.id], false);
             const pos = e?.position ?? { x: 0, y: 0 };
             const inset = contentInset();
             props.onOpenMenu?.(
@@ -475,7 +490,11 @@ function PaneCard(props: {
           }
         }}
         onContextMenu={async (e) => {
-          if (!drawnMenus()) return terminalMenu(props.id, !!(await ref?.hasSelection()));
+          if (!drawnMenus()) {
+            const hasSelection = !!(await ref?.hasSelection());
+            const tracksMouse = !!(await ref?.tracksMouse());
+            return terminalMenu(props.id, hasSelection, tracksMouse);
+          }
           const inset = contentInset();
           const header = headerShown() ? HEADER : 0;
           const local = e ?? { x: 0, y: 0 };
@@ -666,11 +685,26 @@ export function PaneArea(props: { windowControls: boolean; leadingInset?: number
   const paneMenu = signal<PaneMenuState | null>(null);
   let menuToken = 0;
   let menuId: number | null = null;
-  const openPaneMenu = (pane: number, x: number, y: number, hasSelection: boolean, query?: NexTerminalRef) => {
+  const openPaneMenu = async (pane: number, x: number, y: number, hasSelection: boolean, query?: NexTerminalRef) => {
     const token = ++menuToken;
     const current = paneMenu();
     const prior = untracked(() => terminalFocused()) ?? current?.prior ?? untracked(() => focusedPaneId());
-    paneMenu.set({ pane, hasSelection, token, prior });
+    let selected = hasSelection;
+    let tracksMouse = false;
+    if (query) {
+      // The menu's rows must be final when it opens: a late result that
+      // inserted a row would move the items under the pointer. A newer
+      // request, a closed pane or another menu supersedes this one.
+      try {
+        const [has, tracks] = await Promise.all([query.hasSelection(), query.tracksMouse()]);
+        if (token !== menuToken) return;
+        selected = !!has;
+        tracksMouse = !!tracks;
+      } catch {
+        if (token !== menuToken) return;
+      }
+    }
+    paneMenu.set({ pane, hasSelection: selected, tracksMouse, token, prior });
     const width = paneMenuWidth();
     const origin = areaOrigin();
     menuId = openWindowMenu(windowId, {
@@ -682,6 +716,7 @@ export function PaneArea(props: { windowControls: boolean; leadingInset?: number
         <PaneMenuItems
           pane={() => paneMenu()?.pane ?? null}
           hasSelection={() => !!paneMenu()?.hasSelection}
+          tracksMouse={() => !!paneMenu()?.tracksMouse}
         />
       ),
       onClose: (reason) => {
@@ -697,19 +732,10 @@ export function PaneArea(props: { windowControls: boolean; leadingInset?: number
         }
       },
     });
-    if (!query) return;
-    void query.hasSelection().then(
-      (selected) => {
-        const now = paneMenu();
-        if (!now || now.token !== token) return;
-        if (now.hasSelection !== selected) paneMenu.set({ ...now, hasSelection: selected });
-      },
-      () => {},
-    );
   };
   const paneGone = (pane: number) => {
-    if (paneMenu()?.pane !== pane) return;
     menuToken++;
+    if (paneMenu()?.pane !== pane) return;
     paneMenu.set(null);
     if (menuId != null) {
       closeWindowMenuFor(windowId, menuId, "unmount");
@@ -789,7 +815,7 @@ export function PaneArea(props: { windowControls: boolean; leadingInset?: number
               titleBar={!!props.titleBar && (!!z() || (r()?.y ?? 1) === 0)}
               // The pane at the top left keeps clear of macOS's traffic lights.
               leadingInset={(props.leadingInset ?? 0) > 0 && (z() || ((r()?.y ?? 1) === 0 && (r()?.x ?? 1) === 0)) ? props.leadingInset : 0}
-              onOpenMenu={(pane, at, hasSelection, query) => openPaneMenu(pane, at.x, at.y, hasSelection, query)}
+              onOpenMenu={(pane, at, hasSelection, query) => void openPaneMenu(pane, at.x, at.y, hasSelection, query)}
               onPaneGone={paneGone}
               menuOpen={menuOpen}
             />
@@ -823,7 +849,7 @@ export function PaneArea(props: { windowControls: boolean; leadingInset?: number
               h={Math.round(b()[3] * size().h)}
               visible={!f().minimized && size().w > 0}
               floating
-              onOpenMenu={(pane, at, hasSelection, query) => openPaneMenu(pane, at.x, at.y, hasSelection, query)}
+              onOpenMenu={(pane, at, hasSelection, query) => void openPaneMenu(pane, at.x, at.y, hasSelection, query)}
               onPaneGone={paneGone}
               menuOpen={menuOpen}
             />
