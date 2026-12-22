@@ -28,11 +28,11 @@ async function start(platform: "windows" | "macos"): Promise<App> {
   return app;
 }
 
-/** Enables mouse tracking, then waits in raw mode for one Ctrl+C byte. The
- * pane title carries `READY_<tag>` or `GOT_<tag>` so a test can tell which
- * pane got the byte. */
+/** Enables mouse tracking, then waits in raw mode for one byte. The pane
+ * title carries `READY_<tag>` and then `GOT_<tag>` only when the byte is
+ * Ctrl+C (0x03), or `BAD_<hex>` for any other byte. */
 function rawCommand(tag: string): string {
-  return `printf '\\e[?1000h'; stty raw -echo; printf '\\e]2;READY_${tag}\\a'; dd bs=1 count=1 of=/dev/null 2>/dev/null; stty sane; printf '\\e]2;GOT_${tag}\\a'; sleep 2`;
+  return `printf '\\e[?1000h'; stty raw -echo; printf '\\e]2;READY_${tag}\\a'; c=$(dd bs=1 count=1 2>/dev/null | od -An -tx1 | tr -d ' \\n'); stty sane; if [ "$c" = "03" ]; then printf '\\e]2;GOT_${tag}\\a'; else printf '\\e]2;BAD_%s\\a' "$c"; fi; sleep 2`;
 }
 
 function menuLabels(app: App): string[] {
@@ -160,7 +160,8 @@ test("the native pane menu keeps Copy selection-bound and adds an explicit Send 
   await app.rightClick("id:pane-terminal");
   await app.waitUntil(() => app.menu() !== null, { timeout: 5000 });
   expect(menuEntry(app, "Copy")?.disabled).toBe(true);
-  expect(menuEntry(app, "Send Ctrl+C")?.disabled).not.toBe(true);
+  expect(menuLabels(app)).toContain("Send Ctrl+C");
+  expect(menuEntry(app, "Send Ctrl+C")?.disabled).toBe(false);
 
   // A terminal selection still enables Copy and copies normally.
   await app.chooseMenuItem("Select All");
@@ -194,7 +195,8 @@ test("the native pane menu Send Ctrl+C targets the clicked pane and never fires 
   await app.rightClick(left);
   await app.waitUntil(() => app.menu() !== null, { timeout: 5000 });
   expect(menuEntry(app, "Copy")?.disabled).toBe(true);
-  expect(menuEntry(app, "Send Ctrl+C")?.disabled).not.toBe(true);
+  expect(menuLabels(app)).toContain("Send Ctrl+C");
+  expect(menuEntry(app, "Send Ctrl+C")?.disabled).toBe(false);
 
   await app.closeMenu();
   await app.wait(300);
