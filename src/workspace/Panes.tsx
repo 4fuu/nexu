@@ -728,7 +728,6 @@ export function PaneArea(props: { windowControls: boolean; leadingInset?: number
       });
     };
     if (!query) {
-      beginWindowMenuRequest(windowId);
       show({ hasSelection, tracksMouse: false });
       return;
     }
@@ -739,7 +738,6 @@ export function PaneArea(props: { windowControls: boolean; leadingInset?: number
   };
   const paneGone = (pane: number) => {
     menuToken++;
-    beginWindowMenuRequest(windowId);
     if (paneMenu()?.pane !== pane) return;
     paneMenu.set(null);
     if (menuId != null) {

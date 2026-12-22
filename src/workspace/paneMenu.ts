@@ -10,7 +10,9 @@ export interface PaneMenuQuery {
   tracksMouse: boolean;
 }
 
-export async function queryPaneMenu(ref: NexTerminalRef | undefined, fallbackSelection: boolean): Promise<PaneMenuQuery> {
+type MenuTerminal = Pick<NexTerminalRef, "hasSelection" | "tracksMouse">;
+
+async function queryPaneMenu(ref: MenuTerminal | undefined, fallbackSelection: boolean): Promise<PaneMenuQuery> {
   if (!ref) return { hasSelection: fallbackSelection, tracksMouse: false };
   try {
     const [hasSelection, tracksMouse] = await Promise.all([ref.hasSelection(), ref.tracksMouse()]);
@@ -25,7 +27,7 @@ export async function queryPaneMenu(ref: NexTerminalRef | undefined, fallbackSel
  * hold when the query settles. */
 export async function openPaneMenuRequest(
   windowId: string,
-  ref: NexTerminalRef | undefined,
+  ref: MenuTerminal | undefined,
   fallbackSelection: boolean,
   current: () => boolean,
   open: (state: PaneMenuQuery) => void,

@@ -19,16 +19,12 @@ function fakeTerminal() {
     ref: {
       hasSelection: () => selection.promise,
       tracksMouse: () => tracks.promise,
-    } as any,
+    },
     resolve(hasSelection: boolean, tracksMouse: boolean) {
       selection.resolve(hasSelection);
       tracks.resolve(tracksMouse);
     },
   };
-}
-
-async function flush() {
-  for (let i = 0; i < 4; i++) await Promise.resolve();
 }
 
 test("a late pane query is dropped when a newer pane menu request already opened", async () => {
@@ -44,10 +40,10 @@ test("a late pane query is dropped when a newer pane menu request already opened
 
   // The ordinary pane resolves first; the tracking pane's late result must not pop up again.
   plain.resolve(false, false);
-  await flush();
+  await second;
   expect(opened).toEqual(["B:false:false"]);
   tracking.resolve(false, true);
-  await Promise.all([first, second]);
+  await first;
   expect(opened).toEqual(["B:false:false"]);
 });
 
@@ -89,13 +85,5 @@ test("an unmounted pane drops its pending query even without another menu reques
   mounted = false;
   unmounting.resolve(false, true);
   await pendingUnmount;
-  expect(opened).toEqual([]);
-
-  const gone = fakeTerminal();
-  const pendingGone = openPaneMenuRequest("pane-request-g", gone.ref, false, () => true, () => opened.push("gone"));
-  // paneGone invalidates through the window request registry too.
-  beginWindowMenuRequest("pane-request-g");
-  gone.resolve(false, true);
-  await pendingGone;
   expect(opened).toEqual([]);
 });
