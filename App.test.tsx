@@ -241,3 +241,11 @@ test("Interface style switches between Glass and Classic", async () => {
   await app.submit("id:palette-input");
   await app.waitUntil(() => style() !== first);
 });
+
+test("toolbar buttons show their tooltip on hover", async () => {
+  const app = await start();
+  const shown = () => app.texts().some((text) => text.includes("Toggle Sidebar"));
+  expect(shown()).toBe(false);
+  await app.hover("id:session-pill");
+  await app.waitUntil(shown, { timeout: 2000 });
+});

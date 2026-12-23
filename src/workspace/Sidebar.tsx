@@ -20,7 +20,7 @@ import { bindingsOf, commandsById, openSettings } from "../state/commands";
 import { setSetting, settings } from "../state/settings";
 import { shellChoices } from "../state/shell";
 import { openPalette, overlay, ownWindowControls, terminalFocused, terminalRef, windowMaximized } from "../state/ui";
-import { beginWindowMenuRequest, color, colorTransition, closeWindowMenuFor, drawnMenus, duration, glassOn, IconButton, MenuItem, MenuSeparator, motion, openMeasuredWindowMenu, openWindowMenu, popupMenuWidth, selectedGlass, sidebarBevel, translucent, WindowControls, shortcutLabel, StatusDot, TabIconStack } from "../ui";
+import { beginWindowMenuRequest, color, colorTransition, closeWindowMenuFor, drawnMenus, duration, glassOn, IconButton, MenuItem, MenuSeparator, motion, openMeasuredWindowMenu, openWindowMenu, popupMenuWidth, selectedGlass, sidebarBevel, translucent, WindowControls, shortcutLabel, StatusDot, TabIconStack, Tip } from "../ui";
 import { tabActivity, tabTitle, tabTitleParts, tabTooltip } from "./titles";
 import { TitleLabel } from "./TitleLabel";
 import { NewTabShellControl } from "./ShellMenu";
@@ -257,7 +257,7 @@ function TabRow(props: { session: SessionInfo; tab: TabInfo; index: number }) {
       ref={(r: any) => (el = r)}
       role="tab"
       accessibilityLabel={tabTitle(props.tab)}
-      tooltip={tabTooltip(props.tab)}
+      tooltip={<Tip text={tabTooltip(props.tab)} />}
       accessibilityState={{ selected: lit() }}
       class={`h-[30px] flex-row items-center gap-2 pl-1.5 pr-1 rounded-full ${fill()}`}
       style={

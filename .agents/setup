@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Prepares a Debian/Ubuntu orb to type-check, build and test Nexu:
-# GTK/WebKit/clang libraries, Rust stable, NSH 0.10 and Zig (libghostty-vt).
+# GTK/WebKit/clang libraries, Rust stable, NSH 0.11 and Zig (libghostty-vt).
 set -euo pipefail
 
 step() { printf '\n==> %s (%ss)\n' "$*" "$SECONDS"; }
@@ -67,13 +67,13 @@ if [ ! -x "$zig_dir/zig" ]; then
 fi
 ln -sfn "$zig_dir/zig" "$bin_dir/zig"
 
-step "NSH 0.10"
+step "NSH 0.11"
 nsh_bin="$HOME/.nsh/bin/nsh"
 nsh_version="$("$nsh_bin" --version 2>/dev/null || true)"
 case "$nsh_version" in
-  "nsh 0.10.1"*) ;;
+  "nsh 0.11.0"*) ;;
   *)
-    curl -fsSL --compressed https://nsh.dev/install.sh | NSH_VERSION=v0.10.1 sh
+    curl -fsSL --compressed https://nsh.dev/install.sh | NSH_VERSION=v0.11.0 sh
     ;;
 esac
 

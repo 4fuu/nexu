@@ -8,6 +8,7 @@ import { Icon, type IconTone } from "./icon";
 import type { IconName } from "./icons";
 import { colorTransition } from "./tokens";
 import { glassOn } from "./glass";
+import { Tip } from "./tooltip";
 
 /** Hover and press fills: the solid tokens in Classic; under Glass a
  * see-through wash of the foreground, so the glass shows through them. */
@@ -79,7 +80,7 @@ export function Button(props: {
       accessibilityLabel={props.label}
       disabled={props.disabled}
       onPress={props.onPress}
-      tooltip={props.tooltip}
+      tooltip={props.tooltip ? <Tip text={props.tooltip} /> : undefined}
       class={`flex-row items-center justify-center gap-1.5 ${s().shape} ${s().h} ${props.variant === "link" ? "" : s().px} ${v().box} ${
         props.disabled ? "opacity-45" : ""
       } ${props.grow ? "flex-1" : ""} focus-visible:outline-2 focus-visible:outline-ring`}
@@ -145,7 +146,7 @@ export function IconButton(props: {
       onContextMenu={props.onContextMenu}
       testID={props.testID}
       accessibilityLabel={props.label}
-      tooltip={props.disabled ? undefined : props.label}
+      tooltip={props.disabled ? undefined : <Tip text={props.label} />}
       disabled={props.disabled}
       selected={props.pressed}
       onPress={props.onPress}

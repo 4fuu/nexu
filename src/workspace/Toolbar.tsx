@@ -17,7 +17,7 @@ import { bindingsOf, commandsById } from "../state/commands";
 import { closeOtherTabsAction, requestCloseTab } from "../state/closing";
 import { settings } from "../state/settings";
 import { openPalette, overlay, ownWindowControls, terminalFocused, terminalRef, windowMaximized } from "../state/ui";
-import { beginWindowMenuRequest, color, colorTransition, closeWindowMenuFor, drawnMenus, glassOn, openMeasuredWindowMenu, openWindowMenu, selectedGlass, translucent, Icon, IconButton, MenuItem, MenuSeparator, popupMenuWidth, ProgressBar, shortcutLabel, TabIconStack, WindowControls } from "../ui";
+import { beginWindowMenuRequest, color, colorTransition, closeWindowMenuFor, drawnMenus, glassOn, openMeasuredWindowMenu, openWindowMenu, selectedGlass, translucent, Icon, IconButton, MenuItem, MenuSeparator, popupMenuWidth, ProgressBar, shortcutLabel, TabIconStack, Tip, WindowControls } from "../ui";
 import { tabProgress, tabTitle, tabTitleParts, tabTooltip } from "./titles";
 import { TitleLabel } from "./TitleLabel";
 import { setSidebarVisible, sidebarOpen } from "./Sidebar";
@@ -40,7 +40,7 @@ function SessionPill() {
       role="button"
       accessibilityLabel={`Sessions: ${currentSession()?.name ?? ""}`}
       accessibilityState={{ selected: open() }}
-      tooltip={hint("view.toggleSidebar")}
+      tooltip={<Tip text={hint("view.toggleSidebar")} />}
       class={`h-[30px] w-[30px] items-center justify-center rounded-full ${
         open() ? "bg-session-pill" : "hover:bg-session-pill"
       }`}
@@ -208,7 +208,7 @@ function TabPill(props: { tab: TabInfo; index: number }) {
         // The glass draws its own edge: the border's point goes to the padding.
         ...(dropLit() ? dropLitStyle() : active() && glassOn() ? { ...selectedGlass(), borderWidth: 0, paddingLeft: 7, paddingRight: 5 } : {}),
       }}
-      tooltip={tabTooltip(props.tab)}
+      tooltip={<Tip text={tabTooltip(props.tab)} />}
       onMouseEnter={() => hovered.set(true)}
       onMouseLeave={() => hovered.set(false)}
       onPress={(e: any) => {

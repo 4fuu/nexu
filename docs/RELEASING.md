@@ -12,7 +12,7 @@ Only a **tag push** to `4fuu/nexu` publishes a release. The [Release workflow](h
 ### Once, before the first release
 
 1. In [Environments](https://github.com/4fuu/nexu/settings/environments), create `nexu-release`. Add a required reviewer who can approve the release. Under **Selected branches and tags**, allow only the tag pattern `v*`. In [Rulesets](https://github.com/4fuu/nexu/settings/rules), restrict creation of `v*` tags to release maintainers and prevent changes and deletion. Check that the person pushing the tag can create it and that an eligible reviewer can approve the signing job.
-2. Install NSH 0.10.1 and GitHub CLI on a trusted workstation. Authenticate `gh` as a repository admin. In a private directory outside the checkout, run the following in PowerShell. Stop on any error. If a signing key already exists, use its backup instead of generating another one. Existing installations trust the key embedded in their packages.
+2. Install NSH 0.11.0 and GitHub CLI on a trusted workstation. Authenticate `gh` as a repository admin. In a private directory outside the checkout, run the following in PowerShell. Stop on any error. If a signing key already exists, use its backup instead of generating another one. Existing installations trust the key embedded in their packages.
 
 ```powershell
 if ((Test-Path ./update.secret) -or (Test-Path ./update.pub)) { throw 'Key files already exist' }

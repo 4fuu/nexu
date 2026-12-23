@@ -37,7 +37,7 @@ curl -fsSL https://raw.githubusercontent.com/4fuu/nexu/main/install.sh | sh
 
 ## 从源码运行
 
-安装 [NSH](https://nsh.dev) 0.10、稳定版 Rust 和 [CI 中对应平台的依赖](.github/workflows/ci.yml)。Windows 用户请先查看 [ConPTY 配置说明](CONTRIBUTING.md#commands)。在桌面环境的终端中运行：
+安装 [NSH](https://nsh.dev) 0.11、稳定版 Rust 和 [CI 中对应平台的依赖](.github/workflows/ci.yml)。Windows 用户请先查看 [ConPTY 配置说明](CONTRIBUTING.md#commands)。在桌面环境的终端中运行：
 
 ```sh
 git clone https://github.com/4fuu/nexu.git

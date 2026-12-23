@@ -37,7 +37,7 @@ curl -fsSL https://raw.githubusercontent.com/4fuu/nexu/main/install.sh | sh
 
 ## Run from source
 
-Install [NSH](https://nsh.dev) 0.10, stable Rust and the [platform dependencies used by CI](.github/workflows/ci.yml). See [Windows development notes](CONTRIBUTING.md#commands) for ConPTY. From a desktop terminal:
+Install [NSH](https://nsh.dev) 0.11, stable Rust and the [platform dependencies used by CI](.github/workflows/ci.yml). See [Windows development notes](CONTRIBUTING.md#commands) for ConPTY. From a desktop terminal:
 
 ```sh
 git clone https://github.com/4fuu/nexu.git
