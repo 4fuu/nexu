@@ -14,6 +14,7 @@ import { cancelPromptIfLeft, runPluginAction, startPlugins } from "./src/state/p
 import { recordingShortcut, terminalHasKeyboard } from "./src/state/ui";
 import { startNotifications } from "./src/state/notify";
 import { startUpdates } from "./src/state/updates";
+import { startAgentIntegration } from "./src/state/agents";
 import { startDiskAccessCheck } from "./src/state/diskAccess";
 import { loadSettings, settings } from "./src/state/settings";
 import { startAppIcon } from "./src/state/appIcon";
@@ -319,7 +320,7 @@ function App() {
     if (untracked(open)) win?.focus();
     else open.set(true);
   });
-  void loadSettings();
+  const settingsLoaded = loadSettings();
   void loadCustomThemes();
   followOmarchyTheme();
   applyAppearance();
@@ -337,6 +338,7 @@ function App() {
   startShellSync();
   startUpdates();
   startDiskAccessCheck();
+  startAgentIntegration(settingsLoaded);
   startAppIcon();
   startAppMenu();
   // Full screen and back to the mode it had (maximized or not).

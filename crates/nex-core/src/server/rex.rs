@@ -92,19 +92,21 @@ pub(crate) fn start(
         next_conn: AtomicU64::new(0),
     });
     let mut endpoints = Vec::new();
+    #[cfg_attr(windows, allow(unused_mut))]
     let mut socket_paths = Vec::new();
     let mut listener_info = Vec::new();
     for (index, spec) in listens.iter().enumerate() {
-        if let Some(path) = spec.strip_prefix("unix://") {
+        if spec.starts_with("unix://") {
             #[cfg(unix)]
             {
-                let path = PathBuf::from(path);
+                let path = crate::paths::unix_endpoint_path(spec).ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "bad unix endpoint"))?;
                 let listener = bind_unix(&path)?;
                 set_socket_mode(&path, 0o600)?;
-                endpoints.push(format!("unix://{}", path.display()));
+                let endpoint = crate::paths::unix_endpoint(&path);
+                endpoints.push(endpoint.clone());
                 socket_paths.push(path.clone());
                 listener_info.push(json!({
-                    "endpoint": format!("unix://{}", path.display()),
+                    "endpoint": endpoint,
                     "addresses": [path.display().to_string()],
                     "transport": "unix",
                     "admission": "peer_credentials",
@@ -143,8 +145,59 @@ pub(crate) fn start(
             }
             #[cfg(not(unix))]
             {
-                let _ = (path, index);
+                let _ = index;
                 return Err(io::Error::new(io::ErrorKind::Unsupported, "unix sockets are not supported on this platform"));
+            }
+        } else if spec.starts_with("npipe://") {
+            #[cfg(windows)]
+            {
+                let name = crate::pipe::endpoint_name(spec)
+                    .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "bad named pipe endpoint"))?
+                    .to_owned();
+                let mut listener = crate::pipe::PipeListener::bind(&name)?;
+                let endpoint = crate::pipe::endpoint(&name);
+                endpoints.push(endpoint.clone());
+                listener_info.push(json!({
+                    "endpoint": endpoint,
+                    "addresses": [format!(r"\\.\pipe\{name}")],
+                    "transport": "named_pipe",
+                    "admission": "current_user",
+                    "primary": index == 0,
+                }));
+                let rt = runtime.clone();
+                let stop = stop.clone();
+                thread::Builder::new().name("rex-accept".into()).spawn(move || {
+                    loop {
+                        if stop.load(Ordering::SeqCst) {
+                            break;
+                        }
+                        match listener.accept() {
+                            Ok(stream) => {
+                                let conn_rt = rt.clone();
+                                let id = conn_rt.next_conn.fetch_add(1, Ordering::SeqCst);
+                                if let Ok(dup) = stream.try_clone() {
+                                    conn_rt.open.lock().insert(id, OpenStream::Pipe(dup));
+                                }
+                                let _ = thread::Builder::new().name("rex-conn".into()).spawn(move || {
+                                    serve_pipe(conn_rt.clone(), stream);
+                                    conn_rt.open.lock().remove(&id);
+                                });
+                            }
+                            Err(e) => {
+                                log::warn!("rex named pipe accept: {e}");
+                                thread::sleep(Duration::from_millis(50));
+                            }
+                        }
+                    }
+                    if stop.load(Ordering::SeqCst) {
+                        rt.close_open();
+                    }
+                })?;
+            }
+            #[cfg(not(windows))]
+            {
+                let _ = index;
+                return Err(io::Error::new(io::ErrorKind::Unsupported, "named pipes need Windows"));
             }
         } else {
             let addr = resolve_listen(spec)?;
@@ -295,10 +348,27 @@ impl RexStream for std::os::unix::net::UnixStream {
     }
 }
 
+#[cfg(windows)]
+impl RexStream for crate::pipe::PipeStream {
+    fn dup(&self) -> io::Result<Self> {
+        self.try_clone()
+    }
+
+    fn shutdown_both(&self) {
+        self.shutdown();
+    }
+
+    fn set_timeout(&self, read: Option<Duration>, write: Option<Duration>) -> io::Result<()> {
+        self.set_timeout(read, write)
+    }
+}
+
 enum OpenStream {
     Tcp(TcpStream),
     #[cfg(unix)]
     Unix(std::os::unix::net::UnixStream),
+    #[cfg(windows)]
+    Pipe(crate::pipe::PipeStream),
 }
 
 impl OpenStream {
@@ -311,6 +381,8 @@ impl OpenStream {
             Self::Unix(stream) => {
                 let _ = stream.shutdown(std::net::Shutdown::Both);
             }
+            #[cfg(windows)]
+            Self::Pipe(stream) => stream.shutdown(),
         }
     }
 }
@@ -334,6 +406,13 @@ fn serve_tcp(rt: Arc<Runtime>, stream: TcpStream) {
     let _ = stream.set_timeout(Some(HANDSHAKE_TIMEOUT), Some(WRITE_TIMEOUT));
     let Ok(reader_stream) = stream.try_clone() else { return };
     serve_io(rt, BufReader::new(reader_stream), stream, true);
+}
+
+#[cfg(windows)]
+fn serve_pipe(rt: Arc<Runtime>, stream: crate::pipe::PipeStream) {
+    let _ = stream.set_timeout(Some(HANDSHAKE_TIMEOUT), Some(WRITE_TIMEOUT));
+    let Ok(reader_stream) = stream.try_clone() else { return };
+    serve_io(rt, BufReader::new(reader_stream), stream, false);
 }
 
 fn serve_io<S: RexStream>(rt: Arc<Runtime>, mut reader: BufReader<S>, mut writer: S, tcp: bool) {
@@ -1076,6 +1155,39 @@ fn handle_locked(
     let obj = payload.as_object();
     match method {
         "server.status" => Ok((server_status(rt, st), None)),
+        // Nexu's own: whether a block's program runs, ended (with its exit
+        // code, kept a while after its pane closed) or is unknown, and
+        // where it is. `rex wait` and `rex whoami` use it.
+        "nex.block_status" => {
+            let bid = parse_required_id(payload.get("block_id"), "block")?;
+            let place = st.sessions.iter().find_map(|s| {
+                s.tabs
+                    .iter()
+                    .find(|t| t.holds(bid))
+                    .map(|t| (s.id, Some(t.id)))
+                    .or_else(|| s.hidden.contains(&bid).then_some((s.id, None)))
+            });
+            let mut value = json!({ "block_id": id_of("block", bid) });
+            if let Some((sid, tid)) = place {
+                value["session_id"] = json!(id_of("session", sid));
+                if let Some(tid) = tid {
+                    value["window_id"] = json!(id_of("window", tid));
+                }
+            }
+            match (st.panes.get(&bid), st.exit_code(bid)) {
+                (Some(p), _) if p.info.exited.is_none() => value["state"] = json!("running"),
+                (_, Some(code)) => {
+                    value["state"] = json!("exited");
+                    value["exit_code"] = json!(code);
+                }
+                (Some(p), None) => {
+                    value["state"] = json!("exited");
+                    value["exit_code"] = json!(p.info.exited);
+                }
+                (None, None) => value["state"] = json!("unknown"),
+            }
+            Ok((value, None))
+        }
         "server.version" => Ok((
             json!({
                 "rex_version": super::VERSION,
@@ -1492,6 +1604,16 @@ struct NewBlock {
     command: Option<Vec<String>>,
     cwd: Option<String>,
     label: Option<String>,
+    /// Environment variables set on the new pane's process.
+    env: Vec<(String, String)>,
+    /// Stay open after the program ends (`rex run --keep-open`).
+    keep_open: bool,
+}
+
+fn set_keep_open(st: &mut State, pane: PaneId, keep_open: bool) {
+    if keep_open && let Some(p) = st.panes.get_mut(&pane) {
+        p.keep_open = true;
+    }
 }
 
 fn parse_block(layout: &Value) -> Result<NewBlock, RexError> {
@@ -1513,7 +1635,29 @@ fn parse_block(layout: &Value) -> Result<NewBlock, RexError> {
         .filter(|items| !items.is_empty());
     let cwd = options.get("cwd").and_then(Value::as_str).map(str::to_owned);
     let label = block.get("label").and_then(Value::as_str).map(str::to_owned);
-    Ok(NewBlock { command, cwd, label })
+    let mut env = Vec::new();
+    match options.get("env") {
+        Some(Value::Array(items)) => {
+            for item in items {
+                let Some(pair) = item.as_str() else { continue };
+                if let Some((k, v)) = pair.split_once('=') {
+                    env.push((k.to_owned(), v.to_owned()));
+                }
+            }
+        }
+        Some(Value::Object(map)) => {
+            for (k, v) in map {
+                match v {
+                    Value::Null => {}
+                    Value::String(s) => env.push((k.clone(), s.clone())),
+                    other => env.push((k.clone(), other.to_string())),
+                }
+            }
+        }
+        _ => {}
+    }
+    let keep_open = options.get("keep_open").and_then(Value::as_bool).unwrap_or(false);
+    Ok(NewBlock { command, cwd, label, env, keep_open })
 }
 
 fn create_session(
@@ -1541,8 +1685,12 @@ fn create_session(
         None => None,
     };
     let (sid, first_tid, first_pane) = if let Some(block) = first_block {
-        let (cwd, command) = (block.cwd, block.command);
-        st.create_session(label, cwd, command).map_err(map_state_error)?
+        let (cwd, command, env, keep_open) = (block.cwd, block.command, block.env, block.keep_open);
+        let created = st
+            .create_session_with_env(label, cwd, command, &env)
+            .map_err(map_state_error)?;
+        set_keep_open(st, created.2, keep_open);
+        created
     } else {
         st.create_session(label, None, None).map_err(map_state_error)?
     };
@@ -1565,13 +1713,10 @@ fn create_session(
         let command = block.command;
         let cwd = block.cwd;
         let label = block.label;
-        let reply = st.handle(0, Request::NewTab { session: sid, cwd, after: None, command });
-        let Reply::Tab(tid, pane) = reply else {
-            return match reply {
-                Reply::Error(e) => Err(map_state_error(e)),
-                _ => Err(internal("new tab failed")),
-            };
-        };
+        let (tid, pane) = st
+            .new_tab_with_env(sid, cwd, None, command, &block.env)
+            .map_err(map_state_error)?;
+        set_keep_open(st, pane, block.keep_open);
         if let Some(name) = label {
             let _ = st.handle(0, Request::RenamePane { pane, name: Some(name) });
         }
@@ -1604,13 +1749,10 @@ fn new_window(
     let label = block.label;
     let command = block.command;
     let cwd = block.cwd;
-    let reply = st.handle(0, Request::NewTab { session: sid, cwd, after: None, command });
-    let Reply::Tab(tid, pane) = reply else {
-        return match reply {
-            Reply::Error(e) => Err(map_state_error(e)),
-            _ => Err(internal("new tab failed")),
-        };
-    };
+    let (tid, pane) = st
+        .new_tab_with_env(sid, cwd, None, command, &block.env)
+        .map_err(map_state_error)?;
+    set_keep_open(st, pane, block.keep_open);
     if let Some(name) = label {
         let _ = st.handle(0, Request::RenamePane { pane, name: Some(name) });
     }
@@ -1700,7 +1842,8 @@ fn new_split(
         .map(|p| (p.info.cols as f32 * 0.5) / (p.info.rows.max(1) as f32))
         .unwrap_or(1.0);
     let cwd = block.cwd.or_else(|| st.pane_cwd(anchor));
-    let new_pane = st.spawn_pane(cwd, block.command).map_err(bad_request)?;
+    let new_pane = st.spawn_pane_with_env(cwd, block.command, &block.env).map_err(bad_request)?;
+    set_keep_open(st, new_pane, block.keep_open);
     let previous_focus;
     {
         let tab = &mut st.sessions[si].tabs[ti];
@@ -1901,6 +2044,32 @@ fn block_api() -> Value {
     })
 }
 
+/// What `paste` writes: the text with line ends as Return, inside
+/// bracketed-paste marks when the program wants them (and with any marks in
+/// the text taken out, so it cannot end the paste early), then Return.
+fn paste_bytes(text: &str, bracketed: bool, submit: bool) -> Vec<u8> {
+    let text = if submit { text.strip_suffix('\n').map(|t| t.strip_suffix('\r').unwrap_or(t)).unwrap_or(text) } else { text };
+    let body = text.replace("\r\n", "\r").replace('\n', "\r");
+    let mut out = Vec::with_capacity(body.len() + 16);
+    if bracketed && !body.is_empty() {
+        out.extend_from_slice(b"\x1b[200~");
+        // Until none is left: taking one out can join the text around it
+        // into another (`ESC[20` + mark + `1~`).
+        let mut inner = body;
+        while inner.contains("\x1b[200~") || inner.contains("\x1b[201~") {
+            inner = inner.replace("\x1b[200~", "").replace("\x1b[201~", "");
+        }
+        out.extend_from_slice(inner.as_bytes());
+        out.extend_from_slice(b"\x1b[201~");
+    } else {
+        out.extend_from_slice(body.as_bytes());
+    }
+    if submit {
+        out.push(b'\r');
+    }
+    out
+}
+
 fn handle_block_method(rt: &Arc<Runtime>, conn: &Arc<Conn>, payload: Value) -> Result<Value, RexError> {
     let _ = conn;
     let obj = payload.as_object();
@@ -1967,6 +2136,25 @@ fn handle_block_method(rt: &Arc<Runtime>, conn: &Arc<Conn>, payload: Value) -> R
     if matches!(method, "set_theme" | "com.superlogical.terminal.set_theme") {
         return Ok(json!({}));
     }
+    if matches!(method, "paste" | "com.superlogical.terminal.paste") {
+        // Text as a paste (bracketed when the program asked for it), then
+        // Enter with `submit`, in one write so nothing lands between them:
+        // `rex send --submit`.
+        let text = args.get("text").and_then(Value::as_str).ok_or_else(|| bad_request("text is required"))?;
+        let submit = args.get("submit").and_then(Value::as_bool).unwrap_or(false);
+        let (emu, input) = {
+            let pane = st.panes.get(&bid).ok_or_else(|| not_found("block not found"))?;
+            (pane.emu.clone(), pane.input.clone())
+        };
+        drop(st);
+        let (tx, rx) = channel();
+        let bracketed = emu.send(EmuCmd::BracketedPaste { reply: tx }).is_ok()
+            && rx.recv_timeout(Duration::from_secs(5)).unwrap_or(false);
+        let bytes = paste_bytes(text, bracketed, submit);
+        let len = bytes.len();
+        let _ = input.send(bytes);
+        return Ok(json!({ "bytes_written": len, "bracketed": bracketed }));
+    }
     let pane = st.panes.get(&bid).ok_or_else(|| not_found("block not found"))?;
     match method {
         "write" | "com.superlogical.terminal.write" => {
@@ -1988,12 +2176,21 @@ fn handle_block_method(rt: &Arc<Runtime>, conn: &Arc<Conn>, payload: Value) -> R
         "title" | "com.superlogical.terminal.title" => Ok(json!({ "title": pane.info.title })),
         "pwd" | "com.superlogical.terminal.pwd" => Ok(json!({ "pwd": pane.info.cwd })),
         "size" | "com.superlogical.terminal.size" => Ok(json!({ "cols": pane.info.cols, "rows": pane.info.rows })),
-        "process" | "com.superlogical.terminal.process" => Ok(json!({
-            "pid": pane.info.pid,
-            "program": pane.info.program,
-            "exited": pane.info.exited,
-            "foreground": pane.info.program,
-        })),
+        "process" | "com.superlogical.terminal.process" => {
+            // What runs in the foreground now: the model refreshes it only
+            // while an app is attached.
+            let program = if pane.info.exited.is_none() {
+                super::foreground_program(pane.master.as_ref()).unwrap_or_else(|| pane.info.program.clone())
+            } else {
+                pane.info.program.clone()
+            };
+            Ok(json!({
+                "pid": pane.info.pid,
+                "program": program,
+                "exited": pane.info.exited,
+                "foreground": program,
+            }))
+        }
         "program_status" | "com.superlogical.terminal.program_status" => Ok(json!({ "records": [] })),
         "ports" | "com.superlogical.terminal.ports" => Ok(json!({ "ports": [], "processes": [], "status": "complete" })),
         other => Err(method_not_found(other)),

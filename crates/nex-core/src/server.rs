@@ -202,6 +202,8 @@ enum EmuCmd {
     Resize { cols: u16, rows: u16, cell: Option<(u16, u16)> },
     Clear { screen: bool },
     Format { format: TextFormat, reply: Sender<Result<String, String>> },
+    /// Whether the program asked for bracketed paste (DECSET 2004).
+    BracketedPaste { reply: Sender<bool> },
 }
 
 struct Pane {
@@ -231,6 +233,19 @@ struct Pane {
     command_started: Option<Instant>,
     /// The records OSC 7501 reports leave, and the brief they derive.
     status: StatusStore,
+    /// Stay open when the program ends (`rex run --keep-open`), showing
+    /// its last screen, instead of closing with it.
+    keep_open: bool,
+}
+
+impl Pane {
+    /// Ends its program, if it still runs: one that ended (a pane kept open)
+    /// was reaped, and its process ID may be another program's by now.
+    fn stop(&mut self) {
+        if self.info.exited.is_none() {
+            let _ = self.killer.kill();
+        }
+    }
 }
 
 struct Session {
@@ -262,6 +277,12 @@ pub struct State {
     token: String,
     stopping: bool,
     weak: Option<std::sync::Weak<Mutex<State>>>,
+    /// `REX_SERVER` for new panes: the Rex control endpoint Nexu's `rex`
+    /// command (and Rex's own) reaches this server at.
+    rex_server: Option<String>,
+    /// The exit codes of programs that ended lately, so `rex wait` can
+    /// report one after its pane has closed. Oldest first, bounded.
+    exit_codes: std::collections::VecDeque<(PaneId, i32)>,
 }
 
 impl State {
@@ -272,6 +293,20 @@ impl State {
 
     fn touch(&mut self) {
         self.dirty = true;
+    }
+
+    fn remember_exit(&mut self, pane: PaneId, code: i32) {
+        const KEEP: usize = 256;
+        self.exit_codes.retain(|(p, _)| *p != pane);
+        self.exit_codes.push_back((pane, code));
+        while self.exit_codes.len() > KEEP {
+            self.exit_codes.pop_front();
+        }
+    }
+
+    /// The exit code of a pane's program, once it ended.
+    fn exit_code(&self, pane: PaneId) -> Option<i32> {
+        self.exit_codes.iter().rev().find(|(p, _)| *p == pane).map(|(_, c)| *c)
     }
 
     fn model(&self) -> Model {
@@ -378,6 +413,15 @@ impl State {
     }
 
     fn spawn_pane(&mut self, cwd: Option<String>, command: Option<Vec<String>>) -> Result<PaneId, String> {
+        self.spawn_pane_with_env(cwd, command, &[])
+    }
+
+    fn spawn_pane_with_env(
+        &mut self,
+        cwd: Option<String>,
+        command: Option<Vec<String>>,
+        extra_env: &[(String, String)],
+    ) -> Result<PaneId, String> {
         let id = self.id();
         let command = command
             .filter(|c| !c.is_empty())
@@ -398,6 +442,9 @@ impl State {
         cmd.env("TERM", "xterm-256color");
         cmd.env("COLORTERM", "truecolor");
         strip_legacy_pane_env(&mut cmd);
+        for (key, value) in extra_env {
+            cmd.env(key, value);
+        }
         cmd.env("TERM_PROGRAM", "Nexu");
         cmd.env("TERM_PROGRAM_VERSION", VERSION);
         #[cfg(target_os = "macos")]
@@ -413,6 +460,12 @@ impl State {
         {
             cmd.env("PATH", crate::paths::path_with_first(dir));
             cmd.env("REX_BLOCK", id.to_string());
+        }
+        // Where `rex` reaches this server. A Rex session the server was
+        // started from must not leak into its panes.
+        match &self.rex_server {
+            Some(server) => cmd.env("REX_SERVER", server),
+            None => cmd.env_remove("REX_SERVER"),
         }
         let child = pair
             .slave
@@ -471,6 +524,7 @@ impl State {
                 start_cwd: cwd,
                 command_started: None,
                 status: StatusStore::new(),
+                keep_open: false,
             },
         );
 
@@ -502,7 +556,17 @@ impl State {
     }
 
     fn create_session(&mut self, name: Option<String>, cwd: Option<String>, command: Option<Vec<String>>) -> Result<(SessionId, TabId, PaneId), String> {
-        let pane = self.spawn_pane(cwd, command)?;
+        self.create_session_with_env(name, cwd, command, &[])
+    }
+
+    fn create_session_with_env(
+        &mut self,
+        name: Option<String>,
+        cwd: Option<String>,
+        command: Option<Vec<String>>,
+        extra_env: &[(String, String)],
+    ) -> Result<(SessionId, TabId, PaneId), String> {
+        let pane = self.spawn_pane_with_env(cwd, command, extra_env)?;
         let sid = self.id();
         let tid = self.id();
         let name = name.filter(|n| !n.trim().is_empty()).unwrap_or_else(|| self.fresh_session_name());
@@ -517,6 +581,29 @@ impl State {
         });
         self.touch();
         Ok((sid, tid, pane))
+    }
+
+    fn new_tab_with_env(
+        &mut self,
+        session: SessionId,
+        cwd: Option<String>,
+        after: Option<TabId>,
+        command: Option<Vec<String>>,
+        extra_env: &[(String, String)],
+    ) -> Result<(TabId, PaneId), String> {
+        let si = self.sessions.iter().position(|s| s.id == session).ok_or("no such session")?;
+        let pane = self.spawn_pane_with_env(cwd, command, extra_env)?;
+        let tid = self.id();
+        let s = &mut self.sessions[si];
+        let at = after
+            .and_then(|a| s.tabs.iter().position(|t| t.id == a))
+            .map(|i| i + 1)
+            .unwrap_or(s.tabs.len());
+        s.tabs.insert(at, TabInfo::new(tid, pane));
+        s.active_tab = tid;
+        s.last_active_at = now_secs();
+        self.touch();
+        Ok((tid, pane))
     }
 
     /// Two words, as Rex names sessions (`lunar-basin`).
@@ -548,7 +635,7 @@ impl State {
             s.hidden.retain(|p| *p != pane);
         }
         if let Some(mut p) = self.panes.remove(&pane) {
-            let _ = p.killer.kill();
+            p.stop();
         }
         self.touch();
     }
@@ -598,7 +685,7 @@ impl State {
         self.last_tiled.remove(&removed.id);
         for f in &removed.floats {
             if let Some(mut p) = self.panes.remove(&f.pane) {
-                let _ = p.killer.kill();
+                p.stop();
             }
         }
         let s = &mut self.sessions[si];
@@ -607,7 +694,7 @@ impl State {
             let s = self.sessions.remove(si);
             for p in s.hidden {
                 if let Some(mut pane) = self.panes.remove(&p) {
-                    let _ = pane.killer.kill();
+                    pane.stop();
                 }
             }
         } else if s.active_tab == removed.id {
@@ -622,7 +709,7 @@ impl State {
         self.remove_tab(si, ti);
         for p in panes {
             if let Some(mut pane) = self.panes.remove(&p) {
-                let _ = pane.killer.kill();
+                pane.stop();
             }
         }
         Ok(())
@@ -634,7 +721,7 @@ impl State {
         for t in s.tabs {
             for p in t.panes().into_iter().chain(s.hidden.iter().copied()) {
                 if let Some(mut pane) = self.panes.remove(&p) {
-                    let _ = pane.killer.kill();
+                    pane.stop();
                 }
             }
         }
@@ -711,18 +798,7 @@ impl State {
                 Reply::Ok
             }
             Request::NewTab { session, cwd, after, command } => {
-                let si = self.sessions.iter().position(|s| s.id == session).ok_or("no such session")?;
-                let pane = self.spawn_pane(cwd, command)?;
-                let tid = self.id();
-                let s = &mut self.sessions[si];
-                let at = after
-                    .and_then(|a| s.tabs.iter().position(|t| t.id == a))
-                    .map(|i| i + 1)
-                    .unwrap_or(s.tabs.len());
-                s.tabs.insert(at, TabInfo::new(tid, pane));
-                s.active_tab = tid;
-                s.last_active_at = now_secs();
-                self.touch();
+                let (tid, pane) = self.new_tab_with_env(session, cwd, after, command, &[])?;
                 Reply::Tab(tid, pane)
             }
             Request::CloseTab { tab } => {
@@ -1064,7 +1140,7 @@ impl State {
                     }
                 }
                 if let Some(mut old) = self.panes.remove(&pane) {
-                    let _ = old.killer.kill();
+                    old.stop();
                 }
                 self.touch();
                 Reply::Pane(new)
@@ -1256,6 +1332,9 @@ fn pane_emulator(
             EmuCmd::Format { format, reply } => {
                 let _ = reply.send(Ok(emu.format(format)));
             }
+            EmuCmd::BracketedPaste { reply } => {
+                let _ = reply.send(emu.mode(crate::emu::ghostty_vt::terminal::Mode::BRACKETED_PASTE));
+            }
             EmuCmd::Output(mut chunk) => {
                 // Take whatever else is queued, so a burst is one write.
                 while chunk.len() < 256 * 1024 {
@@ -1303,6 +1382,9 @@ fn handle_other(pane: PaneId, emu: &mut Emulator, subscribers: &mut HashMap<Clie
         }
         EmuCmd::Format { format, reply } => {
             let _ = reply.send(Ok(emu.format(format)));
+        }
+        EmuCmd::BracketedPaste { reply } => {
+            let _ = reply.send(emu.mode(crate::emu::ghostty_vt::terminal::Mode::BRACKETED_PASTE));
         }
         EmuCmd::Output(_) => {}
     }
@@ -1471,8 +1553,19 @@ fn pane_exited(state: &Arc<Mutex<State>>, pane: PaneId, code: i32) {
         return;
     }
     st.broadcast(&encode(&ServerMsg::Event { pane, event: PaneEvent::Exited { code } }));
-    // A program that ends takes its pane with it, as in Rex.
-    st.close_pane(pane);
+    st.remember_exit(pane, code);
+    // A program that ends takes its pane with it, as in Rex, unless it was
+    // started to stay open. Ended either way: its process was reaped, and
+    // closing it must not signal the process ID it had.
+    let keep_open = st.panes.get_mut(&pane).is_some_and(|p| {
+        p.info.exited = Some(code);
+        p.keep_open
+    });
+    if keep_open {
+        st.touch();
+    } else {
+        st.close_pane(pane);
+    }
     st.flush_model();
 }
 
@@ -1505,7 +1598,7 @@ impl ServerHandle {
         let mut st = self.state.lock();
         st.stopping = true;
         for p in st.panes.values_mut() {
-            let _ = p.killer.kill();
+            p.stop();
         }
         st.panes.clear();
         st.sessions.clear();
@@ -1532,7 +1625,7 @@ impl ServerHandle {
 /// Returns the live executable name of the PTY's foreground process group
 /// (e.g. `nsh`, `nvim`, `claude`, `zsh`) when the platform supports it.
 #[cfg(target_os = "macos")]
-fn foreground_program(master: &(dyn MasterPty + Send)) -> Option<String> {
+pub(crate) fn foreground_program(master: &(dyn MasterPty + Send)) -> Option<String> {
     unsafe extern "C" {
         fn proc_pidpath(pid: libc::c_int, buffer: *mut libc::c_void, buffersize: u32) -> libc::c_int;
         fn proc_name(pid: libc::c_int, buffer: *mut libc::c_void, buffersize: u32) -> libc::c_int;
@@ -1608,7 +1701,7 @@ fn launch_name(pid: libc::c_int) -> Option<String> {
 }
 
 #[cfg(target_os = "linux")]
-fn foreground_program(master: &(dyn MasterPty + Send)) -> Option<String> {
+pub(crate) fn foreground_program(master: &(dyn MasterPty + Send)) -> Option<String> {
     let pid = master.process_group_leader()?;
     if pid <= 0 {
         return None;
@@ -1693,7 +1786,7 @@ fn utf8_locale(lang_region: Option<(&str, &str)>) -> String {
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-fn foreground_program(_master: &(dyn MasterPty + Send)) -> Option<String> {
+pub(crate) fn foreground_program(_master: &(dyn MasterPty + Send)) -> Option<String> {
     None
 }
 
@@ -1738,10 +1831,12 @@ fn rex_command_dir() -> Option<&'static PathBuf> {
     DIR.get_or_init(crate::paths::install_rex_command).as_ref()
 }
 
-/// Removes the old Nex control variables from a pane's environment, and any
-/// inherited REX_BLOCK before this server sets its own.
+/// Removes the old Nex control variables and any inherited Rex context
+/// before this server sets its own.
 fn strip_legacy_pane_env(cmd: &mut CommandBuilder) {
-    cmd.env_remove("REX_BLOCK");
+    for name in ["REX_SERVER", "REX_SESSION", "REX_WINDOW", "REX_BLOCK"] {
+        cmd.env_remove(name);
+    }
     for (key, _) in std::env::vars_os() {
         if crate::paths::is_legacy_env(&key) {
             cmd.env_remove(key);
@@ -1764,6 +1859,28 @@ pub fn start(mut config: ServerConfig) -> io::Result<ServerHandle> {
     }
     if matches!(std::env::var("NEXU_REX_ALLOW_ANONYMOUS").as_deref(), Ok("1" | "true" | "yes")) {
         config.rex_allow_anonymous = true;
+    }
+    let rex_off = config.rex_listen.iter().any(|l| matches!(l.as_str(), "none" | "off" | "0"));
+    config.rex_listen.retain(|l| !matches!(l.as_str(), "none" | "off" | "0"));
+    // A local server always takes Rex clients on a private channel, so
+    // `rex` works in its panes with no Rex installed. Only a published local
+    // endpoint gets the default channel, and `none`/`off`/`0` turns it off.
+    let mut default_listener = false;
+    if config.publish_endpoint && config.rex_listen.is_empty() && !rex_off {
+        #[cfg(unix)]
+        {
+            let path = crate::paths::rex_socket();
+            config.rex_listen.push(crate::paths::unix_endpoint(&path));
+            default_listener = true;
+        }
+        #[cfg(windows)]
+        {
+            let name = format!("nexu-rex-{}-{}", std::process::id(), &random_token()[..16]);
+            config.rex_listen.push(crate::pipe::endpoint(&name));
+            default_listener = true;
+        }
+        #[cfg(not(any(unix, windows)))]
+        let _ = &mut default_listener;
     }
     if config.publish_endpoint {
         paths::ensure_endpoint_available()?;
@@ -1807,16 +1924,22 @@ pub fn start(mut config: ServerConfig) -> io::Result<ServerHandle> {
         token: token.clone(),
         stopping: false,
         weak: None,
+        rex_server: None,
+        exit_codes: std::collections::VecDeque::new(),
     }));
     state.lock().weak = Some(Arc::downgrade(&state));
-    if initial {
-        let mut st = state.lock();
-        if let Err(e) = st.create_session(None, None, None) {
-            log::warn!("first session: {e}");
-        }
-    }
     let stop = Arc::new(AtomicBool::new(false));
-    let rex_started = rex::start(&state, &rex_listen, rex_allow_anonymous, stop.clone())?;
+    let rex_started = match rex::start(&state, &rex_listen, rex_allow_anonymous, stop.clone()) {
+        Ok(started) => started,
+        // The default channel is a convenience: a server still starts
+        // without it, and never falls back to an anonymous TCP listener.
+        Err(e) if default_listener => {
+            log::warn!("rex control listener: {e}");
+            rex::start(&state, &[], rex_allow_anonymous, stop.clone())?
+        }
+        Err(e) => return Err(e),
+    };
+    state.lock().rex_server = rex_started.endpoints.first().cloned();
     let rex_endpoints = rex_started.endpoints.clone();
     let endpoint = Endpoint::for_server(
         address.clone(),
@@ -1825,8 +1948,16 @@ pub fn start(mut config: ServerConfig) -> io::Result<ServerHandle> {
         VERSION.into(),
         rex_endpoints.clone(),
     );
+    // Publish after the Rex listener and before the first pane, so its `rex`
+    // command validates `REX_SERVER` against this server's own endpoint.
     if publish {
         paths::write_endpoint(&endpoint)?;
+    }
+    if initial {
+        let mut st = state.lock();
+        if let Err(e) = st.create_session(None, None, None) {
+            log::warn!("first session: {e}");
+        }
     }
 
     // Model flusher: coalesces changes into one broadcast per tick.
@@ -1880,7 +2011,7 @@ pub fn start(mut config: ServerConfig) -> io::Result<ServerHandle> {
     })
 }
 
-fn random_token() -> String {
+pub(crate) fn random_token() -> String {
     use rand::RngCore;
     let mut b = [0u8; 24];
     rand::rng().fill_bytes(&mut b);

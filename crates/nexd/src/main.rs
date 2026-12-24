@@ -3,10 +3,10 @@
 //! ```text
 //! nexud                 run in the foreground
 //! nexud --listen ADDR   listen on ADDR (default 127.0.0.1:0, a free port)
-//! nexud --rex-listen EP also accept Rex clients on EP (`unix://PATH` or `HOST:PORT`)
+//! nexud --rex-listen EP also accept Rex clients on EP (`unix://PATH`, `npipe://NAME`, or `HOST:PORT`)
 //! nexud --status        say whether a server runs, and where
 //! nexud --stop          ask the running server to stop (its programs end)
-//! nexud rex …           Nexu's `rex` command for Rex plugins (see rex.rs)
+//! nexud rex …           Nexu's `rex` command for agents and Rex plugins (see rex.rs)
 //! ```
 //!
 //! A local client starts it on demand (`--detach-child`) when none runs; it
@@ -17,7 +17,9 @@ use nex_core::paths;
 use nex_core::proto::Request;
 use nex_core::server::{self, ServerConfig};
 
+mod agent;
 mod rex;
+mod rexwire;
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -89,7 +91,7 @@ fn usage() -> ! {
     eprintln!(
         "usage: nexud [--listen ADDR] [--rex-listen ENDPOINT]... [--rex-allow-anonymous] [--shell CMD] [--no-session] | --status | --stop | --version"
     );
-    eprintln!("  --rex-listen takes unix://PATH or HOST:PORT; non-loopback TCP needs --rex-allow-anonymous");
+    eprintln!("  --rex-listen takes unix://PATH, npipe://NAME or HOST:PORT; non-loopback TCP needs --rex-allow-anonymous");
     std::process::exit(2);
 }
 
