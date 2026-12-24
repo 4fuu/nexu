@@ -3,197 +3,19 @@
 //! and exited kept-open panes keep reads while refusing input and stale PID
 //! reporting.
 //!
-//! Each test starts its own `nexud` and real PTY programs in a temporary home.
+//! Reuses the real-server harness from `agent.rs` as its Unix submodule.
 
-#![cfg(unix)]
-
+use super::{Home, Server, TempDir, code, err_text, json_out, out_text};
 use nex_core::client::{ClientEvent, Connection};
 use nex_core::proto::{Reply, Request, ServerMsg};
-use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Output, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::process::Output;
 use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
 
-const BIN: &str = env!("CARGO_BIN_EXE_nexud");
-const REX_TIMEOUT: Duration = Duration::from_secs(30);
-
-static NEXT: AtomicU64 = AtomicU64::new(1);
-
-struct TempDir(PathBuf);
-
-impl TempDir {
-    fn new(name: &str) -> Self {
-        let dir = std::env::temp_dir().join(format!(
-            "nexu-rex-ownership-{name}-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        TempDir(dir)
-    }
-}
-
-impl Drop for TempDir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
-fn command_output_within(mut cmd: Command, timeout: Duration) -> Result<Output, String> {
-    cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
-    let mut child = cmd.spawn().map_err(|e| e.to_string())?;
-    let deadline = Instant::now() + timeout;
-    loop {
-        match child.try_wait() {
-            Ok(Some(_)) => return child.wait_with_output().map_err(|e| e.to_string()),
-            Ok(None) if Instant::now() >= deadline => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err(format!("timed out after {timeout:?}"));
-            }
-            Ok(None) => std::thread::sleep(Duration::from_millis(20)),
-            Err(e) => return Err(e.to_string()),
-        }
-    }
-}
-
-struct Home {
-    root: PathBuf,
-    home: PathBuf,
-    user_home: PathBuf,
-}
-
-impl Home {
-    fn new(root: &Path, name: &str) -> Self {
-        let home = root.join(format!("Nexu Home {name}"));
-        let user_home = root.join(format!("User Home {name}"));
-        std::fs::create_dir_all(&home).unwrap();
-        std::fs::create_dir_all(&user_home).unwrap();
-        Home { root: root.to_path_buf(), home, user_home }
-    }
-
-    fn path_env(&self) -> std::ffi::OsString {
-        let mut parts = vec![self.home.join("bin")];
-        if let Some(path) = std::env::var_os("PATH") {
-            parts.extend(std::env::split_paths(&path));
-        }
-        std::env::join_paths(parts).unwrap()
-    }
-
-    fn apply(&self, cmd: &mut Command) {
-        cmd.env("NEXU_HOME", &self.home)
-            .env("NEXU_AGENT_HOME", &self.user_home)
-            .env("HOME", &self.user_home)
-            .env("PATH", self.path_env());
-    }
-
-    fn server_command(&self) -> Command {
-        let mut cmd = Command::new(BIN);
-        cmd.args(["--listen", "127.0.0.1:0", "--shell", "/bin/sh", "--no-session"]);
-        self.apply(&mut cmd);
-        cmd.env("NEX_HOME", self.root.join("legacy"))
-            .env("REX_SERVER", "unix:///foreign/rex.sock")
-            .env("REX_BLOCK", "999")
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
-        cmd
-    }
-
-    fn rex(&self, args: &[&str]) -> Output {
-        let mut cmd = Command::new(BIN);
-        cmd.arg("rex").args(args);
-        self.apply(&mut cmd);
-        command_output_within(cmd, REX_TIMEOUT).unwrap_or_else(|e| panic!("rex {args:?}: {e}"))
-    }
-}
-
-struct Server {
-    child: Child,
-    home: Home,
-    endpoint: serde_json::Value,
-}
-
 impl Server {
-    fn start(home: Home) -> Server {
-        let mut child = home.server_command().spawn().unwrap();
-        let file = home.home.join("server.json");
-        let deadline = Instant::now() + Duration::from_secs(25);
-        while !file.is_file() && Instant::now() < deadline {
-            if let Ok(Some(status)) = child.try_wait() {
-                panic!("nexud exited early: {status}");
-            }
-            std::thread::sleep(Duration::from_millis(40));
-        }
-        assert!(file.is_file(), "nexud did not publish server.json");
-        let endpoint: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
-        assert_eq!(endpoint["product"], "nexu");
-        Server { child, home, endpoint }
-    }
-
     fn rex(&self, args: &[&str]) -> Output {
         self.home.rex(args)
     }
-
-    fn stop(mut self) {
-        let mut cmd = Command::new(BIN);
-        cmd.arg("--stop");
-        self.home.apply(&mut cmd);
-        let _ = command_output_within(cmd, Duration::from_secs(10));
-        let deadline = Instant::now() + Duration::from_secs(10);
-        while Instant::now() < deadline {
-            if matches!(self.child.try_wait(), Ok(Some(_))) {
-                return;
-            }
-            std::thread::sleep(Duration::from_millis(40));
-        }
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-    }
-}
-
-impl Drop for Server {
-    fn drop(&mut self) {
-        if let Ok(None) = self.child.try_wait() {
-            let mut cmd = Command::new(BIN);
-            cmd.arg("--stop");
-            self.home.apply(&mut cmd);
-            let _ = command_output_within(cmd, Duration::from_secs(5));
-            let deadline = Instant::now() + Duration::from_secs(5);
-            while Instant::now() < deadline {
-                if matches!(self.child.try_wait(), Ok(Some(_))) {
-                    return;
-                }
-                std::thread::sleep(Duration::from_millis(40));
-            }
-            let _ = self.child.kill();
-            let _ = self.child.wait();
-        }
-    }
-}
-
-fn out_text(out: &Output) -> String {
-    String::from_utf8_lossy(&out.stdout).into_owned()
-}
-
-fn err_text(out: &Output) -> String {
-    String::from_utf8_lossy(&out.stderr).into_owned()
-}
-
-fn code(out: &Output) -> i32 {
-    out.status.code().unwrap_or(-1)
-}
-
-fn json_out(out: &Output) -> serde_json::Value {
-    serde_json::from_slice(&out.stdout).unwrap_or_else(|e| {
-        panic!(
-            "not JSON ({e}): stdout={:?} stderr={:?}",
-            out_text(out),
-            err_text(out)
-        )
-    })
 }
 
 fn full_id(prefix: &str, n: u64) -> String {
@@ -288,7 +110,7 @@ fn block_row_until(server: &Server, session: &str, id: &str, what: &str, ready: 
 #[test]
 fn explicit_session_constrains_block_ids_and_omitted_session_follows_the_moved_tab() {
     let tmp = TempDir::new("routing");
-    let server = Server::start(Home::new(&tmp.0, "routing"));
+    let server = Server::start(Home::new(&tmp.0, "routing"), &[], true);
     let (conn, rx) = connect(&server);
     let (_alpha, alpha_tab, alpha_pane) = create_session(&conn, &rx, "alpha");
     let (bravo, _bravo_tab, _bravo_pane) = create_session(&conn, &rx, "bravo");
@@ -339,7 +161,7 @@ fn explicit_session_constrains_block_ids_and_omitted_session_follows_the_moved_t
 #[test]
 fn non_tiled_panes_are_listed_read_written_and_keep_their_window_and_layout_rules() {
     let tmp = TempDir::new("nontiled");
-    let server = Server::start(Home::new(&tmp.0, "nontiled"));
+    let server = Server::start(Home::new(&tmp.0, "nontiled"), &[], true);
     let (conn, rx) = connect(&server);
     let (alpha, alpha_tab, alpha_pane) = create_session(&conn, &rx, "alpha");
     let (_bravo, _bravo_tab, bravo_pane) = create_session(&conn, &rx, "bravo");
@@ -431,7 +253,7 @@ fn non_tiled_panes_are_listed_read_written_and_keep_their_window_and_layout_rule
 #[test]
 fn exited_kept_open_panes_keep_reads_reject_input_and_clear_program_and_pid() {
     let tmp = TempDir::new("exited");
-    let server = Server::start(Home::new(&tmp.0, "exited"));
+    let server = Server::start(Home::new(&tmp.0, "exited"), &[], true);
     let run = server.rex(&[
         "run",
         "-s",
@@ -487,7 +309,7 @@ fn exited_kept_open_panes_keep_reads_reject_input_and_clear_program_and_pid() {
 #[test]
 fn active_foreground_pid_matches_the_foreground_program_and_is_not_the_parent_shell() {
     let tmp = TempDir::new("fgpid");
-    let server = Server::start(Home::new(&tmp.0, "fgpid"));
+    let server = Server::start(Home::new(&tmp.0, "fgpid"), &[], true);
     let run = server.rex(&[
         "run",
         "-s",
