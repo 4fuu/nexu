@@ -1,17 +1,17 @@
 {
-  "version": "2026.1222.1",
+  "version": "2026.1224.1",
   "description": "A cross-platform terminal with sessions, tabs and splits that outlive the window.",
   "homepage": "https://github.com/4fuu/nexu",
   "license": "MIT",
   "architecture": {
     "64bit": {
-      "url": "https://github.com/4fuu/nexu/releases/download/v2026.1222.1/nexu-windows-x86_64.zip",
-      "hash": "sha256:0bab45bb43e11e08e0fa2d376b7fa830ac5deaa67231fdd325b88ff33a10915b",
+      "url": "https://github.com/4fuu/nexu/releases/download/v2026.1224.1/nexu-windows-x86_64.zip",
+      "hash": "sha256:6af30d58d3171acf9c39203ebbf8a04fe5708e8524dc0bdb164f5b23b4288b2f",
       "extract_dir": "Nexu"
     },
     "arm64": {
-      "url": "https://github.com/4fuu/nexu/releases/download/v2026.1222.1/nexu-windows-aarch64.zip",
-      "hash": "sha256:b62d3b693baa9389970cf893b320ffa2c52a2acfcdfad0ba1ac7f3b9c9a657a0",
+      "url": "https://github.com/4fuu/nexu/releases/download/v2026.1224.1/nexu-windows-aarch64.zip",
+      "hash": "sha256:095afae94dc7a398a7c234b8733048c7de74fa8dc8ac94ce5f81e1d72a15ff30",
       "extract_dir": "Nexu"
     }
   },
