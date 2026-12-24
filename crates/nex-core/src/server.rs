@@ -280,6 +280,8 @@ pub struct State {
     /// `REX_SERVER` for new panes: the Rex control endpoint Nexu's `rex`
     /// command (and Rex's own) reaches this server at.
     rex_server: Option<String>,
+    /// The current server generation, written into pane environments.
+    rex_generation: Option<String>,
     /// The exit codes of programs that ended lately, so `rex wait` can
     /// report one after its pane has closed. Oldest first, bounded.
     exit_codes: std::collections::VecDeque<(PaneId, i32)>,
@@ -460,6 +462,9 @@ impl State {
         {
             cmd.env("PATH", crate::paths::path_with_first(dir));
             cmd.env("REX_BLOCK", id.to_string());
+            if let Some(generation) = &self.rex_generation {
+                cmd.env(crate::paths::REX_INSTANCE_ENV, generation);
+            }
         }
         // Where `rex` reaches this server. A Rex session the server was
         // started from must not leak into its panes.
@@ -1861,7 +1866,7 @@ fn rex_command_dir() -> Option<&'static PathBuf> {
 /// Removes the old Nex control variables and any inherited Rex context
 /// before this server sets its own.
 fn strip_legacy_pane_env(cmd: &mut CommandBuilder) {
-    for name in ["REX_SERVER", "REX_SESSION", "REX_WINDOW", "REX_BLOCK"] {
+    for name in ["REX_SERVER", "REX_SESSION", "REX_WINDOW", "REX_BLOCK", crate::paths::REX_INSTANCE_ENV] {
         cmd.env_remove(name);
     }
     for (key, _) in std::env::vars_os() {
@@ -1952,6 +1957,7 @@ pub fn start(mut config: ServerConfig) -> io::Result<ServerHandle> {
         stopping: false,
         weak: None,
         rex_server: None,
+        rex_generation: None,
         exit_codes: std::collections::VecDeque::new(),
     }));
     state.lock().weak = Some(Arc::downgrade(&state));
@@ -1975,6 +1981,7 @@ pub fn start(mut config: ServerConfig) -> io::Result<ServerHandle> {
         VERSION.into(),
         rex_endpoints.clone(),
     );
+    state.lock().rex_generation = Some(endpoint.generation.clone());
     // Publish after the Rex listener and before the first pane, so its `rex`
     // command validates `REX_SERVER` against this server's own endpoint.
     if publish {
