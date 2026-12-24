@@ -278,10 +278,8 @@ export function githubRepository(url: string): string | null {
 }
 
 function toCatalog(r: RegistryPlugin): CatalogPlugin | null {
-  const o = SUPPORTED[r.id];
-  // A supported plugin installs from the repository Nex checked, whatever
-  // the registry says later.
-  const pinned = o ? BUILT_IN.find((b) => b.id === r.id)?.repository : undefined;
+  const pinned = BUILT_IN.find((b) => b.id === r.id)?.repository;
+  const o = pinned ? SUPPORTED[r.id] : undefined;
   const repository = githubRepository(pinned ?? r.repository);
   if (!repository) return null;
   return {
@@ -294,7 +292,7 @@ function toCatalog(r: RegistryPlugin): CatalogPlugin | null {
     platforms: o?.platforms ?? r.platforms ?? ["macos", "linux", "windows"],
     fields: o?.fields ?? [],
     supported: !!o,
-    reason: o ? undefined : (REASONS[r.id] ?? "Not checked on Nexu yet."),
+    reason: o ? undefined : (typeof REASONS[r.id] === "string" ? REASONS[r.id] : "Not checked on Nexu yet."),
   };
 }
 
@@ -313,12 +311,14 @@ function merged(): RegistryPlugin[] {
   const ids = new Set([...registry(), ...BUILT_IN].map((r) => r.id));
   const out = [...registry()];
   for (const d of directory()) {
-    if (known.has(repoKey(d.repository))) continue;
+    const key = repoKey(d.repository);
+    if (!key || known.has(key)) continue;
     // Its id is the repository's name; owner-name when that id is taken
     // by another repository.
     let id = d.id;
-    if (ids.has(id)) id = (repoKey(d.repository) ?? d.id).replace(/[^a-z0-9_-]/g, "-");
+    if (ids.has(id)) id = key.replace(/[^a-z0-9_-]/g, "-");
     if (ids.has(id)) continue;
+    known.add(key);
     ids.add(id);
     out.push({ ...d, id });
   }
