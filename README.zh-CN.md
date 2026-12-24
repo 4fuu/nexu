@@ -49,7 +49,13 @@ nsh run
 
 ## 查找插件
 
-**Settings → Plugins** 汇总了 [Rex 社区插件库](https://github.com/bedirhangull/rex-plugin-registry)和 [rexplugins.dev](https://rexplugins.dev/) 的条目。两个列表分别缓存，离线也能浏览。只有当前平台支持的插件才提供 **Install** 按钮。插件能以你的身份运行命令，请只安装你信任的插件。
+**Settings → Plugins** 汇总了 [Rex 社区插件库](https://github.com/bedirhangull/rex-plugin-registry)和 [rexplugins.dev](https://rexplugins.dev/) 的条目。两个列表分别缓存，离线也能浏览。只有当前平台支持的插件才会启用 **Install** 按钮。插件能以你的身份运行命令，请只安装你信任的插件。
+
+## 使用编程助手
+
+在安装版的本地面板中运行 `rex whoami`，可查看当前会话、标签页和面板。Nexu 自带 [rex 命令](crates/nexd/src/guide.md)，同一用户运行的程序可通过它读取其他面板的内容并发送命令。如需关闭默认本机控制通道，请在会话服务启动前设置 `NEXU_REX_LISTEN=none`。
+
+在 **Settings → Plugins → Coding Agents** 中可选择为 Claude Code、Codex、OpenCode 和 Pi 安装技能和会话启动钩子。这个开关只管理编程助手的配置，不控制本机通道的访问权限。
 
 ## 调整 Windows 玻璃效果
 

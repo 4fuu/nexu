@@ -49,7 +49,13 @@ Open a tab with Ctrl+Shift+T (⌘T on macOS) and run `echo Nexu`. See Settings �
 
 ## Find plugins
 
-**Settings → Plugins** combines the [Rex community registry](https://github.com/bedirhangull/rex-plugin-registry) and [rexplugins.dev](https://rexplugins.dev/). Each list stays available from its own cache when offline. Nexu offers **Install** only for supported plugins on your platform. Plugins can run commands as you, so install only those you trust.
+**Settings → Plugins** combines the [Rex community registry](https://github.com/bedirhangull/rex-plugin-registry) and [rexplugins.dev](https://rexplugins.dev/). Each list stays available from its own cache when offline. Nexu enables **Install** only for supported plugins on your platform. Plugins can run commands as you, so install only those you trust.
+
+## Use coding agents
+
+In a local pane of the installed app, run `rex whoami` to identify your session, tab and pane. Nexu includes its own [rex command](crates/nexd/src/guide.md). It lets programs running as your user read other panes and send commands to them. To disable the default local control channel, set `NEXU_REX_LISTEN=none` before starting the session server.
+
+**Settings → Plugins → Coding Agents** optionally installs skills and session hooks for Claude Code, Codex, OpenCode and Pi. This switch controls agent configuration, not access to the local channel.
 
 ## Windows Glass
 

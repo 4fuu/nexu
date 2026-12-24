@@ -60,10 +60,9 @@ permission (Enter answers it), a deploy. Nothing of your own sessions, paths or 
 
 Environment: `NEXU_HOME` (where the server writes its endpoint), `NEXU_NO_DAEMON` (never start `nexud`), `NEXU_SHELL` (the shell new panes start), `NEXU_SERVER_BIN` (where `nexud` is), `NEXU_REX_LISTEN` (Rex control endpoints), `NEXU_REX_ALLOW_ANONYMOUS` (allow non-loopback TCP Rex listeners).
 
-`nexud --rex-listen unix://PATH` (or `HOST:PORT`, plus `--rex-allow-anonymous` for non-loopback TCP) serves the Rex
-control API and terminal data stream (`rex.data.terminal.v1`) for the `rex` CLI and Rex app. The Rex protocol has no
-transport authentication; keep TCP listeners on loopback or behind a trusted tunnel. The endpoint also appears in
-`nexud --status`.
+By default, a local `nexud` publishes a private Rex control endpoint for the current user: a Unix socket or a Windows named pipe. `nexud --status` lists the endpoints. Use `NEXU_REX_LISTEN=none` to disable the default, or `--rex-listen` to select `unix://PATH`, `npipe://NAME` or `HOST:PORT`. TCP provides no user authentication, even on loopback. Non-loopback TCP requires `--rex-allow-anonymous`.
+
+When testing agent setup or removal, point `NEXU_AGENT_HOME` at a disposable user directory. `NEXU_HOME` alone isolates the session server, not the agent settings.
 
 On Windows MSVC, libghostty-vt's prebuilt library links with `rust-lld` (`.cargo/config.toml`); no Zig is needed.
 
