@@ -206,7 +206,7 @@ function TabPill(props: { tab: TabInfo; index: number }) {
         minWidth: 44,
         ...colorTransition(),
         // The glass draws its own edge: the border's point goes to the padding.
-        ...(dropLit() ? dropLitStyle() : active() && glassOn() ? { ...selectedGlass(), borderWidth: 0, paddingLeft: 7, paddingRight: 5 } : {}),
+        ...(dropLit() ? dropLitStyle() : active() && glassOn() ? { ...selectedGlass(), borderWidth: 0, borderColor: "transparent", paddingLeft: 7, paddingRight: 5 } : {}),
       }}
       tooltip={<Tip text={tabTooltip(props.tab)} />}
       onMouseEnter={() => hovered.set(true)}
