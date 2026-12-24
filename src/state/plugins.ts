@@ -10,8 +10,8 @@ import { computed, effect, signal } from "nsh";
 import { homedir } from "os";
 import { Nex } from "nex-native";
 import * as A from "../nex/actions";
-import { currentSession, currentSessionId, currentTab, focusedPaneId, model, modelReceived, paneInfo, tabOfPane } from "../nex/client";
-import { layoutPanes, type SplitDirection, type TabInfo } from "../nex/types";
+import { currentSession, currentSessionId, currentTab, focusedPaneId, model, modelReceived, onPaneEvent, paneInfo, tabOfPane } from "../nex/client";
+import { layoutPanes, type PaneInfo, type SplitDirection, type TabInfo } from "../nex/types";
 import { catalogPlugin, type CatalogPlugin } from "./plugin-catalog";
 import { closeOverlay, openPalette, overlay } from "./ui";
 import { showToast } from "./toasts";
@@ -104,7 +104,20 @@ export async function startPlugins() {
 /** Sends Rex's events for what changed in the panes and sessions to the
  * plugins' `rex.on` handlers. */
 function watchEvents() {
-  let panes = new Map<number, { title: string; cwd: string; program: string; pid: number | null }>();
+  type SeenPane = {
+    title: string;
+    cwd: string;
+    program: string;
+    pid: number | null;
+    exited: number | null;
+    session_id: number | null;
+    window_id: number | null;
+  };
+  let panes = new Map<number, SeenPane>();
+  const exitCodes = new Map<number, number>();
+  onPaneEvent((e) => {
+    if (e.type === "exited") exitCodes.set(e.pane, e.code);
+  });
   let sessions: Set<number> | null = null;
   let view = "";
   effect(() => {
@@ -112,18 +125,40 @@ function watchEvents() {
     // every session look new.
     if (!modelReceived()) return;
     const m = model();
-    const next = new Map<number, { title: string; cwd: string; program: string; pid: number | null }>();
+    const next = new Map<number, SeenPane>();
     for (const p of m.panes) {
-      const now = { title: p.title, cwd: p.cwd, program: p.program, pid: p.pid };
-      next.set(p.id, now);
+      const now = { title: p.title, cwd: p.cwd, program: p.program, pid: p.pid, exited: p.exited };
+      const where = tabOfPane(p.id);
+      const ctx = { session_id: sessionOfPane(p.id)?.id ?? null, window_id: where?.tab.id ?? null, block_id: p.id };
+      next.set(p.id, { ...now, session_id: ctx.session_id, window_id: ctx.window_id });
       const was = panes.get(p.id);
       if (!was) continue;
-      if (was.title === now.title && was.cwd === now.cwd && was.program === now.program && was.pid === now.pid) continue;
-      const where = tabOfPane(p.id);
-      const ctx = { session_id: where?.session.id ?? null, window_id: where?.tab.id ?? null, block_id: p.id };
-      if (was.program !== now.program || was.pid !== now.pid) Nex.pluginEvent("terminal.process_changed", ctx, { foreground: foreground(p.id) });
-      if (was.title !== now.title) Nex.pluginEvent("terminal.title_changed", ctx, { title: now.title, owner: { pid: now.pid } });
-      if (was.cwd !== now.cwd) Nex.pluginEvent("terminal.pwd_changed", ctx, { pwd: now.cwd, owner: { pid: now.pid } });
+      if (
+        was.title === now.title &&
+        was.cwd === now.cwd &&
+        was.program === now.program &&
+        was.pid === now.pid &&
+        was.exited === now.exited
+      )
+        continue;
+      const processChanged = was.program !== now.program || was.pid !== now.pid || was.exited !== now.exited;
+      if (processChanged) Nex.pluginEvent("terminal.process_changed", ctx, { foreground: foregroundOf(p) });
+      if (was.exited === null && now.exited !== null) {
+        Nex.pluginEvent("terminal.child_exited", ctx, childExit(now.exited));
+        exitCodes.delete(p.id);
+      }
+      const owner = { pid: livePid(now) };
+      if (was.title !== now.title) Nex.pluginEvent("terminal.title_changed", ctx, { title: now.title, owner });
+      if (was.cwd !== now.cwd) Nex.pluginEvent("terminal.pwd_changed", ctx, { pwd: now.cwd, owner });
+    }
+    for (const [id, was] of panes) {
+      if (next.has(id)) continue;
+      const code = exitCodes.get(id);
+      exitCodes.delete(id);
+      if (code == null || was.exited !== null) continue;
+      const ctx = { session_id: was.session_id, window_id: was.window_id, block_id: id };
+      Nex.pluginEvent("terminal.process_changed", ctx, { foreground: null });
+      Nex.pluginEvent("terminal.child_exited", ctx, childExit(code));
     }
     panes = next;
     const ids = new Set(m.sessions.map((s) => s.id));
@@ -135,6 +170,10 @@ function watchEvents() {
     if (view && v !== view) Nex.pluginEvent("client_changed", { session_id: s?.id ?? null }, { client_id: "nexu", session_id: s?.id ?? null, window_id: tab?.id ?? null });
     view = v;
   });
+}
+
+function childExit(code: number) {
+  return code === 0 ? { exit_code: code } : { exit_code: code, error: `exited with code ${code}` };
 }
 
 export function reloadPlugins() {
@@ -381,9 +420,21 @@ function programStatus(id: number) {
   return { records: [{ app, effective_app: app, state: info.activity.toLowerCase(), msg: info.activity_message }] };
 }
 
+/** The pane's own PID is its foreground PID only while it has no child
+ * process; otherwise a child may be in front of it. */
+function livePid(info: { pid: number | null; exited: number | null }) {
+  if (info.exited !== null || info.pid === null) return null;
+  return Nex.hasChildren(info.pid) ? null : info.pid;
+}
+
+function foregroundOf(info: PaneInfo) {
+  if (info.exited !== null) return null;
+  return { cwd: info.cwd, command: info.program, name: baseName(info.program ?? ""), pid: livePid(info) };
+}
+
 function foreground(id: number) {
   const info = paneInfo(id);
-  return info && { cwd: info.cwd, command: info.program, name: baseName(info.program ?? ""), pid: info.pid };
+  return info ? foregroundOf(info) : null;
 }
 
 /** `session.view`: the session's windows and their layers. */
