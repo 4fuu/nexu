@@ -88,6 +88,13 @@ pub fn run(words: &[String], server: Option<String>, json_flag: bool) -> Result<
         _ => {}
     }
     let mut cx = Cx::connect(server, json)?;
+    // A v7 listener accepts new_window but ignores keep_open and cannot
+    // wait for the program. Refuse before it can start a command twice.
+    if !matches!(command, "ls" | "list" | "block ls")
+        && cx.client.welcome["nexu_protocol"].as_u64().unwrap_or_default() < 8
+    {
+        return fail("This server predates rex for agents; restart the target Nexu server before retrying", 1);
+    }
     match command {
         "ls" | "list" => cx.ls(&args),
         "whoami" => cx.whoami(),
@@ -258,10 +265,11 @@ fn endpoint(server: Option<String>) -> Result<String, Fail> {
         .ok_or_else(|| ("Nexu's server is not running, or it predates rex for agents (restart Nexu)".to_owned(), 1))
 }
 
-/// Whether there is a server endpoint to talk to (`-S`, `REX_SERVER` or a
-/// Rex listener of the local server).
+/// Plain send and capture used the app before protocol 8, even when the
+/// server had an optional Rex listener. Never redirect an explicit target.
 pub fn has_endpoint(server: Option<String>) -> bool {
-    endpoint(server).is_ok()
+    server.is_some_and(|s| !s.is_empty())
+        || matches!(nex_core::paths::read_endpoint_checked(), Ok(Some(ep)) if ep.protocol >= 8 && !ep.rex_listeners.is_empty())
 }
 
 struct Cx {

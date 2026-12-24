@@ -505,14 +505,22 @@ fn disabled_listener_falls_back_to_the_app_for_plain_send_and_capture() {
 
     let send = server.home.rex(&["send", "-b", "7", "hello"]);
     assert_eq!(code(&send), 0, "{}", err_text(&send));
+    let mut legacy = server.endpoint.clone();
+    legacy["protocol"] = serde_json::json!(7);
+    legacy["rex_listeners"] = serde_json::json!(["npipe://legacy-listener"]);
+    let path = server.home.home.join("server.json");
+    write_private(&path, &legacy.to_string());
+    let legacy_capture = server.home.rex(&["capture", "-b", "7"]);
+    write_private(&path, &server.endpoint.to_string());
+    assert_eq!(out_text(&legacy_capture).trim(), "fallback text");
     let mut hosts = Vec::new();
     let deadline = Instant::now() + Duration::from_secs(5);
-    while hosts.len() < 2 && Instant::now() < deadline {
+    while hosts.len() < 3 && Instant::now() < deadline {
         if let Ok(host) = rx.recv_timeout(Duration::from_millis(100)) {
             hosts.push(host);
         }
     }
-    assert_eq!(hosts, vec!["block_text".to_owned(), "send_text".to_owned()]);
+    assert_eq!(hosts, ["block_text", "send_text", "block_text"]);
     server.stop();
 }
 

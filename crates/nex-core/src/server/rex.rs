@@ -570,6 +570,7 @@ fn run_connection<S: RexStream>(rt: Arc<Runtime>, reader: &mut BufReader<S>, tx:
                 let welcome = json!({
                     "type": "welcome",
                     "protocol": PROTOCOL,
+                    "nexu_protocol": crate::proto::PROTOCOL_VERSION,
                     "limits": { "max_message_bytes": MAX_MESSAGE },
                     "client": { "id": id, "reconnect_token": random_token(16) },
                     "api_revision": API_REVISION,
