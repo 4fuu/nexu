@@ -25,6 +25,10 @@ pub struct Endpoint {
     /// Rex control endpoints the server listens on, when enabled.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub rex_listeners: Vec<String>,
+    /// A non-secret per-start generation: panes inherit it so an older
+    /// environment under the same home cannot claim a same-numbered pane.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub generation: String,
 }
 
 impl Endpoint {
@@ -43,6 +47,7 @@ impl Endpoint {
             pid,
             version,
             rex_listeners,
+            generation: crate::server::random_token(),
         }
     }
 
@@ -315,6 +320,9 @@ pub fn install_rex_command_in(
     }
     Ok(dir.to_path_buf())
 }
+
+/// The non-secret server generation a pane inherits with its Rex context.
+pub const REX_INSTANCE_ENV: &str = "NEXU_REX_INSTANCE";
 
 /// The old Nex control variables: Nexu never reads them, and child
 /// processes must not inherit them.

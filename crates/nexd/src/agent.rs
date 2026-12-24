@@ -264,6 +264,22 @@ pub fn has_endpoint(server: Option<String>) -> bool {
     endpoint(server).is_ok()
 }
 
+fn own_endpoint() -> Option<nex_core::paths::Endpoint> {
+    nex_core::paths::read_endpoint_checked().ok().flatten()
+}
+
+/// A pane's generation belongs to the endpoint currently published for this
+/// home. Older endpoints without one keep the previous behavior.
+fn generation_matches(endpoint: Option<&nex_core::paths::Endpoint>) -> bool {
+    match endpoint {
+        Some(ep) if !ep.generation.is_empty() => {
+            std::env::var(nex_core::paths::REX_INSTANCE_ENV).ok().as_deref() == Some(ep.generation.as_str())
+        }
+        Some(_) => true,
+        None => false,
+    }
+}
+
 struct Cx {
     client: Client,
     json: bool,
@@ -280,19 +296,17 @@ impl Cx {
         let endpoint = endpoint(server)?;
         let client = Client::connect(&endpoint).map_err(|e| (format!("could not reach the server at {endpoint}: {e}"), 1))?;
         // `REX_BLOCK` belongs to the server named by `REX_SERVER`: block
-        // numbers restart in each server, so a foreign or stale block number
-        // must not name somebody else's pane. Only trust it for a validated
-        // local listener that is also the endpoint this command selected.
-        let own = nex_core::paths::read_endpoint_checked()
-            .ok()
-            .flatten()
-            .map(|ep| ep.rex_listeners)
-            .unwrap_or_default();
-        let me = std::env::var("REX_SERVER")
-            .ok()
-            .filter(|s| !s.is_empty() && *s == endpoint && own.iter().any(|l| l == s))
-            .and_then(|_| std::env::var("REX_BLOCK").ok())
-            .and_then(|b| full_id("block", &b));
+        // numbers restart in each server and a restarted server reuses its
+        // socket and numbers, so a foreign or stale environment must not
+        // name somebody else's pane. Trust it only for the validated local
+        // listener this command selected, in the current generation.
+        let own_ep = own_endpoint();
+        let trusted = own_ep.as_ref().is_some_and(|ep| {
+            std::env::var("REX_SERVER").ok().filter(|s| !s.is_empty() && *s == endpoint).is_some()
+                && ep.rex_listeners.iter().any(|l| l == &endpoint)
+                && generation_matches(Some(ep))
+        });
+        let me = trusted.then(|| std::env::var("REX_BLOCK").ok()).flatten().and_then(|b| full_id("block", &b));
         Ok(Cx { client, json, me })
     }
 
@@ -876,14 +890,13 @@ pub enum AppAsk {
 /// pane whose server has no Rex listener has no `REX_SERVER` and keeps its
 /// own `REX_BLOCK`.
 pub fn app_my_block() -> Option<String> {
-    let own = nex_core::paths::read_endpoint_checked()
-        .ok()
-        .flatten()
-        .map(|ep| ep.rex_listeners)
-        .unwrap_or_default();
+    let ep = own_endpoint()?;
     if let Some(server) = std::env::var("REX_SERVER").ok().filter(|s| !s.is_empty())
-        && !own.iter().any(|l| l == &server)
+        && !ep.rex_listeners.iter().any(|l| l == &server)
     {
+        return None;
+    }
+    if !generation_matches(Some(&ep)) {
         return None;
     }
     std::env::var("REX_BLOCK").ok().filter(|b| !b.is_empty())
@@ -1074,15 +1087,14 @@ fn internal(args: &Args) -> Result<i32, Fail> {
                 return Ok(0);
             }
             let server = std::env::var("REX_SERVER").ok().filter(|s| !s.is_empty());
-            if let Some(server) = &server {
-                let own = nex_core::paths::read_endpoint_checked()
-                    .ok()
-                    .flatten()
-                    .map(|ep| ep.rex_listeners)
-                    .unwrap_or_default();
-                if !own.iter().any(|l| l == server) {
-                    return Ok(0);
-                }
+            let ep = own_endpoint();
+            if let Some(server) = &server
+                && !ep.as_ref().is_some_and(|ep| ep.rex_listeners.iter().any(|l| l == server))
+            {
+                return Ok(0);
+            }
+            if !generation_matches(ep.as_ref()) {
+                return Ok(0);
             }
             print!("{}", session_start(&block, server.as_deref()));
             Ok(0)

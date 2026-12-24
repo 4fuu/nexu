@@ -162,7 +162,8 @@ impl Home {
             .env("REX_SERVER", "unix:///foreign/rex.sock")
             .env("REX_SESSION", "foreign-session")
             .env("REX_WINDOW", "foreign-window")
-            .env("REX_BLOCK", "999");
+            .env("REX_BLOCK", "999")
+            .env(nex_core::paths::REX_INSTANCE_ENV, "stale-generation");
         for (k, v) in extra {
             cmd.env(k, v);
         }
@@ -321,6 +322,14 @@ fn first_block(server: &Server) -> String {
         .unwrap_or_else(|| panic!("no blocks in {blocks}"))
 }
 
+fn generation(server: &Server) -> String {
+    server.endpoint["generation"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .expect("server endpoint has a generation")
+        .to_owned()
+}
+
 #[test]
 fn agent_integration_uses_only_the_injected_home_and_session_start_has_no_credentials() {
     let root = TempDir::new("skill");
@@ -430,7 +439,7 @@ fn unix_socket_is_private_and_agent_commands_work() {
         "/bin/sh",
         "-c",
         &format!(
-            "printf '%s|%s|%s|%s|%s' \"$REX_SERVER\" \"$NEXU\" \"$NEXU_PANE_ID\" \"$NEX_SESSION\" \"$REX_WINDOW\" > '{}'",
+            "printf '%s|%s|%s|%s|%s|%s' \"$REX_SERVER\" \"$NEXU\" \"$NEXU_PANE_ID\" \"$NEX_SESSION\" \"$REX_WINDOW\" \"$NEXU_REX_INSTANCE\" > '{}'",
             out_file.display()
         ),
     ]);
@@ -442,6 +451,7 @@ fn unix_socket_is_private_and_agent_commands_work() {
     assert!(!parts[2].is_empty());
     assert_eq!(parts[3], "");
     assert_eq!(parts[4], "");
+    assert_eq!(parts[5], generation(&server));
 
     let calc = server.home.rex(&[
         "run",
@@ -503,6 +513,7 @@ fn disabled_listener_falls_back_to_the_app_for_plain_send_and_capture() {
     let home = Home::new(&root.0, "fallback");
     let server = Server::start(home, &[("NEXU_REX_LISTEN", "none")], true);
     assert!(server.listeners().is_empty(), "{:?}", server.listeners());
+    let current_generation = generation(&server);
 
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap().to_string();
@@ -565,20 +576,43 @@ fn disabled_listener_falls_back_to_the_app_for_plain_send_and_capture() {
     assert_eq!(code(&explicit_send), 0, "{}", err_text(&explicit_send));
 
     // A pane of a server without a listener has no REX_SERVER and keeps its
-    // own REX_BLOCK.
-    let own = [("REX_SERVER", ""), ("REX_BLOCK", "7")];
+    // own REX_BLOCK, but only in this server generation.
+    let own = [
+        ("REX_SERVER", ""),
+        ("REX_BLOCK", "7"),
+        ("NEXU_REX_INSTANCE", current_generation.as_str()),
+    ];
     let own_capture = server.home.rex_with_env(&["capture", "--trim"], &own);
     assert_eq!(code(&own_capture), 0, "{}", err_text(&own_capture));
     assert_eq!(out_text(&own_capture).trim(), "fallback text");
     let own_send = server.home.rex_with_env(&["send", "own"], &own);
     assert_eq!(code(&own_send), 0, "{}", err_text(&own_send));
+    let stale = [("REX_SERVER", ""), ("REX_BLOCK", "7"), ("NEXU_REX_INSTANCE", "old-generation")];
+    let stale_capture = server.home.rex_with_env(&["capture", "--trim"], &stale);
+    assert_eq!(code(&stale_capture), 2, "{}", err_text(&stale_capture));
+    let stale_send = server.home.rex_with_env(&["send", "stale"], &stale);
+    assert_eq!(code(&stale_send), 2, "{}", err_text(&stale_send));
+    let stale_explicit = server.home.rex_with_env(&["capture", "-b", "7", "--trim"], &stale);
+    assert_eq!(code(&stale_explicit), 0, "{}", err_text(&stale_explicit));
+    assert_eq!(out_text(&stale_explicit).trim(), "fallback text");
     let valid_session = server.home.rex_with_env(
         &["__internal", "session-start", "--agent", "claude"],
-        &[("NEXU", "1"), ("REX_SERVER", ""), ("REX_BLOCK", "7")],
+        &[
+            ("NEXU", "1"),
+            ("REX_SERVER", ""),
+            ("REX_BLOCK", "7"),
+            ("NEXU_REX_INSTANCE", current_generation.as_str()),
+        ],
     );
     assert_eq!(code(&valid_session), 0, "{}", err_text(&valid_session));
     let text = out_text(&valid_session);
     assert!(text.contains("REX_BLOCK=7") && !text.contains("REX_SERVER="), "{text}");
+    let stale_session = server.home.rex_with_env(
+        &["__internal", "session-start", "--agent", "claude"],
+        &[("NEXU", "1"), ("REX_SERVER", ""), ("REX_BLOCK", "7"), ("NEXU_REX_INSTANCE", "old-generation")],
+    );
+    assert_eq!(code(&stale_session), 0, "{}", err_text(&stale_session));
+    assert!(out_text(&stale_session).is_empty(), "{:?}", out_text(&stale_session));
     let foreign_session = server.home.rex_with_env(
         &["__internal", "session-start", "--agent", "claude"],
         &[("NEXU", "1"), ("REX_SERVER", "npipe://foreign-pipe"), ("REX_BLOCK", "7")],
@@ -586,18 +620,33 @@ fn disabled_listener_falls_back_to_the_app_for_plain_send_and_capture() {
     assert_eq!(code(&foreign_session), 0, "{}", err_text(&foreign_session));
     assert!(out_text(&foreign_session).is_empty(), "{:?}", out_text(&foreign_session));
 
+    // Plugin commands use the same validated context.
+    let stale_focus = server.home.rex_with_env(&["focus"], &stale);
+    assert_eq!(code(&stale_focus), 2, "{}", err_text(&stale_focus));
+    let own_focus = server.home.rex_with_env(&["focus"], &own);
+    assert_eq!(code(&own_focus), 0, "{}", err_text(&own_focus));
+
     let mut hosts = Vec::new();
     let deadline = Instant::now() + Duration::from_secs(5);
-    while hosts.len() < 6 && Instant::now() < deadline {
+    while hosts.len() < 8 && Instant::now() < deadline {
         if let Ok(host) = rx.recv_timeout(Duration::from_millis(100)) {
             hosts.push(host);
         }
     }
     assert_eq!(
         hosts,
-        vec!["block_text", "send_text", "block_text", "send_text", "block_text", "send_text"]
+        vec![
+            "block_text",
+            "send_text",
+            "block_text",
+            "send_text",
+            "block_text",
+            "send_text",
+            "block_text",
+            "focus_block"
+        ]
     );
-    assert!(rx.recv_timeout(Duration::from_millis(500)).is_err(), "a rejected foreign context sent a request");
+    assert!(rx.recv_timeout(Duration::from_millis(500)).is_err(), "a rejected context sent a request");
     server.stop();
 }
 
@@ -614,6 +663,7 @@ fn pane_context_is_bound_to_its_server_and_explicit_server_does_not_borrow_it() 
     assert_eq!(l2.len(), 1, "{l2:?}");
     let b1 = first_block(&server1);
     let b2 = first_block(&server2);
+    let gen1 = generation(&server1);
     assert_eq!(b1, b2, "both servers number their first pane alike");
 
     let send1 = server1.home.rex(&["send", "--submit", "-b", &b1, "echo SERVER1-INITIAL"]);
@@ -637,6 +687,7 @@ fn pane_context_is_bound_to_its_server_and_explicit_server_does_not_borrow_it() 
             ("NEXU", "1"),
             ("REX_SERVER", l1[0].as_str()),
             ("REX_BLOCK", b1.as_str()),
+            ("NEXU_REX_INSTANCE", gen1.as_str()),
             ("NEXU_TOKEN", secret),
         ],
     );
@@ -679,7 +730,11 @@ fn pane_context_is_bound_to_its_server_and_explicit_server_does_not_borrow_it() 
     assert!(foreign.get("block_id").is_none(), "foreign REX_BLOCK was borrowed: {foreign}");
 
     // This server's own REX_SERVER and REX_BLOCK still name its pane.
-    let env = [("REX_SERVER", l1[0].as_str()), ("REX_BLOCK", b1.as_str())];
+    let env = [
+        ("REX_SERVER", l1[0].as_str()),
+        ("REX_BLOCK", b1.as_str()),
+        ("NEXU_REX_INSTANCE", gen1.as_str()),
+    ];
     let own = server1.home.rex_with_env(&["whoami", "--json"], &env);
     assert_eq!(code(&own), 0, "{}", err_text(&own));
     let own = json_out(&own);
@@ -700,6 +755,112 @@ fn pane_context_is_bound_to_its_server_and_explicit_server_does_not_borrow_it() 
     assert!(!text.contains("SERVER2-INITIAL"), "the env pane number was used on the other server: {text:?}");
     server1.stop();
     server2.stop();
+}
+
+#[test]
+fn restarted_server_rejects_stale_pane_context() {
+    let probe = TcpListener::bind("127.0.0.1:0").unwrap();
+    let custom = format!("127.0.0.1:{}", probe.local_addr().unwrap().port());
+    drop(probe);
+    let root = TempDir::new("restart");
+    let first = Server::start(Home::new(&root.0, "restart"), &[("NEXU_REX_LISTEN", &custom)], false);
+    let listeners = first.listeners();
+    assert_eq!(listeners, vec![custom.clone()]);
+    let old_gen = generation(&first);
+    let old_block = first_block(&first);
+    first.stop();
+
+    let second = Server::start(Home::new(&root.0, "restart"), &[("NEXU_REX_LISTEN", &custom)], false);
+    assert_eq!(second.listeners(), vec![custom.clone()]);
+    let new_gen = generation(&second);
+    assert_ne!(old_gen, new_gen);
+    let same_block = first_block(&second);
+    assert_eq!(same_block, old_block, "restart reuses the same block number");
+
+    let send_initial = second.home.rex(&["send", "--submit", "-b", &same_block, "echo NEW-INITIAL"]);
+    assert_eq!(code(&send_initial), 0, "{}", err_text(&send_initial));
+    #[cfg(windows)]
+    let new_focus = second.home.rex(&["run", "--label", "focus", "--json", "--", "cmd.exe", "/Q"]);
+    #[cfg(not(windows))]
+    let new_focus = second.home.rex(&["run", "--label", "focus", "--json", "--", "/bin/sh"]);
+    assert_eq!(code(&new_focus), 0, "{}", err_text(&new_focus));
+    let focus_block = json_out(&new_focus)["block_ids"][0].as_str().unwrap().to_owned();
+    assert_ne!(focus_block, same_block);
+    let send_focus = second.home.rex(&["send", "--submit", "-b", &focus_block, "echo NEW-FOCUS"]);
+    assert_eq!(code(&send_focus), 0, "{}", err_text(&send_focus));
+    let capture_has = |block: &str, needle: &str| {
+        let cap = second.home.rex(&["capture", "-b", block, "--trim"]);
+        code(&cap) == 0 && out_text(&cap).contains(needle)
+    };
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        if capture_has(&same_block, "NEW-INITIAL") && capture_has(&focus_block, "NEW-FOCUS") {
+            break;
+        }
+        assert!(Instant::now() < deadline, "new instance shells never printed markers");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+
+    let stale = [
+        ("REX_SERVER", custom.as_str()),
+        ("REX_BLOCK", old_block.as_str()),
+        ("NEXU_REX_INSTANCE", old_gen.as_str()),
+    ];
+    let who = second.home.rex_with_env(&["whoami", "--json"], &stale);
+    assert_eq!(code(&who), 0, "{}", err_text(&who));
+    let who = json_out(&who);
+    assert_eq!(who["pid"], second.pid());
+    assert!(who.get("block_id").is_none(), "stale generation claimed a pane: {who}");
+    let cap = second.home.rex_with_env(&["capture", "--trim"], &stale);
+    assert_eq!(code(&cap), 0, "{}", err_text(&cap));
+    let text = out_text(&cap);
+    assert!(text.contains("NEW-FOCUS") && !text.contains("NEW-INITIAL"), "stale env wrote/read the same-numbered pane: {text:?}");
+    let sent = second.home.rex_with_env(&["send", "--submit", "echo STALE-WROTE"], &stale);
+    assert_eq!(code(&sent), 0, "{}", err_text(&sent));
+    let deadline = Instant::now() + Duration::from_secs(15);
+    loop {
+        if capture_has(&focus_block, "STALE-WROTE") {
+            break;
+        }
+        assert!(Instant::now() < deadline, "stale send did not reach the focused pane");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert!(!capture_has(&same_block, "STALE-WROTE"), "stale send reached the old same-numbered pane");
+    let explicit = second.home.rex_with_env(&["capture", "-b", &same_block, "--trim"], &stale);
+    assert_eq!(code(&explicit), 0, "{}", err_text(&explicit));
+    assert!(out_text(&explicit).contains("NEW-INITIAL"));
+
+    let current = [
+        ("REX_SERVER", custom.as_str()),
+        ("REX_BLOCK", same_block.as_str()),
+        ("NEXU_REX_INSTANCE", new_gen.as_str()),
+    ];
+    let who = second.home.rex_with_env(&["whoami", "--json"], &current);
+    assert_eq!(code(&who), 0, "{}", err_text(&who));
+    assert_eq!(json_out(&who)["block_id"], same_block.as_str());
+    let stale_session = second.home.rex_with_env(
+        &["__internal", "session-start", "--agent", "claude"],
+        &[
+            ("NEXU", "1"),
+            ("REX_SERVER", custom.as_str()),
+            ("REX_BLOCK", old_block.as_str()),
+            ("NEXU_REX_INSTANCE", old_gen.as_str()),
+        ],
+    );
+    assert_eq!(code(&stale_session), 0, "{}", err_text(&stale_session));
+    assert!(out_text(&stale_session).is_empty(), "{:?}", out_text(&stale_session));
+    let current_session = second.home.rex_with_env(
+        &["__internal", "session-start", "--agent", "claude"],
+        &[
+            ("NEXU", "1"),
+            ("REX_SERVER", custom.as_str()),
+            ("REX_BLOCK", same_block.as_str()),
+            ("NEXU_REX_INSTANCE", new_gen.as_str()),
+        ],
+    );
+    assert_eq!(code(&current_session), 0, "{}", err_text(&current_session));
+    assert!(out_text(&current_session).contains(&format!("REX_BLOCK={same_block}")));
+    second.stop();
 }
 
 #[cfg(windows)]
@@ -785,7 +946,8 @@ fn windows_rex_cmd_agent_commands_and_exit_codes() {
     std::fs::write(
         &env_script,
         format!(
-            "@echo off\r\n>\"{}\" echo REX_SERVER=%REX_SERVER%\r\n>>\"{}\" echo NEXU=%NEXU%\r\n>>\"{}\" echo NEXU_PANE_ID=%NEXU_PANE_ID%\r\n>>\"{}\" echo REX_BLOCK=%REX_BLOCK%\r\nif defined NEX_BLOCK exit /b 11\r\nif defined NEX_SESSION exit /b 12\r\nif defined REX_SESSION exit /b 13\r\nif defined REX_WINDOW exit /b 14\r\nif not \"%NEXU_TEST_ENV%\"==\"blue\" exit /b 9\r\nexit /b 0\r\n",
+            "@echo off\r\n>\"{}\" echo REX_SERVER=%REX_SERVER%\r\n>>\"{}\" echo NEXU=%NEXU%\r\n>>\"{}\" echo NEXU_PANE_ID=%NEXU_PANE_ID%\r\n>>\"{}\" echo REX_BLOCK=%REX_BLOCK%\r\n>>\"{}\" echo NEXU_REX_INSTANCE=%NEXU_REX_INSTANCE%\r\nif defined NEX_BLOCK exit /b 11\r\nif defined NEX_SESSION exit /b 12\r\nif defined REX_SESSION exit /b 13\r\nif defined REX_WINDOW exit /b 14\r\nif not \"%NEXU_TEST_ENV%\"==\"blue\" exit /b 9\r\nexit /b 0\r\n",
+            out_file.display(),
             out_file.display(),
             out_file.display(),
             out_file.display(),
@@ -803,6 +965,7 @@ fn windows_rex_cmd_agent_commands_and_exit_codes() {
     assert_eq!(value("NEXU").as_deref(), Some("1"));
     assert!(value("REX_BLOCK").is_some());
     assert_eq!(value("NEXU_PANE_ID"), value("REX_BLOCK"));
+    assert_eq!(value("NEXU_REX_INSTANCE"), Some(generation(&server1)));
 
     let exit7 = root.0.join("exit7.cmd");
     std::fs::write(&exit7, "@exit /b 7\r\n").unwrap();

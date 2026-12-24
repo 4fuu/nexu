@@ -506,7 +506,7 @@ fn command(argv: &Json, opts: &Json) -> Result<Command, String> {
     if let Some(dir) = serve::rex_dir() {
         cmd.env("PATH", nex_core::paths::path_with_first(dir));
     }
-    for name in ["REX_SERVER", "REX_SESSION", "REX_WINDOW", "REX_BLOCK"] {
+    for name in ["REX_SERVER", "REX_SESSION", "REX_WINDOW", "REX_BLOCK", nex_core::paths::REX_INSTANCE_ENV] {
         cmd.env_remove(name);
     }
     if let Some(cwd) = opts.get("cwd").and_then(Json::as_str) {
@@ -645,7 +645,7 @@ mod tests {
         let cmd = command(&json!(["prog"]), &json!({})).unwrap();
         let envs: std::collections::HashMap<std::ffi::OsString, Option<std::ffi::OsString>> =
             cmd.get_envs().map(|(k, v)| (k.to_os_string(), v.map(|v| v.to_os_string()))).collect();
-        for name in ["REX_SERVER", "REX_SESSION", "REX_WINDOW", "REX_BLOCK"] {
+        for name in ["REX_SERVER", "REX_SESSION", "REX_WINDOW", "REX_BLOCK", nex_core::paths::REX_INSTANCE_ENV] {
             assert_eq!(envs.get(std::ffi::OsStr::new(name)), Some(&None), "{name}");
         }
     }
