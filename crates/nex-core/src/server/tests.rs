@@ -673,6 +673,8 @@ fn a_wrong_token_is_tried_once() {
             match listener.accept() {
                 Ok((stream, _)) => {
                     tried += 1;
+                    stream.set_nonblocking(false).unwrap();
+                    stream.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
                     let mut r = BufReader::new(stream.try_clone().unwrap());
                     let mut w = BufWriter::new(stream);
                     let Some(ClientMsg::Hello { .. }) = read_frame::<_, ClientMsg>(&mut r).unwrap() else { panic!() };
