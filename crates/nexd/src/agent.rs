@@ -285,6 +285,9 @@ struct Cx {
     json: bool,
     /// This pane, when the command runs in one (`REX_BLOCK`).
     me: Option<String>,
+    /// `REX_BLOCK` is present but belongs to another server or an earlier
+    /// instance, and no explicit `-S` selected a target.
+    invalid_context: bool,
 }
 
 fn print_json(v: &Json) {
@@ -293,6 +296,7 @@ fn print_json(v: &Json) {
 
 impl Cx {
     fn connect(server: Option<String>, json: bool) -> Result<Cx, Fail> {
+        let explicit_server = server.as_deref().is_some_and(|s| !s.is_empty());
         let endpoint = endpoint(server)?;
         let client = Client::connect(&endpoint).map_err(|e| (format!("could not reach the server at {endpoint}: {e}"), 1))?;
         // `REX_BLOCK` belongs to the server named by `REX_SERVER`: block
@@ -300,14 +304,30 @@ impl Cx {
         // socket and numbers, so a foreign or stale environment must not
         // name somebody else's pane. Trust it only for the validated local
         // listener this command selected, in the current generation.
+        let env_block = std::env::var("REX_BLOCK").ok().filter(|b| !b.is_empty());
         let own_ep = own_endpoint();
         let trusted = own_ep.as_ref().is_some_and(|ep| {
             std::env::var("REX_SERVER").ok().filter(|s| !s.is_empty() && *s == endpoint).is_some()
                 && ep.rex_listeners.iter().any(|l| l == &endpoint)
                 && generation_matches(Some(ep))
         });
-        let me = trusted.then(|| std::env::var("REX_BLOCK").ok()).flatten().and_then(|b| full_id("block", &b));
-        Ok(Cx { client, json, me })
+        let me = trusted.then(|| env_block.clone()).flatten().and_then(|b| full_id("block", &b));
+        let invalid_context = !explicit_server && env_block.is_some() && !trusted;
+        Ok(Cx { client, json, me, invalid_context })
+    }
+
+    /// Refuse an implicit target from a stale or foreign pane environment
+    /// instead of falling back to the focused pane.
+    fn check_implicit_target(&self, command: &str, target: Option<&str>, session: Option<&str>) -> Result<(), Fail> {
+        if self.invalid_context && target.is_none() && session.is_none() {
+            return fail(
+                format!(
+                    "rex {command}: REX_SERVER/REX_BLOCK belong to another or an earlier Nexu instance; name a block with -b (or pass -S)"
+                ),
+                2,
+            );
+        }
+        Ok(())
     }
 
     fn call(&mut self, method: &str, payload: Json) -> Result<Json, Fail> {
@@ -572,6 +592,7 @@ impl Cx {
     }
 
     fn send(&mut self, args: &Args) -> Result<i32, Fail> {
+        self.check_implicit_target("send", args.get(&["-b", "--block"]), args.get(&["-s", "--session"]))?;
         let (sid, bid) = self.block(args.get(&["-b", "--block"]), args.get(&["-s", "--session"]))?;
         let text = send_text(args)?;
         if args.flag("--submit", false) {
@@ -592,6 +613,7 @@ impl Cx {
         if args.get(&["--action"]) == Some("release") {
             return Ok(0);
         }
+        self.check_implicit_target("send-key", args.get(&["-b", "--block"]), args.get(&["-s", "--session"]))?;
         let (sid, bid) = self.block(args.get(&["-b", "--block"]), args.get(&["-s", "--session"]))?;
         let parts: Vec<Json> = args.words.iter().map(|k| key_part(k)).collect::<Result<_, _>>()?;
         self.call("block.method", json!({ "session_id": sid, "block_id": bid, "method": "input", "args": { "parts": parts } }))?;
@@ -602,7 +624,9 @@ impl Cx {
         if args.has("--unwrap") {
             return fail("Nexu's rex capture has no --unwrap", 2);
         }
-        let (sid, bid) = self.block(args.get(&["-b", "--block"]).or(args.words.first().map(String::as_str)), args.get(&["-s", "--session"]))?;
+        let target = args.get(&["-b", "--block"]).or(args.words.first().map(String::as_str));
+        self.check_implicit_target("capture", target, args.get(&["-s", "--session"]))?;
+        let (sid, bid) = self.block(target, args.get(&["-s", "--session"]))?;
         let format = args.get(&["--format"]).unwrap_or("text");
         let res = self.call(
             "block.method",

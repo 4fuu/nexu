@@ -812,23 +812,55 @@ fn restarted_server_rejects_stale_pane_context() {
     assert_eq!(who["pid"], second.pid());
     assert!(who.get("block_id").is_none(), "stale generation claimed a pane: {who}");
     let cap = second.home.rex_with_env(&["capture", "--trim"], &stale);
-    assert_eq!(code(&cap), 0, "{}", err_text(&cap));
-    let text = out_text(&cap);
-    assert!(text.contains("NEW-FOCUS") && !text.contains("NEW-INITIAL"), "stale env wrote/read the same-numbered pane: {text:?}");
+    assert_eq!(code(&cap), 2, "{}", err_text(&cap));
+    assert!(err_text(&cap).contains("another or an earlier"), "{}", err_text(&cap));
     let sent = second.home.rex_with_env(&["send", "--submit", "echo STALE-WROTE"], &stale);
-    assert_eq!(code(&sent), 0, "{}", err_text(&sent));
-    let deadline = Instant::now() + Duration::from_secs(15);
-    loop {
-        if capture_has(&focus_block, "STALE-WROTE") {
-            break;
-        }
-        assert!(Instant::now() < deadline, "stale send did not reach the focused pane");
-        std::thread::sleep(Duration::from_millis(100));
-    }
-    assert!(!capture_has(&same_block, "STALE-WROTE"), "stale send reached the old same-numbered pane");
+    assert_eq!(code(&sent), 2, "{}", err_text(&sent));
+    assert!(err_text(&sent).contains("another or an earlier"), "{}", err_text(&sent));
+    let keyed = second.home.rex_with_env(&["send-key", "enter"], &stale);
+    assert_eq!(code(&keyed), 2, "{}", err_text(&keyed));
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(!capture_has(&same_block, "STALE-WROTE"), "stale send reached the initial pane");
+    assert!(!capture_has(&focus_block, "STALE-WROTE"), "stale send reached the focused pane");
+
+    // Explicit targets and -S keep their normal meaning with a stale env.
     let explicit = second.home.rex_with_env(&["capture", "-b", &same_block, "--trim"], &stale);
     assert_eq!(code(&explicit), 0, "{}", err_text(&explicit));
     assert!(out_text(&explicit).contains("NEW-INITIAL"));
+    let explicit_send = second.home.rex_with_env(&["send", "--submit", "-b", &same_block, "echo EXPLICIT-WROTE"], &stale);
+    assert_eq!(code(&explicit_send), 0, "{}", err_text(&explicit_send));
+    let deadline = Instant::now() + Duration::from_secs(15);
+    loop {
+        if capture_has(&same_block, "EXPLICIT-WROTE") {
+            break;
+        }
+        assert!(Instant::now() < deadline, "explicit send did not reach the named pane");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert!(!capture_has(&focus_block, "EXPLICIT-WROTE"));
+    let switched = second.home.rex_with_env(&["-S", &custom, "capture", "--trim"], &stale);
+    assert_eq!(code(&switched), 0, "{}", err_text(&switched));
+    let switched_text = out_text(&switched);
+    assert!(switched_text.contains("NEW-FOCUS") && !switched_text.contains("NEW-INITIAL"), "{switched_text:?}");
+    let sessions = json_out(&second.home.rex(&["ls", "--json"]));
+    let session_id = sessions["sessions"][0]["session_id"].as_str().unwrap().to_owned();
+    let session_send = second.home.rex_with_env(
+        &["send", "--submit", "-s", &session_id, "echo SESSION-WROTE"],
+        &stale,
+    );
+    assert_eq!(code(&session_send), 0, "{}", err_text(&session_send));
+    let deadline = Instant::now() + Duration::from_secs(15);
+    loop {
+        if capture_has(&focus_block, "SESSION-WROTE") {
+            break;
+        }
+        assert!(Instant::now() < deadline, "-s send did not use the session focus");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let no_pane = [("REX_SERVER", ""), ("REX_BLOCK", ""), ("NEXU_REX_INSTANCE", "")];
+    let plain = second.home.rex_with_env(&["capture", "--trim"], &no_pane);
+    assert_eq!(code(&plain), 0, "{}", err_text(&plain));
+    assert!(out_text(&plain).contains("NEW-FOCUS"));
 
     let current = [
         ("REX_SERVER", custom.as_str()),
