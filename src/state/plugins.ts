@@ -11,7 +11,7 @@ import { homedir } from "os";
 import { Nex } from "nex-native";
 import * as A from "../nex/actions";
 import { currentSession, currentSessionId, currentTab, focusedPaneId, model, modelReceived, onPaneEvent, paneInfo, tabOfPane } from "../nex/client";
-import { layoutPanes, tabPanes, type PaneInfo, type SplitDirection, type TabInfo } from "../nex/types";
+import { layoutPanes, tabPanes, type Layout, type PaneInfo, type SplitDirection, type TabInfo } from "../nex/types";
 import { catalogPlugin, type CatalogPlugin } from "./plugin-catalog";
 import { closeOverlay, openPalette, overlay } from "./ui";
 import { showToast } from "./toasts";
@@ -437,6 +437,146 @@ function foreground(id: number) {
   return info ? foregroundOf(info) : null;
 }
 
+type RexRect = [number, number, number, number];
+
+interface RexLayout {
+  rect: RexRect;
+  block_id?: number;
+  split?: {
+    split_id: null;
+    direction: "horizontal" | "vertical";
+    ratio: number;
+    before: RexLayout;
+    after: RexLayout;
+  };
+}
+
+function unionRect(rects: RexRect[]): RexRect {
+  const x = Math.min(...rects.map((r) => r[0]));
+  const y = Math.min(...rects.map((r) => r[1]));
+  const right = Math.max(...rects.map((r) => r[0] + r[2]));
+  const bottom = Math.max(...rects.map((r) => r[1] + r[3]));
+  return [x, y, right - x, bottom - y];
+}
+
+/** A Nex layout as Rex's binary layout tree, with multi-child splits nested
+ * so each child keeps its share. */
+function rexLayout(layout: Layout, area: RexRect): RexLayout {
+  if ("Pane" in layout) return { rect: area, block_id: layout.Pane };
+  const horizontal = layout.Split.axis === "Horizontal";
+  const direction = horizontal ? "horizontal" : "vertical";
+  const total = layout.Split.children.reduce((sum, [share]) => sum + share, 0) || 1;
+  let offset = 0;
+  const parts = layout.Split.children.map(([share, child]) => {
+    const s = share / total;
+    const rect: RexRect = horizontal
+      ? [area[0] + offset * area[2], area[1], s * area[2], area[3]]
+      : [area[0], area[1] + offset * area[3], area[2], s * area[3]];
+    offset += s;
+    return { share: s, rect, node: rexLayout(child, rect) };
+  });
+  let { node, share } = parts[parts.length - 1];
+  for (let i = parts.length - 2; i >= 0; i--) {
+    const first = parts[i];
+    share += first.share;
+    node = {
+      rect: unionRect([first.rect, node.rect]),
+      split: { split_id: null, direction, ratio: first.share / share, before: first.node, after: node },
+    };
+  }
+  return node;
+}
+
+function placeRexRects(node: RexLayout, area: RexRect): RexLayout {
+  if (!node.split) return { ...node, rect: area };
+  const { direction, ratio, before, after } = node.split;
+  const [x, y, w, h] = area;
+  const beforeArea: RexRect = direction === "horizontal" ? [x, y, w * ratio, h] : [x, y, w, h * ratio];
+  const afterArea: RexRect = direction === "horizontal" ? [x + w * ratio, y, w * (1 - ratio), h] : [x, y + h * ratio, w, h * (1 - ratio)];
+  return {
+    ...node,
+    rect: area,
+    split: {
+      ...node.split,
+      before: placeRexRects(before, beforeArea),
+      after: placeRexRects(after, afterArea),
+    },
+  };
+}
+
+function removeRexBlock(node: RexLayout, block: number): RexLayout | null {
+  if (!node.split) return node.block_id === block ? null : node;
+  const before = removeRexBlock(node.split.before, block);
+  if (before !== node.split.before) {
+    if (!before) return node.split.after;
+    return { ...node, split: { ...node.split, before } };
+  }
+  const after = removeRexBlock(node.split.after, block);
+  if (after !== node.split.after) {
+    if (!after) return node.split.before;
+    return { ...node, split: { ...node.split, after } };
+  }
+  return node;
+}
+
+function placeRexBlock(node: RexLayout, anchor: number, moved: number, direction: "horizontal" | "vertical", side: "before" | "after", ratio: number): RexLayout {
+  if (!node.split) {
+    if (node.block_id !== anchor) return node;
+    const leaf: RexLayout = { rect: node.rect, block_id: moved };
+    return {
+      rect: node.rect,
+      split: {
+        split_id: null,
+        direction,
+        ratio,
+        before: side === "before" ? leaf : node,
+        after: side === "before" ? node : leaf,
+      },
+    };
+  }
+  const before = placeRexBlock(node.split.before, anchor, moved, direction, side, ratio);
+  if (before !== node.split.before) return { ...node, split: { ...node.split, before } };
+  const after = placeRexBlock(node.split.after, anchor, moved, direction, side, ratio);
+  if (after !== node.split.after) return { ...node, split: { ...node.split, after } };
+  return node;
+}
+
+function collectRexRects(node: RexLayout, out = new Map<number, RexRect>()): Map<number, RexRect> {
+  if (node.block_id != null) out.set(node.block_id, node.rect);
+  if (node.split) {
+    collectRexRects(node.split.before, out);
+    collectRexRects(node.split.after, out);
+  }
+  return out;
+}
+
+function layoutBounds(layout: Layout, rects: Map<number, RexRect>): RexRect | null {
+  const found = layoutPanes(layout)
+    .map((p) => rects.get(p))
+    .filter((r): r is RexRect => !!r);
+  return found.length ? unionRect(found) : null;
+}
+
+function shareUpdates(layout: Layout, rects: Map<number, RexRect>, path: number[] = [], out: { path: number[]; shares: number[] }[] = []) {
+  if ("Pane" in layout) return out;
+  const bounds = layoutBounds(layout, rects);
+  if (bounds && bounds[2] > 0 && bounds[3] > 0) {
+    const horizontal = layout.Split.axis === "Horizontal";
+    const extents = layout.Split.children.map(([, child]) => {
+      const r = layoutBounds(child, rects);
+      return r ? (horizontal ? r[2] / bounds[2] : r[3] / bounds[3]) : 0;
+    });
+    const total = extents.reduce((sum, x) => sum + x, 0);
+    if (total > 0) {
+      const shares = extents.map((x) => x / total);
+      const current = layout.Split.children.map(([share]) => share);
+      if (shares.some((share, i) => Math.abs(share - current[i]) > 1e-4)) out.push({ path: [...path], shares });
+    }
+  }
+  layout.Split.children.forEach(([, child], i) => shareUpdates(child, rects, [...path, i], out));
+  return out;
+}
+
 /** `session.view`: the session's windows and their layers. */
 function view(sessionId: number | null) {
   const s = model().sessions.find((x) => x.id === (sessionId ?? currentSession()?.id));
@@ -450,7 +590,12 @@ function view(sessionId: number | null) {
       label: t.name,
       focused_block_id: t.focused,
       layers: [
-        { layer_id: tiledLayer(t.id), kind: "tiled", blocks: layoutPanes(t.layout).map((p) => blockEntry(s.id, t, p, tiledLayer(t.id))) },
+        {
+          layer_id: tiledLayer(t.id),
+          kind: "tiled",
+          layout: rexLayout(t.layout, [0, 0, 1, 1]),
+          blocks: layoutPanes(t.layout).map((p) => blockEntry(s.id, t, p, tiledLayer(t.id))),
+        },
         ...(t.floats ?? []).map((f) => ({
           layer_id: f.pane,
           kind: "floating",
@@ -565,11 +710,38 @@ async function answer(id: number, kind: string, params: any) {
         return reply(id, {});
       }
       case "move_block": {
-        const vertical = params.direction === "vertical";
-        const before = params.side === "before";
-        const direction: SplitDirection = vertical ? (before ? "Up" : "Down") : before ? "Left" : "Right";
-        const r = (await Nex.request({ DockPane: { pane: num(params.block_id), target: num(params.anchor_block_id ?? params.anchor_id), direction } })) as any;
+        const moved = num(params.block_id);
+        const anchor = num(params.anchor_block_id ?? params.anchor_id);
+        if (moved == null || anchor == null) return fail(id, "move_block needs block_id and anchor_block_id");
+        if (moved === anchor) return fail(id, "a block cannot move beside itself");
+        const ratio = params.ratio == null ? 0.5 : params.ratio;
+        if (typeof ratio !== "number" || !(ratio > 0 && ratio < 1)) return fail(id, "ratio must be more than 0 and less than 1");
+        const direction = params.direction === "vertical" ? "vertical" : "horizontal";
+        const side = params.side === "before" ? "before" : "after";
+        const vertical = direction === "vertical";
+        const before = side === "before";
+        const splitDirection: SplitDirection = vertical ? (before ? "Up" : "Down") : before ? "Left" : "Right";
+        let desired: Map<number, RexRect> | null = null;
+        const where = tabOfPane(anchor);
+        const previousFocus = where?.tab.focused ?? null;
+        if (where) {
+          let tree = rexLayout(where.tab.layout, [0, 0, 1, 1]);
+          tree = removeRexBlock(tree, moved) ?? tree;
+          tree = placeRexBlock(tree, anchor, moved, direction, side, ratio);
+          desired = collectRexRects(placeRexRects(tree, [0, 0, 1, 1]));
+        }
+        const r = (await Nex.request({ DockPane: { pane: moved, target: anchor, direction: splitDirection } })) as any;
         if (r?.Error) return fail(id, r.Error);
+        const tab = tabOfPane(anchor)?.tab;
+        if (tab && desired) {
+          for (const { path, shares } of shareUpdates(tab.layout, desired)) {
+            const result = (await Nex.request({ SetShares: { tab: tab.id, path, shares } })) as any;
+            if (result?.Error) return fail(id, result.Error);
+          }
+        }
+        if (tab && previousFocus != null && previousFocus !== moved && tabOfPane(previousFocus)?.tab.id === tab.id) {
+          await Nex.request({ FocusPane: { pane: previousFocus } });
+        }
         return reply(id, {});
       }
       case "new_block": {
