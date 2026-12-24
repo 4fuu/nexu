@@ -519,9 +519,13 @@ fn command(argv: &Json, opts: &Json) -> Result<Command, String> {
     let mut cmd = Command::new(program);
     cmd.args(rest);
     nex_core::paths::strip_legacy_env(&mut cmd);
-    // Programs plugins run find Nexu's `rex` first, as in a pane.
+    // Programs plugins run find Nexu's `rex` first, as in a pane, and it
+    // talks to Nexu: an inherited Rex endpoint or block is not theirs.
     if let Some(dir) = serve::rex_dir() {
         cmd.env("PATH", nex_core::paths::path_with_first(dir));
+    }
+    for name in ["REX_SERVER", "REX_SESSION", "REX_WINDOW", "REX_BLOCK"] {
+        cmd.env_remove(name);
     }
     if let Some(cwd) = opts.get("cwd").and_then(Json::as_str) {
         cmd.current_dir(cwd);
@@ -679,6 +683,16 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         let titles: Vec<_> = s["actions"].as_array().unwrap().iter().map(|a| a["title"].as_str().unwrap()).collect();
         assert_eq!(titles, ["layout here"], "{s}");
+    }
+
+    #[test]
+    fn plugin_commands_clear_inherited_rex_context() {
+        let cmd = command(&json!(["prog"]), &json!({})).unwrap();
+        let envs: std::collections::HashMap<std::ffi::OsString, Option<std::ffi::OsString>> =
+            cmd.get_envs().map(|(k, v)| (k.to_os_string(), v.map(|v| v.to_os_string()))).collect();
+        for name in ["REX_SERVER", "REX_SESSION", "REX_WINDOW", "REX_BLOCK"] {
+            assert_eq!(envs.get(std::ffi::OsStr::new(name)), Some(&None), "{name}");
+        }
     }
 
     fn lua_with_rex() -> Lua {

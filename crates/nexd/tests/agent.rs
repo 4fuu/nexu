@@ -1,0 +1,576 @@
+//! End-to-end tests for Nexu's `rex` command: real `nexud`, real `rex`
+//! (including the Windows `rex.cmd`), real programs in panes, and isolated
+//! temporary homes so no real Agent configuration is read or written.
+
+use std::io::{BufRead, BufReader, Write};
+use std::net::TcpListener;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Output, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
+
+const BIN: &str = env!("CARGO_BIN_EXE_nexud");
+
+static NEXT: AtomicU64 = AtomicU64::new(1);
+
+struct TempDir(PathBuf);
+
+impl TempDir {
+    fn new(name: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!(
+            "nexu-agent-{name}-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        TempDir(dir)
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn write_private(path: &Path, body: &str) {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).unwrap();
+    }
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    opts.open(path).unwrap().write_all(body.as_bytes()).unwrap();
+}
+
+struct Home {
+    root: PathBuf,
+    home: PathBuf,
+    user_home: PathBuf,
+    bin_dir: PathBuf,
+}
+
+impl Home {
+    fn new(root: &Path, name: &str) -> Self {
+        let home = root.join(format!("Nexu Home {name}"));
+        let user_home = root.join(format!("User Home {name}"));
+        let bin_dir = root.join(format!("Rex Bin {name}"));
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::create_dir_all(&user_home).unwrap();
+        std::fs::create_dir_all(&bin_dir).unwrap();
+        let h = Home { root: root.to_path_buf(), home, user_home, bin_dir };
+        nex_core::paths::install_rex_command_in(&h.bin_dir, Path::new(BIN)).unwrap();
+        h
+    }
+
+    fn path_env(&self) -> std::ffi::OsString {
+        let mut parts = vec![self.bin_dir.clone()];
+        if let Some(path) = std::env::var_os("PATH") {
+            parts.extend(std::env::split_paths(&path));
+        }
+        std::env::join_paths(parts).unwrap()
+    }
+
+    fn apply(&self, cmd: &mut Command) {
+        cmd.env("NEXU_HOME", &self.home)
+            .env("NEXU_AGENT_HOME", &self.user_home)
+            .env("HOME", &self.user_home)
+            .env("USERPROFILE", &self.user_home)
+            .env("APPDATA", self.user_home.join("AppData/Roaming"))
+            .env("XDG_CONFIG_HOME", self.user_home.join(".config"))
+            .env("PATH", self.path_env());
+    }
+
+    fn server_command(&self, extra: &[(&str, &str)], no_session: bool) -> Command {
+        let mut cmd = Command::new(BIN);
+        cmd.args(["--listen", "127.0.0.1:0"]);
+        #[cfg(windows)]
+        cmd.args(["--shell", "cmd.exe"]);
+        #[cfg(not(windows))]
+        cmd.args(["--shell", "/bin/sh"]);
+        if no_session {
+            cmd.arg("--no-session");
+        }
+        self.apply(&mut cmd);
+        // Legacy Nex variables and a Rex context must not reach panes.
+        cmd.env("NEX_HOME", self.root.join("legacy"))
+            .env("NEX_SERVER_BIN", self.root.join("legacy-nexd"))
+            .env("NEX_BLOCK", "legacy-block")
+            .env("NEX_SESSION", "legacy-session")
+            .env("REX_SERVER", "unix:///foreign/rex.sock")
+            .env("REX_SESSION", "foreign-session")
+            .env("REX_WINDOW", "foreign-window")
+            .env("REX_BLOCK", "999");
+        for (k, v) in extra {
+            cmd.env(k, v);
+        }
+        cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+        cmd
+    }
+
+    fn rex(&self, args: &[&str]) -> Output {
+        #[cfg(windows)]
+        {
+            let mut cmd = Command::new("cmd.exe");
+            cmd.args(["/D", "/C", "rex"]);
+            cmd.args(args);
+            self.apply(&mut cmd);
+            cmd.output().unwrap()
+        }
+        #[cfg(not(windows))]
+        {
+            let mut cmd = Command::new(self.bin_dir.join("rex"));
+            cmd.args(args);
+            self.apply(&mut cmd);
+            cmd.output().unwrap()
+        }
+    }
+
+    fn rex_with_env(&self, args: &[&str], extra: &[(&str, &str)]) -> Output {
+        #[cfg(windows)]
+        let mut cmd = {
+            let mut c = Command::new("cmd.exe");
+            c.args(["/D", "/C", "rex"]);
+            c.args(args);
+            c
+        };
+        #[cfg(not(windows))]
+        let mut cmd = {
+            let mut c = Command::new(self.bin_dir.join("rex"));
+            c.args(args);
+            c
+        };
+        self.apply(&mut cmd);
+        for (k, v) in extra {
+            cmd.env(k, v);
+        }
+        cmd.output().unwrap()
+    }
+}
+
+struct Server {
+    child: Child,
+    home: Home,
+    endpoint: serde_json::Value,
+}
+
+impl Server {
+    fn start(home: Home, extra: &[(&str, &str)], no_session: bool) -> Server {
+        let mut child = home.server_command(extra, no_session).spawn().unwrap();
+        let file = home.home.join("server.json");
+        let deadline = Instant::now() + Duration::from_secs(25);
+        while !file.is_file() && Instant::now() < deadline {
+            if let Ok(Some(status)) = child.try_wait() {
+                panic!("nexud exited early: {status}");
+            }
+            std::thread::sleep(Duration::from_millis(40));
+        }
+        assert!(file.is_file(), "nexud did not publish server.json");
+        let endpoint: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        assert_eq!(endpoint["product"], "nexu");
+        let server = Server { child, home, endpoint };
+        if !no_session {
+            let deadline = Instant::now() + Duration::from_secs(20);
+            loop {
+                let ls = server.home.rex(&["ls", "--json"]);
+                if code(&ls) == 0
+                    && json_out(&ls)["sessions"].as_array().is_some_and(|s| !s.is_empty())
+                {
+                    break;
+                }
+                assert!(Instant::now() < deadline, "first session did not start: {:?} {:?}", out_text(&ls), err_text(&ls));
+                std::thread::sleep(Duration::from_millis(100));
+            }
+        }
+        server
+    }
+
+    fn pid(&self) -> u64 {
+        self.endpoint["pid"].as_u64().unwrap()
+    }
+
+    fn listeners(&self) -> Vec<String> {
+        self.endpoint["rex_listeners"]
+            .as_array()
+            .map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect())
+            .unwrap_or_default()
+    }
+
+    fn stop(mut self) {
+        let mut cmd = Command::new(BIN);
+        cmd.arg("--stop");
+        self.home.apply(&mut cmd);
+        let _ = cmd.status();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while Instant::now() < deadline {
+            if let Ok(Some(_)) = self.child.try_wait() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(40));
+        }
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        if let Ok(None) = self.child.try_wait() {
+            let mut cmd = Command::new(BIN);
+            cmd.arg("--stop");
+            self.home.apply(&mut cmd);
+            let _ = cmd.status();
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while Instant::now() < deadline {
+                if matches!(self.child.try_wait(), Ok(Some(_))) {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(40));
+            }
+            let _ = self.child.kill();
+            let _ = self.child.wait();
+        }
+    }
+}
+
+fn out_text(out: &Output) -> String {
+    String::from_utf8_lossy(&out.stdout).into_owned()
+}
+
+fn err_text(out: &Output) -> String {
+    String::from_utf8_lossy(&out.stderr).into_owned()
+}
+
+fn code(out: &Output) -> i32 {
+    out.status.code().unwrap_or(-1)
+}
+
+fn json_out(out: &Output) -> serde_json::Value {
+    serde_json::from_slice(&out.stdout).unwrap_or_else(|e| {
+        panic!("not JSON ({e}): stdout={:?} stderr={:?}", out_text(out), err_text(out))
+    })
+}
+
+#[test]
+fn agent_integration_uses_only_the_injected_home_and_session_start_has_no_credentials() {
+    let root = TempDir::new("skill");
+    let home = Home::new(&root.0, "skill");
+    std::fs::create_dir_all(home.user_home.join(".claude")).unwrap();
+    std::fs::create_dir_all(home.user_home.join(".codex")).unwrap();
+    std::fs::write(home.user_home.join(".claude/settings.json"), r#"{"model":"opus"}"#).unwrap();
+
+    let status = home.rex(&["skill", "status"]);
+    assert_eq!(code(&status), 0, "{}", err_text(&status));
+    assert!(out_text(&status).contains("Claude Code: skill missing"));
+
+    let setup = home.rex(&["skill", "setup"]);
+    assert_eq!(code(&setup), 0, "{}", err_text(&setup));
+    let skill = home.user_home.join(".claude/skills/rex/SKILL.md");
+    assert!(skill.is_file());
+    assert!(std::fs::read_to_string(home.user_home.join(".claude/settings.json")).unwrap().contains("rex __internal session-start"));
+    assert!(home.user_home.join(".agents/skills/rex/SKILL.md").is_file());
+    assert!(home.user_home.join(".codex/hooks.json").is_file());
+
+    let again = home.rex(&["skill", "setup"]);
+    assert_eq!(code(&again), 0, "{}", err_text(&again));
+    assert!(out_text(&again).contains("Already set up."));
+
+    let secret = "supersecret-token-must-not-appear";
+    let session = home.rex_with_env(
+        &["__internal", "session-start", "--agent", "claude"],
+        &[("NEXU", "1"), ("REX_BLOCK", "7"), ("REX_SERVER", "npipe://test-pipe"), ("NEXU_TOKEN", secret)],
+    );
+    assert_eq!(code(&session), 0, "{}", err_text(&session));
+    let text = out_text(&session);
+    assert!(text.contains("REX_SERVER=npipe://test-pipe"), "{text}");
+    assert!(text.contains("REX_BLOCK=7"), "{text}");
+    assert!(!text.contains(secret), "{text}");
+    assert!(!text.contains("NEXU_TOKEN"), "{text}");
+
+    // Outside a Nexu pane the hook prints nothing: a real Rex there keeps its own.
+    let outside = home.rex_with_env(&["__internal", "session-start"], &[("NEXU", "0"), ("REX_BLOCK", "7")]);
+    assert_eq!(code(&outside), 0);
+    assert!(out_text(&outside).is_empty());
+
+    let remove = home.rex(&["skill", "remove"]);
+    assert_eq!(code(&remove), 0, "{}", err_text(&remove));
+    assert!(!skill.exists());
+    let settings: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(home.user_home.join(".claude/settings.json")).unwrap()).unwrap();
+    assert_eq!(settings["model"], "opus");
+    assert!(settings["hooks"]["SessionStart"].as_array().is_none_or(|a| a.is_empty()));
+}
+
+#[cfg(unix)]
+#[test]
+fn unix_socket_is_private_and_agent_commands_work() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = TempDir::new("unix");
+    let home = Home::new(&root.0, "unix");
+    let server = Server::start(home, &[], false);
+    let listeners = server.listeners();
+    assert_eq!(listeners.len(), 1, "{listeners:?}");
+    assert!(listeners[0].starts_with("unix://"), "{listeners:?}");
+    let socket = nex_core::paths::unix_endpoint_path(&listeners[0]).unwrap();
+    assert_eq!(std::fs::metadata(&socket).unwrap().permissions().mode() & 0o777, 0o600);
+    assert_eq!(socket, server.home.home.join("rex.sock"));
+
+    let who = server.home.rex(&["whoami", "--json"]);
+    assert_eq!(code(&who), 0, "{}", err_text(&who));
+    let who = json_out(&who);
+    assert_eq!(who["version"], format!("nexu {}", nex_core::server::VERSION));
+    assert_eq!(who["pid"], server.pid());
+    // A foreign REX_SERVER does not redirect automatic discovery.
+    let foreign = server
+        .home
+        .rex_with_env(&["whoami", "--json"], &[("REX_SERVER", "unix:///foreign/rex.sock")]);
+    assert_eq!(code(&foreign), 0, "{}", err_text(&foreign));
+    assert_eq!(json_out(&foreign)["pid"], server.pid());
+
+    // The first pane sees this server's own context and none of the inherited one.
+    let out_file = server.home.root.join("pane-env.txt");
+    let run = server.home.rex(&[
+        "run",
+        "--wait",
+        "--",
+        "/bin/sh",
+        "-c",
+        &format!(
+            "printf '%s|%s|%s|%s|%s' \"$REX_SERVER\" \"$NEXU\" \"$NEXU_PANE_ID\" \"$NEX_SESSION\" \"$REX_WINDOW\" > '{}'",
+            out_file.display()
+        ),
+    ]);
+    assert_eq!(code(&run), 0, "{}", err_text(&run));
+    let pane = std::fs::read_to_string(&out_file).unwrap();
+    let parts: Vec<&str> = pane.split('|').collect();
+    assert_eq!(parts[0], listeners[0]);
+    assert_eq!(parts[1], "1");
+    assert!(!parts[2].is_empty());
+    assert_eq!(parts[3], "");
+    assert_eq!(parts[4], "");
+
+    let calc = server.home.rex(&[
+        "run",
+        "--split",
+        "right",
+        "--focus=false",
+        "--label",
+        "calc",
+        "--env",
+        "PS1=",
+        "--",
+        "/bin/sh",
+    ]);
+    assert_eq!(code(&calc), 0, "{}", err_text(&calc));
+    let sent = server.home.rex(&["send", "--submit", "-b", "calc", "echo $((6*7))"]);
+    assert_eq!(code(&sent), 0, "{}", err_text(&sent));
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let cap = server.home.rex(&["capture", "-b", "calc", "--trim"]);
+        if out_text(&cap).lines().any(|l| l.trim() == "42") {
+            break;
+        }
+        assert!(Instant::now() < deadline, "capture never showed 42: {:?}", out_text(&cap));
+        std::thread::sleep(Duration::from_millis(100));
+    }
+
+    let env_run = server.home.rex(&["run", "--wait", "--env", "NEX_TEST_ENV=ok", "--", "/bin/sh", "-c", "test \"$NEX_TEST_ENV\" = ok"]);
+    assert_eq!(code(&env_run), 0, "{}", err_text(&env_run));
+
+    let wait7 = server.home.rex(&["run", "--wait", "--", "/bin/sh", "-c", "exit 7"]);
+    assert_eq!(code(&wait7), 7, "{}", err_text(&wait7));
+
+    let kept = server.home.rex(&[
+        "run",
+        "--split",
+        "right",
+        "--focus=false",
+        "--label",
+        "kept",
+        "--keep-open",
+        "--",
+        "/bin/sh",
+        "-c",
+        "echo bye; exit 4",
+    ]);
+    assert_eq!(code(&kept), 0, "{}", err_text(&kept));
+    let wait4 = server.home.rex(&["wait", "kept"]);
+    assert_eq!(code(&wait4), 4, "{}", err_text(&wait4));
+    let cap = server.home.rex(&["capture", "-b", "kept", "--trim"]);
+    assert!(out_text(&cap).contains("bye"), "{:?}", out_text(&cap));
+
+    let legacy = server.home.rex(&["run", "--wait", "--", "/bin/sh", "-c", "test -z \"$NEX_SESSION\" && test -z \"$REX_SESSION\" && test -z \"$REX_WINDOW\""]);
+    assert_eq!(code(&legacy), 0, "{}", err_text(&legacy));
+}
+
+#[test]
+fn disabled_listener_falls_back_to_the_app_for_plain_send_and_capture() {
+    let root = TempDir::new("fallback");
+    let home = Home::new(&root.0, "fallback");
+    let server = Server::start(home, &[("NEXU_REX_LISTEN", "none")], true);
+    assert!(server.listeners().is_empty(), "{:?}", server.listeners());
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap().to_string();
+    let token = "test-app-token";
+    write_private(
+        &server.home.home.join("plugins.json"),
+        &serde_json::json!({ "address": address, "token": token, "pid": std::process::id() }).to_string(),
+    );
+    let (tx, rx) = mpsc::channel::<String>();
+    std::thread::spawn(move || {
+        for stream in listener.incoming().take(4) {
+            let Ok(stream) = stream else { continue };
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut line = String::new();
+            if reader.read_line(&mut line).unwrap_or(0) == 0 {
+                continue;
+            }
+            let req: serde_json::Value = serde_json::from_str(&line).unwrap_or(serde_json::Value::Null);
+            if let Some(host) = req["host"].as_str() {
+                let _ = tx.send(host.to_owned());
+                let value = if host == "block_text" { serde_json::json!("fallback text\n") } else { serde_json::Value::Null };
+                let _ = writeln!(stream.try_clone().unwrap(), "{}", serde_json::json!({ "value": value }));
+            }
+        }
+    });
+
+    // An explicit endpoint that fails must not be retried through the app.
+    let explicit = server.home.rex(&["-S", "npipe://nexu-missing", "capture", "-b", "7"]);
+    assert_ne!(code(&explicit), 0, "{:?} {:?}", out_text(&explicit), err_text(&explicit));
+    assert!(err_text(&explicit).contains("could not reach"), "{}", err_text(&explicit));
+
+    let capture = server.home.rex(&["capture", "-b", "7", "--trim"]);
+    assert_eq!(code(&capture), 0, "{}", err_text(&capture));
+    assert_eq!(out_text(&capture).trim(), "fallback text");
+
+    let submit = server.home.rex(&["send", "--submit", "-b", "7", "hi"]);
+    assert_eq!(code(&submit), 2, "{}", err_text(&submit));
+    assert!(err_text(&submit).contains("NEXU_REX_LISTEN"), "{}", err_text(&submit));
+
+    let send = server.home.rex(&["send", "-b", "7", "hello"]);
+    assert_eq!(code(&send), 0, "{}", err_text(&send));
+    let mut hosts = Vec::new();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while hosts.len() < 2 && Instant::now() < deadline {
+        if let Ok(host) = rx.recv_timeout(Duration::from_millis(100)) {
+            hosts.push(host);
+        }
+    }
+    assert_eq!(hosts, vec!["block_text".to_owned(), "send_text".to_owned()]);
+    server.stop();
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_rex_cmd_agent_commands_and_exit_codes() {
+    let root = TempDir::new("windows");
+    let home1 = Home::new(&root.0, "one");
+    let home2 = Home::new(&root.0, "two");
+    let server1 = Server::start(home1, &[], false);
+    let server2 = Server::start(home2, &[], false);
+    let l1 = server1.listeners();
+    let l2 = server2.listeners();
+    assert_eq!(l1.len(), 1, "{l1:?}");
+    assert_eq!(l2.len(), 1, "{l2:?}");
+    assert!(l1[0].starts_with("npipe://nexu-rex-"), "{l1:?}");
+    assert!(l2[0].starts_with("npipe://nexu-rex-"), "{l2:?}");
+    assert_ne!(l1[0], l2[0], "each instance gets its own named pipe");
+
+    let who1 = server1.home.rex(&["whoami", "--json"]);
+    assert_eq!(code(&who1), 0, "{}", err_text(&who1));
+    let who1 = json_out(&who1);
+    assert_eq!(who1["version"], format!("nexu {}", nex_core::server::VERSION));
+    assert_eq!(who1["pid"], server1.pid());
+    let who2 = server2.home.rex(&["whoami", "--json"]);
+    assert_eq!(code(&who2), 0, "{}", err_text(&who2));
+    assert_eq!(json_out(&who2)["pid"], server2.pid());
+    let foreign = server1
+        .home
+        .rex_with_env(&["whoami", "--json"], &[("REX_SERVER", "npipe://foreign-pipe")]);
+    assert_eq!(code(&foreign), 0, "{}", err_text(&foreign));
+    assert_eq!(json_out(&foreign)["pid"], server1.pid());
+
+    // First pane attribution: own private pipe and context, no inherited ones.
+    let out_file = root.0.join("pane-env.txt");
+    let env_script = root.0.join("envcheck.cmd");
+    std::fs::write(
+        &env_script,
+        format!(
+            "@echo off\r\n>\"{}\" echo REX_SERVER=%REX_SERVER%\r\n>>\"{}\" echo NEXU=%NEXU%\r\n>>\"{}\" echo NEXU_PANE_ID=%NEXU_PANE_ID%\r\n>>\"{}\" echo REX_BLOCK=%REX_BLOCK%\r\nif defined NEX_BLOCK exit /b 11\r\nif defined NEX_SESSION exit /b 12\r\nif defined REX_SESSION exit /b 13\r\nif defined REX_WINDOW exit /b 14\r\nif not \"%NEXU_TEST_ENV%\"==\"blue\" exit /b 9\r\nexit /b 0\r\n",
+            out_file.display(),
+            out_file.display(),
+            out_file.display(),
+            out_file.display()
+        ),
+    )
+    .unwrap();
+    let run_env = server1
+        .home
+        .rex(&["run", "--wait", "--env", "NEXU_TEST_ENV=blue", "--", "cmd.exe", "/D", "/C", env_script.to_str().unwrap()]);
+    assert_eq!(code(&run_env), 0, "{}", err_text(&run_env));
+    let pane = std::fs::read_to_string(&out_file).unwrap().replace('\r', "");
+    let value = |key: &str| pane.lines().find_map(|l| l.strip_prefix(&format!("{key}="))).map(str::to_owned);
+    assert_eq!(value("REX_SERVER").as_deref(), Some(l1[0].as_str()));
+    assert_eq!(value("NEXU").as_deref(), Some("1"));
+    assert!(value("REX_BLOCK").is_some());
+    assert_eq!(value("NEXU_PANE_ID"), value("REX_BLOCK"));
+
+    let exit7 = root.0.join("exit7.cmd");
+    std::fs::write(&exit7, "@exit /b 7\r\n").unwrap();
+    let wait7 = server1
+        .home
+        .rex(&["run", "--wait", "--", "cmd.exe", "/D", "/C", exit7.to_str().unwrap()]);
+    assert_eq!(code(&wait7), 7, "{}", err_text(&wait7));
+
+    let calc = server1.home.rex(&["run", "--split", "right", "--focus=false", "--label", "calc", "--keep-open", "--", "cmd.exe", "/Q"]);
+    assert_eq!(code(&calc), 0, "{}", err_text(&calc));
+    std::thread::sleep(Duration::from_millis(500));
+    let sent = server1.home.rex(&["send", "--submit", "-b", "calc", "set /a 6*7"]);
+    assert_eq!(code(&sent), 0, "{}", err_text(&sent));
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        let cap = server1.home.rex(&["capture", "-b", "calc", "--trim"]);
+        if out_text(&cap).lines().any(|l| l.trim() == "42") {
+            break;
+        }
+        assert!(Instant::now() < deadline, "capture never showed 42: {:?}", out_text(&cap));
+        std::thread::sleep(Duration::from_millis(150));
+    }
+
+    let keep = root.0.join("keep.cmd");
+    std::fs::write(&keep, "@echo bye\r\n@exit /b 4\r\n").unwrap();
+    let kept = server1.home.rex(&[
+        "run",
+        "--split",
+        "right",
+        "--focus=false",
+        "--label",
+        "kept",
+        "--keep-open",
+        "--",
+        "cmd.exe",
+        "/D",
+        "/S",
+        "/C",
+        keep.to_str().unwrap(),
+    ]);
+    assert_eq!(code(&kept), 0, "{}", err_text(&kept));
+    let wait4 = server1.home.rex(&["wait", "kept"]);
+    assert_eq!(code(&wait4), 4, "{}", err_text(&wait4));
+    let cap = server1.home.rex(&["capture", "-b", "kept", "--trim"]);
+    assert!(out_text(&cap).contains("bye"), "{:?}", out_text(&cap));
+
+    // Stopping a server with a kept-open exited pane must not kill a reused PID.
+    server1.stop();
+    let still2 = server2.home.rex(&["whoami", "--json"]);
+    assert_eq!(code(&still2), 0, "{}", err_text(&still2));
+    assert_eq!(json_out(&still2)["pid"], server2.pid());
+    server2.stop();
+}

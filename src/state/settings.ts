@@ -265,7 +265,7 @@ export const defaultSettings: Settings = {
   showRecentPaths: true,
   preferGeneratedTitles: true,
   startupCommand: "",
-  agentIntegration: true,
+  agentIntegration: false,
   agentNamesSessions: true,
   toastPosition: "bottomRight",
   activityInTabs: true,
@@ -304,7 +304,7 @@ export const defaultSettings: Settings = {
   autoInstallUpdates: true,
   lastUpdateCheck: null,
   dismissedScoopVersion: null,
-  revision: 8,
+  revision: 9,
 };
 
 const KEY = "nexu.settings.v1";
@@ -378,7 +378,11 @@ export async function loadSettings(): Promise<void> {
       // them and take the defaults through the merge.
       if (stored.fontWeight != null) stored.fontWeight = clampWeight(stored.fontWeight, DEFAULT_FONT_WEIGHT);
       if (stored.boldFontWeight != null) stored.boldFontWeight = clampWeight(stored.boldFontWeight, DEFAULT_BOLD_FONT_WEIGHT);
-      stored.revision = 8;
+      // Before revision 9 nothing used the agent integration setting and it
+      // was on by default, saved with every other setting: a saved value is
+      // no one's choice, and turning it on in Nexu now is.
+      if ((stored.revision ?? 1) < 9) delete stored.agentIntegration;
+      stored.revision = 9;
       settings.set(merge(defaultSettings, stored));
     }
   } catch {
