@@ -195,11 +195,12 @@ function Workspace() {
         const own = all.find((s) => s.id === id);
         if (own) {
           launchSeen = true;
-          for (const p of own.tabs.flatMap(tabPanes)) launchPanes.add(p);
+          if (launch?.command) for (const p of own.tabs.flatMap(tabPanes)) launchPanes.add(p);
         } else if (!launchSeen) return; // Not shown yet: keep it chosen rather than pick another.
         if (launchSeen) {
           if (launch?.command) {
-            if (launchPanes.size > 0 && ![...launchPanes].some((p) => paneInfo(p))) {
+            for (const p of launchPanes) if (!paneInfo(p)) launchPanes.delete(p);
+            if (launchPanes.size === 0) {
               launchState = "done";
               Nex.quit();
               return;

@@ -47,6 +47,8 @@ nsh run
 
 Open a tab with Ctrl+Shift+T (⌘T on macOS) and run `echo Nexu`. See Settings → Shortcuts for the active keymap, including Omarchy on Linux.
 
+Drag tabs to reorder them in the tab bar or sidebar. To move a running tab to another session, drag it onto the session name in the sidebar or right-click it and choose **Move to Session**. Moving the last tab leaves the original session empty and ready for a new tab.
+
 ## Find plugins
 
 **Settings → Plugins** combines the [Rex community registry](https://github.com/bedirhangull/rex-plugin-registry) and [rexplugins.dev](https://rexplugins.dev/). Each list stays available from its own cache when offline. Nexu enables **Install** only for supported plugins on your platform. Plugins can run commands as you, so install only those you trust.

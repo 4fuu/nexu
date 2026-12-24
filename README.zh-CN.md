@@ -47,6 +47,8 @@ nsh run
 
 按 Ctrl+Shift+T（macOS 上按 ⌘T）新建标签页，运行 `echo Nexu`，应看到 `Nexu`。当前快捷键可在 Settings → Shortcuts 查看，Linux 默认使用 Omarchy 键位。
 
+在标签栏或侧边栏拖动标签页即可排序。要把正在运行的标签页移到其他会话，拖到侧边栏的目标会话名称上，或右键选择 **Move to Session**。移走最后一个标签页后，原会话会保留，你仍可在其中新建标签页。
+
 ## 查找插件
 
 **Settings → Plugins** 汇总了 [Rex 社区插件库](https://github.com/bedirhangull/rex-plugin-registry)和 [rexplugins.dev](https://rexplugins.dev/) 的条目。两个列表分别缓存，离线也能浏览。只有当前平台支持的插件才会启用 **Install** 按钮。插件能以你的身份运行命令，请只安装你信任的插件。

@@ -80,6 +80,7 @@ function TabPill(props: { tab: TabInfo; index: number; step: number; onElement?:
   cleanup(registerTabTarget(dropKey, props.tab.id, () => el));
   cleanup(() => {
     cancelMeasure?.();
+    props.onElement?.(null);
     if (menuId != null) closeWindowMenuFor(windowId, menuId, "unmount");
   });
   const dropLit = () => tabDropKey() === dropKey;
@@ -363,6 +364,7 @@ export function Toolbar(props: { position?: "above" | "below" }) {
                   step={pillStep()}
                   onElement={(el) => {
                     if (el) pillEls.set(tab().id, el);
+                    else pillEls.delete(tab().id);
                   }}
                   onMeasure={measurePills}
                 />
