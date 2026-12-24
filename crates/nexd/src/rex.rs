@@ -212,13 +212,15 @@ fn named_block<'a>(more: &[&'a str], block: Option<&'a str>) -> Option<&'a str> 
 }
 
 fn block_json(block: Option<&str>) -> Json {
-    match block {
-        Some(b) => b
-            .parse::<u64>()
-            .map(Json::from)
-            .unwrap_or_else(|_| Json::String(b.to_owned())),
-        None => Json::Null,
-    }
+    let Some(b) = block else { return Json::Null };
+    let number = b.parse::<u64>().ok().or_else(|| {
+        let tail = b.strip_prefix("block:00000000-0000-4000-8000-")?;
+        if tail.len() != 12 || !tail.bytes().all(|c| c.is_ascii_hexdigit()) {
+            return None;
+        }
+        u64::from_str_radix(tail, 16).ok()
+    });
+    number.map(Json::from).unwrap_or_else(|| Json::String(b.to_owned()))
 }
 
 /// Reads a command line into the request for the app.

@@ -559,7 +559,11 @@ fn disabled_listener_falls_back_to_the_app_for_plain_send_and_capture() {
             let req: serde_json::Value = serde_json::from_str(&line).unwrap_or(serde_json::Value::Null);
             if let Some(host) = req["host"].as_str() {
                 let _ = tx.send(host.to_owned());
-                let value = if host == "block_text" { serde_json::json!("fallback text\n") } else { serde_json::Value::Null };
+                let value = match (host, req["params"]["block_id"].as_u64()) {
+                    ("block_text", Some(7)) => serde_json::json!("fallback text\n"),
+                    ("block_text", Some(10)) => serde_json::json!("pane ten\n"),
+                    _ => serde_json::Value::Null,
+                };
                 let _ = writeln!(stream.try_clone().unwrap(), "{}", serde_json::json!({ "value": value }));
             }
         }
@@ -585,9 +589,9 @@ fn disabled_listener_falls_back_to_the_app_for_plain_send_and_capture() {
     legacy["rex_listeners"] = serde_json::json!(["npipe://legacy-listener"]);
     let path = server.home.home.join("server.json");
     write_private(&path, &legacy.to_string());
-    let legacy_capture = server.home.rex(&["capture", "-b", "7"]);
+    let legacy_capture = server.home.rex(&["capture", "-b", "block:00000000-0000-4000-8000-00000000000a"]);
     write_private(&path, &server.endpoint.to_string());
-    assert_eq!(out_text(&legacy_capture).trim(), "fallback text");
+    assert_eq!(out_text(&legacy_capture).trim(), "pane ten");
 
     // A foreign REX_SERVER invalidates its REX_BLOCK: without -b the app is
     // not asked to touch this machine's 7; an explicit -b still targets 7.
