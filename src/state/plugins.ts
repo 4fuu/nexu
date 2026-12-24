@@ -11,7 +11,7 @@ import { homedir } from "os";
 import { Nex } from "nex-native";
 import * as A from "../nex/actions";
 import { currentSession, currentSessionId, currentTab, focusedPaneId, model, modelReceived, onPaneEvent, paneInfo, tabOfPane } from "../nex/client";
-import { layoutPanes, type PaneInfo, type SplitDirection, type TabInfo } from "../nex/types";
+import { layoutPanes, tabPanes, type PaneInfo, type SplitDirection, type TabInfo } from "../nex/types";
 import { catalogPlugin, type CatalogPlugin } from "./plugin-catalog";
 import { closeOverlay, openPalette, overlay } from "./ui";
 import { showToast } from "./toasts";
@@ -116,7 +116,7 @@ function watchEvents() {
   let panes = new Map<number, SeenPane>();
   const exitCodes = new Map<number, number>();
   onPaneEvent((e) => {
-    if (e.type === "exited") exitCodes.set(e.pane, e.code);
+    if (e.type === "exited" && panes.get(e.pane)?.exited === null) exitCodes.set(e.pane, e.code);
   });
   let sessions: Set<number> | null = null;
   let view = "";
@@ -125,29 +125,29 @@ function watchEvents() {
     // every session look new.
     if (!modelReceived()) return;
     const m = model();
+    const locations = new Map<number, { session_id: number; window_id: number | null }>();
+    for (const s of m.sessions) {
+      for (const t of s.tabs) {
+        for (const id of tabPanes(t)) locations.set(id, { session_id: s.id, window_id: t.id });
+      }
+      for (const id of s.hidden ?? []) locations.set(id, { session_id: s.id, window_id: null });
+    }
     const next = new Map<number, SeenPane>();
     for (const p of m.panes) {
       const now = { title: p.title, cwd: p.cwd, program: p.program, pid: p.pid, exited: p.exited };
-      const where = tabOfPane(p.id);
-      const ctx = { session_id: sessionOfPane(p.id)?.id ?? null, window_id: where?.tab.id ?? null, block_id: p.id };
-      next.set(p.id, { ...now, session_id: ctx.session_id, window_id: ctx.window_id });
+      const where = locations.get(p.id) ?? { session_id: null, window_id: null };
+      next.set(p.id, { ...now, ...where });
       const was = panes.get(p.id);
       if (!was) continue;
-      if (
-        was.title === now.title &&
-        was.cwd === now.cwd &&
-        was.program === now.program &&
-        was.pid === now.pid &&
-        was.exited === now.exited
-      )
-        continue;
       const processChanged = was.program !== now.program || was.pid !== now.pid || was.exited !== now.exited;
-      if (processChanged) Nex.pluginEvent("terminal.process_changed", ctx, { foreground: foregroundOf(p) });
+      if (!processChanged && was.title === now.title && was.cwd === now.cwd) continue;
+      const ctx = { ...where, block_id: p.id };
+      const owner = { pid: livePid(now) };
+      if (processChanged) Nex.pluginEvent("terminal.process_changed", ctx, { foreground: foregroundOf(p, owner.pid) });
       if (was.exited === null && now.exited !== null) {
         Nex.pluginEvent("terminal.child_exited", ctx, childExit(now.exited));
         exitCodes.delete(p.id);
       }
-      const owner = { pid: livePid(now) };
       if (was.title !== now.title) Nex.pluginEvent("terminal.title_changed", ctx, { title: now.title, owner });
       if (was.cwd !== now.cwd) Nex.pluginEvent("terminal.pwd_changed", ctx, { pwd: now.cwd, owner });
     }
@@ -427,9 +427,9 @@ function livePid(info: { pid: number | null; exited: number | null }) {
   return Nex.hasChildren(info.pid) ? null : info.pid;
 }
 
-function foregroundOf(info: PaneInfo) {
+function foregroundOf(info: PaneInfo, pid = livePid(info)) {
   if (info.exited !== null) return null;
-  return { cwd: info.cwd, command: info.program, name: baseName(info.program ?? ""), pid: livePid(info) };
+  return { cwd: info.cwd, command: info.program, name: baseName(info.program ?? ""), pid };
 }
 
 function foreground(id: number) {
