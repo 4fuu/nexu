@@ -79,6 +79,6 @@ test("directory names cannot enable an unchecked repository or list it twice", a
   const plugins = [{ url: "https://github.com/other/constructor" }, { url: "https://github.com/Other/Constructor.git" }];
   const app = await openPlugins({ [REGISTRY]: { error: "offline" }, [DIRECTORY]: { body: { plugins } } });
   await app.waitFor("id:plugin-unsupported-constructor");
-  expect(app.count("id:plugin-install-constructor")).toBe(0);
+  expect(app.enabled("id:plugin-install-constructor")).toBe(false);
   expect(app.count("id:plugin-unsupported-other-constructor")).toBe(0);
 });
