@@ -145,21 +145,27 @@ fn write_json(path: &Path, value: &Json) -> Result<(), String> {
     };
     let name = target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let tmp = dir.join(format!(".{name}.nexu-{}-{}", std::process::id(), crate::server::random_token()));
+    #[cfg(windows)]
+    let existed = old.is_some();
     let written = (|| {
         use std::io::Write;
-        let mut options = std::fs::OpenOptions::new();
-        options.write(true).create_new(true);
         #[cfg(unix)]
-        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-        let mut file = options.open(&tmp)?;
+        let mut file = {
+            let mut options = std::fs::OpenOptions::new();
+            options.write(true).create_new(true);
+            std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+            options.open(&tmp)?
+        };
+        #[cfg(windows)]
+        let mut file = create_temp_private(&tmp, existed.then_some(target.as_path()))?;
         file.write_all(text.as_bytes())?;
         file.sync_all()?;
+        drop(file);
+        std::fs::rename(&tmp, &target)?;
         if let Some(p) = old {
-            std::fs::set_permissions(&tmp, p)?;
-            #[cfg(windows)]
-            copy_dacl(&target, &tmp)?;
+            std::fs::set_permissions(&target, p)?;
         }
-        std::fs::rename(&tmp, &target)
+        Ok::<(), std::io::Error>(())
     })();
     if let Err(e) = written {
         let _ = std::fs::remove_file(&tmp);
@@ -311,54 +317,95 @@ pub fn setup(home: &Path) -> Result<Vec<String>, String> {
     if errors.is_empty() { Ok(changed) } else { Err(errors.join("\n")) }
 }
 
-/// Windows replaces a file by renaming a new one over it, which would take
-/// the directory's inherited permissions instead of the file's own. Copy the
-/// old file's DACL to the replacement first so no access is widened.
+/// Creates the replacement file with the original file's DACL and protected
+/// inheritance state applied at creation, and with no sharing while it is
+/// being written. A later ACL copy would leave a window where the directory's
+/// wider permissions apply, and a handle opened then would keep its access.
 #[cfg(windows)]
-fn copy_dacl(from: &Path, to: &Path) -> std::io::Result<()> {
+fn create_temp_private(tmp: &Path, original: Option<&Path>) -> std::io::Result<std::fs::File> {
     use std::os::windows::ffi::OsStrExt;
-    use windows_sys::Win32::Foundation::{ERROR_INSUFFICIENT_BUFFER, GetLastError};
+    use std::os::windows::io::{FromRawHandle, RawHandle};
+    use windows_sys::Win32::Foundation::{GENERIC_WRITE, LocalFree, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::Security::Authorization::{GetNamedSecurityInfoW, SE_FILE_OBJECT};
     use windows_sys::Win32::Security::{
-        DACL_SECURITY_INFORMATION, GetFileSecurityW, PSECURITY_DESCRIPTOR, SetFileSecurityW,
+        DACL_SECURITY_INFORMATION, GetSecurityDescriptorControl, PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES,
+        SE_DACL_PROTECTED, SetSecurityDescriptorControl,
     };
+    use windows_sys::Win32::Storage::FileSystem::{CREATE_NEW, CreateFileW, FILE_ATTRIBUTE_NORMAL};
     fn wide(path: &Path) -> Vec<u16> {
         path.as_os_str().encode_wide().chain(std::iter::once(0)).collect()
     }
-    let from = wide(from);
-    let to = wide(to);
-    let mut needed = 0u32;
-    // SAFETY: a null descriptor with length 0 asks for the required size.
-    let ok = unsafe { GetFileSecurityW(from.as_ptr(), DACL_SECURITY_INFORMATION, std::ptr::null_mut(), 0, &mut needed) };
-    if ok == 0 {
-        // SAFETY: read immediately after the failed call.
-        let err = unsafe { GetLastError() };
-        if err != ERROR_INSUFFICIENT_BUFFER {
-            return Err(std::io::Error::from_raw_os_error(err as i32));
+    let mut sa = SECURITY_ATTRIBUTES {
+        nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
+        lpSecurityDescriptor: std::ptr::null_mut(),
+        bInheritHandle: 0,
+    };
+    let mut descriptor: PSECURITY_DESCRIPTOR = std::ptr::null_mut();
+    if let Some(original) = original {
+        let from = wide(original);
+        // SAFETY: all out pointers are valid; `descriptor` is freed below.
+        let status = unsafe {
+            GetNamedSecurityInfoW(
+                from.as_ptr(),
+                SE_FILE_OBJECT,
+                DACL_SECURITY_INFORMATION,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                &mut descriptor,
+            )
+        };
+        if status != 0 {
+            return Err(std::io::Error::from_raw_os_error(status as i32));
         }
+        let mut control = 0u16;
+        let mut revision = 0u32;
+        // SAFETY: `descriptor` was returned by GetNamedSecurityInfoW.
+        if unsafe { GetSecurityDescriptorControl(descriptor, &mut control, &mut revision) } == 0 {
+            // SAFETY: `descriptor` is ours from GetNamedSecurityInfoW.
+            unsafe { LocalFree(descriptor) };
+            return Err(std::io::Error::last_os_error());
+        }
+        let protected = if control & SE_DACL_PROTECTED != 0 { SE_DACL_PROTECTED } else { 0 };
+        // SAFETY: `descriptor` is a valid writable security descriptor.
+        if unsafe { SetSecurityDescriptorControl(descriptor, SE_DACL_PROTECTED, protected) } == 0 {
+            // SAFETY: `descriptor` is ours from GetNamedSecurityInfoW.
+            unsafe { LocalFree(descriptor) };
+            return Err(std::io::Error::last_os_error());
+        }
+        sa.lpSecurityDescriptor = descriptor;
     }
-    if needed == 0 {
-        return Ok(());
-    }
-    let mut buf = vec![0u64; (needed as usize).div_ceil(8)];
-    // SAFETY: `buf` is writable and at least `needed` bytes; the call fills
-    // it with the file's self-relative security descriptor.
-    if unsafe {
-        GetFileSecurityW(
-            from.as_ptr(),
-            DACL_SECURITY_INFORMATION,
-            buf.as_mut_ptr() as PSECURITY_DESCRIPTOR,
-            needed,
-            &mut needed,
+    let path = wide(tmp);
+    let sa_ptr = if descriptor.is_null() { std::ptr::null() } else { &sa };
+    // SAFETY: `path` is NUL-terminated, `sa_ptr` is null or points to our
+    // live security descriptor, and share mode 0 excludes readers until done.
+    let handle = unsafe {
+        CreateFileW(
+            path.as_ptr(),
+            GENERIC_WRITE,
+            0,
+            sa_ptr,
+            CREATE_NEW,
+            FILE_ATTRIBUTE_NORMAL,
+            std::ptr::null_mut(),
         )
-    } == 0
-    {
-        return Err(std::io::Error::last_os_error());
+    };
+    let error = if handle == INVALID_HANDLE_VALUE {
+        Some(std::io::Error::last_os_error())
+    } else {
+        None
+    };
+    if !descriptor.is_null() {
+        // SAFETY: `descriptor` is ours from GetNamedSecurityInfoW.
+        unsafe { LocalFree(descriptor) };
     }
-    // SAFETY: both paths are NUL-terminated and `buf` holds a valid descriptor.
-    if unsafe { SetFileSecurityW(to.as_ptr(), DACL_SECURITY_INFORMATION, buf.as_ptr() as PSECURITY_DESCRIPTOR) } == 0 {
-        return Err(std::io::Error::last_os_error());
+    if let Some(e) = error {
+        return Err(e);
     }
-    Ok(())
+    // SAFETY: the handle was just returned by CreateFileW and its ownership
+    // transfers to the File.
+    Ok(unsafe { std::fs::File::from_raw_handle(handle as RawHandle) })
 }
 
 fn add_hook(settings: &mut Json, agent: &str) -> Result<(), String> {
@@ -504,7 +551,7 @@ mod tests {
     fn remove_keeps_the_users_hooks_beside_ours() {
         let home = TempHome::new("mixed");
         std::fs::create_dir_all(home.0.join(".claude")).unwrap();
-        let ours = hook_json("claude", false);
+        let ours = hook_json("claude", cfg!(windows));
         let mut both = ours.clone();
         both["description"] = json!("user edited this one");
         settings_with(&home.0, &[json!({ "hooks": [json!({ "type": "command", "command": "mine.sh" }), ours] }), json!({ "hooks": [both] })]);
@@ -531,7 +578,7 @@ mod tests {
         let home = TempHome::new("rexbeside");
         std::fs::create_dir_all(home.0.join(".claude")).unwrap();
         let rex = json!({ "type": "command", "command": "/bin/sh -c 'rex __internal session-start --agent claude 2>/dev/null || true'", "timeout": 5 });
-        let ours = hook_json("claude", false);
+        let ours = hook_json("claude", cfg!(windows));
         settings_with(&home.0, &[json!({ "hooks": [rex, ours] })]);
         remove(&home.0).unwrap();
         let settings: Json =
@@ -573,7 +620,7 @@ mod tests {
         let skill = SKILL.to_owned() + "\nA line the user added.\n";
         std::fs::create_dir_all(home.0.join(".claude/skills/rex")).unwrap();
         std::fs::write(home.0.join(".claude/skills/rex/SKILL.md"), &skill).unwrap();
-        let mut edited = hook_json("claude", false);
+        let mut edited = hook_json("claude", cfg!(windows));
         edited["timeout"] = json!(30);
         settings_with(&home.0, &[json!({ "hooks": [edited] })]);
         let before = std::fs::read_to_string(home.0.join(".claude/settings.json")).unwrap();
@@ -808,12 +855,65 @@ mod tests {
     }
 
     #[cfg(windows)]
+    fn dacl_facts(path: &Path) -> (bool, Vec<u8>) {
+        use std::os::windows::ffi::OsStrExt;
+        use windows_sys::Win32::Foundation::LocalFree;
+        use windows_sys::Win32::Security::Authorization::{GetNamedSecurityInfoW, SE_FILE_OBJECT};
+        use windows_sys::Win32::Security::{
+            ACL, DACL_SECURITY_INFORMATION, GetSecurityDescriptorControl, GetSecurityDescriptorDacl,
+            PSECURITY_DESCRIPTOR, SE_DACL_PROTECTED,
+        };
+        let wide: Vec<u16> = path.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+        let mut descriptor: PSECURITY_DESCRIPTOR = std::ptr::null_mut();
+        // SAFETY: `wide` is NUL-terminated and `descriptor` is freed below.
+        let status = unsafe {
+            GetNamedSecurityInfoW(
+                wide.as_ptr(),
+                SE_FILE_OBJECT,
+                DACL_SECURITY_INFORMATION,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                &mut descriptor,
+            )
+        };
+        assert_eq!(status, 0, "GetNamedSecurityInfoW failed for {}", path.display());
+        let mut control = 0u16;
+        let mut revision = 0u32;
+        // SAFETY: `descriptor` is valid and freed below.
+        assert_ne!(unsafe { GetSecurityDescriptorControl(descriptor, &mut control, &mut revision) }, 0);
+        let mut present = 0i32;
+        let mut dacl: *mut ACL = std::ptr::null_mut();
+        let mut defaulted = 0i32;
+        // SAFETY: `descriptor` is valid and out pointers are locals.
+        assert_ne!(unsafe { GetSecurityDescriptorDacl(descriptor, &mut present, &mut dacl, &mut defaulted) }, 0);
+        let bytes = if present != 0 && !dacl.is_null() {
+            // SAFETY: `dacl` points into `descriptor` and has `AclSize` bytes.
+            unsafe { std::slice::from_raw_parts(dacl as *const u8, (*dacl).AclSize as usize).to_vec() }
+        } else {
+            Vec::new()
+        };
+        // SAFETY: `descriptor` came from GetNamedSecurityInfoW.
+        unsafe { LocalFree(descriptor) };
+        (control & SE_DACL_PROTECTED != 0, bytes)
+    }
+
+    #[cfg(windows)]
+    fn dacl_protected(path: &Path) -> bool {
+        dacl_facts(path).0
+    }
+
+    #[cfg(windows)]
     #[test]
     fn replacing_a_settings_file_keeps_its_windows_acl() {
         let home = TempHome::new("acl");
         std::fs::create_dir_all(home.0.join(".claude")).unwrap();
+        std::fs::create_dir_all(home.0.join(".codex")).unwrap();
         let settings = home.0.join(".claude/settings.json");
         std::fs::write(&settings, r#"{"model":"opus"}"#).unwrap();
+        let hooks = home.0.join(".codex/hooks.json");
+        std::fs::write(&hooks, "{}\n").unwrap();
         let user = std::env::var("USERNAME").unwrap();
         let grant = format!("{user}:F");
         let _ = run_icacls(|c| {
@@ -823,9 +923,25 @@ mod tests {
             c.arg(path);
         });
         let before = acl(&settings);
+        assert!(dacl_protected(&settings), "icacls should have protected the DACL");
+        let hooks_protected = dacl_protected(&hooks);
+
+        // The temporary file gets the original DACL and protected state at
+        // creation, with no copy after writing.
+        let temp = home.0.join(".claude/settings.json.tmp-check");
+        let file = create_temp_private(&temp, Some(&settings)).unwrap();
+        drop(file);
+        assert_eq!(dacl_facts(&temp), dacl_facts(&settings));
+        assert!(dacl_protected(&temp), "creation should keep the protected DACL");
+        std::fs::remove_file(&temp).unwrap();
+
         setup(&home.0).unwrap();
         assert_eq!(acl(&settings), before);
+        assert!(dacl_protected(&settings));
+        assert_eq!(dacl_protected(&hooks), hooks_protected);
         remove(&home.0).unwrap();
         assert_eq!(acl(&settings), before);
+        assert!(dacl_protected(&settings));
+        assert_eq!(dacl_protected(&hooks), hooks_protected);
     }
 }

@@ -97,10 +97,11 @@ fn run(args: Vec<String>) -> Result<(), Fail> {
     // the server has no Rex listener to reach (NEXU_REX_LISTEN=none, or an
     // older server). An explicit endpoint that fails never retries through
     // the app.
+    let my_block = crate::agent::app_my_block();
     let through_app = matches!(words.first().map(String::as_str), Some("send" | "capture"))
         && !crate::agent::has_endpoint(server.clone());
     if through_app {
-        let request = match crate::agent::app_ask(&words, std::env::var("REX_BLOCK").ok())? {
+        let request = match crate::agent::app_ask(&words, my_block.clone())? {
             None => return Ok(()),
             Some(crate::agent::AppAsk::Send { block, text }) => {
                 json!({ "host": "send_text", "params": { "block_id": block_json(Some(&block)), "text": text } })
@@ -123,7 +124,7 @@ fn run(args: Vec<String>) -> Result<(), Fail> {
         let code = crate::agent::run(&words, server, json)?;
         std::process::exit(code);
     }
-    let ask = parse(&args, std::env::var("REX_BLOCK").ok().as_deref(), &|p| {
+    let ask = parse(&args, my_block.as_deref(), &|p| {
         std::fs::read_to_string(p).ok()
     })?;
     let answer = send(&ask.request)?;
