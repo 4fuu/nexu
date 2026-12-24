@@ -93,6 +93,9 @@ pub struct Status {
     pub skill: bool,
     /// `None`: the agent has no hooks file to add one to.
     pub hook: Option<bool>,
+    /// A Nexu hook written for another operating system is present and no
+    /// hook that runs here is. It is left in place and reported, not removed.
+    pub incompatible: bool,
 }
 
 impl Status {
@@ -153,6 +156,8 @@ fn write_json(path: &Path, value: &Json) -> Result<(), String> {
         file.sync_all()?;
         if let Some(p) = old {
             std::fs::set_permissions(&tmp, p)?;
+            #[cfg(windows)]
+            copy_dacl(&target, &tmp)?;
         }
         std::fs::rename(&tmp, &target)
     })();
@@ -175,15 +180,21 @@ fn hook_json(agent: &str, windows: bool) -> Json {
     hook
 }
 
-/// An exact hook Nexu writes, on either platform (settings may live in a
-/// dotfiles repository shared between systems). Any edit by the user makes
-/// it theirs, and removal leaves it alone.
-fn is_nexu_hook(hook: &Json, agent: &str) -> bool {
-    *hook == hook_json(agent, false) || *hook == hook_json(agent, true)
+/// An exact hook Nexu writes on `windows`  Any edit by the user makes it
+/// theirs, and removal leaves it alone.
+fn is_nexu_hook_for(hook: &Json, agent: &str, windows: bool) -> bool {
+    *hook == hook_json(agent, windows)
 }
 
-fn is_ours(entry: &Json, agent: &str) -> bool {
-    entry["hooks"].as_array().is_some_and(|hooks| hooks.iter().any(|h| is_nexu_hook(h, agent)))
+/// Only the hook Nexu wrote for this system can be removed here. A hook for
+/// another system (settings may live in a dotfiles repository shared between
+/// systems) is kept and reported as incompatible.
+fn is_nexu_hook_here(hook: &Json, agent: &str) -> bool {
+    is_nexu_hook_for(hook, agent, cfg!(windows))
+}
+
+fn is_nexu_hook_other(hook: &Json, agent: &str) -> bool {
+    is_nexu_hook_for(hook, agent, !cfg!(windows))
 }
 
 fn has_any_hook_entry(entry: &Json) -> bool {
@@ -196,6 +207,31 @@ fn has_hook(settings: &Json) -> bool {
         .is_some_and(|entries| entries.iter().any(has_any_hook_entry))
 }
 
+/// `(any rex hook present, only another system's Nexu hook present)`.
+fn hook_compatibility(settings: &Json, agent: &str) -> (bool, bool) {
+    let mut any = false;
+    let mut other = false;
+    let mut runs_here = false;
+    if let Some(entries) = settings["hooks"]["SessionStart"].as_array() {
+        for entry in entries {
+            if let Some(hooks) = entry["hooks"].as_array() {
+                for hook in hooks {
+                    if !is_any_rex_hook(hook) {
+                        continue;
+                    }
+                    any = true;
+                    if is_nexu_hook_other(hook, agent) {
+                        other = true;
+                    } else {
+                        runs_here = true;
+                    }
+                }
+            }
+        }
+    }
+    (any, other && !runs_here)
+}
+
 fn has_skill(path: &Path) -> bool {
     std::fs::read_to_string(path).is_ok_and(|t| t.contains("rex __internal skill"))
 }
@@ -203,11 +239,26 @@ fn has_skill(path: &Path) -> bool {
 pub fn status(home: &Path) -> Vec<Status> {
     places(home)
         .into_iter()
-        .map(|p| Status {
-            agent: p.agent,
-            name: p.name,
-            skill: has_skill(&p.skill),
-            hook: p.hook.as_ref().map(|(file, _)| read_json(file).ok().flatten().is_some_and(|s| has_hook(&s))),
+        .map(|p| {
+            let (hook, incompatible) = match &p.hook {
+                Some((file, agent)) if file.parent().is_some_and(Path::is_dir) => match read_json(file) {
+                    Ok(Some(settings)) => {
+                        let (any, incompatible) = hook_compatibility(&settings, agent);
+                        (Some(any), incompatible)
+                    }
+                    Ok(None) => (Some(false), false),
+                    Err(_) => (Some(false), false),
+                },
+                Some(_) => (None, false),
+                None => (None, false),
+            };
+            Status {
+                agent: p.agent,
+                name: p.name,
+                skill: has_skill(&p.skill),
+                hook,
+                incompatible,
+            }
         })
         .collect()
 }
@@ -260,6 +311,56 @@ pub fn setup(home: &Path) -> Result<Vec<String>, String> {
     if errors.is_empty() { Ok(changed) } else { Err(errors.join("\n")) }
 }
 
+/// Windows replaces a file by renaming a new one over it, which would take
+/// the directory's inherited permissions instead of the file's own. Copy the
+/// old file's DACL to the replacement first so no access is widened.
+#[cfg(windows)]
+fn copy_dacl(from: &Path, to: &Path) -> std::io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Foundation::{ERROR_INSUFFICIENT_BUFFER, GetLastError};
+    use windows_sys::Win32::Security::{
+        DACL_SECURITY_INFORMATION, GetFileSecurityW, PSECURITY_DESCRIPTOR, SetFileSecurityW,
+    };
+    fn wide(path: &Path) -> Vec<u16> {
+        path.as_os_str().encode_wide().chain(std::iter::once(0)).collect()
+    }
+    let from = wide(from);
+    let to = wide(to);
+    let mut needed = 0u32;
+    // SAFETY: a null descriptor with length 0 asks for the required size.
+    let ok = unsafe { GetFileSecurityW(from.as_ptr(), DACL_SECURITY_INFORMATION, std::ptr::null_mut(), 0, &mut needed) };
+    if ok == 0 {
+        // SAFETY: read immediately after the failed call.
+        let err = unsafe { GetLastError() };
+        if err != ERROR_INSUFFICIENT_BUFFER {
+            return Err(std::io::Error::from_raw_os_error(err as i32));
+        }
+    }
+    if needed == 0 {
+        return Ok(());
+    }
+    let mut buf = vec![0u64; (needed as usize).div_ceil(8)];
+    // SAFETY: `buf` is writable and at least `needed` bytes; the call fills
+    // it with the file's self-relative security descriptor.
+    if unsafe {
+        GetFileSecurityW(
+            from.as_ptr(),
+            DACL_SECURITY_INFORMATION,
+            buf.as_mut_ptr() as PSECURITY_DESCRIPTOR,
+            needed,
+            &mut needed,
+        )
+    } == 0
+    {
+        return Err(std::io::Error::last_os_error());
+    }
+    // SAFETY: both paths are NUL-terminated and `buf` holds a valid descriptor.
+    if unsafe { SetFileSecurityW(to.as_ptr(), DACL_SECURITY_INFORMATION, buf.as_ptr() as PSECURITY_DESCRIPTOR) } == 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(())
+}
+
 fn add_hook(settings: &mut Json, agent: &str) -> Result<(), String> {
     let root = settings.as_object_mut().ok_or("its top level isn't an object")?;
     let hooks = root.entry("hooks").or_insert_with(|| Json::Object(Map::new()));
@@ -276,7 +377,8 @@ pub fn remove(home: &Path) -> Result<Vec<String>, String> {
     let mut changed = Vec::new();
     let mut errors = Vec::new();
     for p in places(home) {
-        if std::fs::read_to_string(&p.skill).is_ok_and(|t| t == SKILL) {
+        let regular = std::fs::symlink_metadata(&p.skill).is_ok_and(|m| m.file_type().is_file());
+        if regular && std::fs::read_to_string(&p.skill).is_ok_and(|t| t == SKILL) {
             match std::fs::remove_file(&p.skill) {
                 Ok(()) => {
                     if let Some(dir) = p.skill.parent() {
@@ -289,19 +391,38 @@ pub fn remove(home: &Path) -> Result<Vec<String>, String> {
         }
         if let Some((file, agent)) = &p.hook {
             match read_json(file) {
-                Ok(Some(mut settings)) if has_hook(&settings) => {
+                Ok(Some(mut settings)) => {
                     let mut removed_any = false;
-                    if let Some(start) = settings["hooks"]["SessionStart"].as_array_mut() {
-                        for entry in start.iter_mut() {
-                            if let Some(hooks) = entry["hooks"].as_array_mut() {
+                    if let Some(start) = settings
+                        .get_mut("hooks")
+                        .and_then(|h| h.get_mut("SessionStart"))
+                        .and_then(Json::as_array_mut)
+                    {
+                        let entries = std::mem::take(start);
+                        let mut kept = Vec::with_capacity(entries.len());
+                        let mut removed = false;
+                        for mut entry in entries {
+                            let mut drop_entry = false;
+                            if let Some(obj) = entry.as_object_mut()
+                                && let Some(hooks) = obj.get_mut("hooks").and_then(Json::as_array_mut)
+                            {
                                 let before = hooks.len();
-                                hooks.retain(|h| !is_nexu_hook(h, agent));
-                                removed_any |= hooks.len() != before;
+                                hooks.retain(|h| !is_nexu_hook_here(h, agent));
+                                if hooks.len() != before {
+                                    removed = true;
+                                    // Remove a group only if it was ours alone:
+                                    // matcher and unknown fields are kept.
+                                    drop_entry = hooks.is_empty() && obj.len() == 1;
+                                }
+                            }
+                            if !drop_entry {
+                                kept.push(entry);
                             }
                         }
-                        // An entry a user put our hook in goes only when
-                        // nothing of theirs is left in it.
-                        start.retain(|e| !is_ours(e, agent) && e["hooks"].as_array().is_none_or(|h| !h.is_empty()));
+                        if removed {
+                            *start = kept;
+                            removed_any = true;
+                        }
                     }
                     if removed_any {
                         match write_json(file, &settings) {
@@ -310,7 +431,7 @@ pub fn remove(home: &Path) -> Result<Vec<String>, String> {
                         }
                     }
                 }
-                Ok(_) => {}
+                Ok(None) => {}
                 Err(e) => errors.push(e),
             }
         }
@@ -474,7 +595,7 @@ mod tests {
         }
         let codex = hook_json("codex", cfg!(windows));
         assert_eq!(codex["statusMessage"], "Loading terminal context");
-        assert!(is_nexu_hook(&hook_json("claude", !cfg!(windows)), "claude"));
+        assert!(is_nexu_hook_for(&hook_json("claude", !cfg!(windows)), "claude", !cfg!(windows)));
         assert!(is_any_rex_hook(&json!({ "command": "rex __internal session-start --agent x" })));
     }
 
@@ -501,6 +622,8 @@ mod tests {
         let err = remove(&home.0).unwrap_err();
         assert!(err.contains("hooks.json is not valid JSON"), "{err}");
         assert_eq!(std::fs::read_to_string(home.0.join(".codex/hooks.json")).unwrap(), "{ not json");
+        // The part of a failed setup that Nexu did write can still be removed.
+        assert!(!home.0.join(".agents/skills/rex/SKILL.md").exists());
     }
 
     #[cfg(unix)]
@@ -574,5 +697,135 @@ mod tests {
         let path = home.join(".claude/settings.json");
         let settings = json!({ "hooks": { "SessionStart": entries } });
         std::fs::write(&path, serde_json::to_string(&settings).unwrap()).unwrap();
+    }
+
+    #[test]
+    fn status_without_codex_is_installed_and_has_no_missing_hook() {
+        let home = TempHome::new("nocodex");
+        std::fs::create_dir_all(home.0.join(".claude")).unwrap();
+        setup(&home.0).unwrap();
+        let st = status(&home.0);
+        assert_eq!(st[1].hook, None, "an absent ~/.codex has no hook file to miss");
+        assert!(st.iter().all(Status::installed), "{st:?}");
+        assert!(!home.0.join(".codex").exists());
+
+        // Installing Codex later leaves its hook missing until the next setup.
+        std::fs::create_dir_all(home.0.join(".codex")).unwrap();
+        let st = status(&home.0);
+        assert_eq!(st[1].hook, Some(false));
+        assert!(!st[1].installed());
+        assert_eq!(setup(&home.0).unwrap().len(), 1);
+        assert!(status(&home.0).iter().all(Status::installed));
+    }
+
+    #[test]
+    fn remove_leaves_unrelated_empty_entries_matchers_and_unknown_fields() {
+        let home = TempHome::new("structures");
+        std::fs::create_dir_all(home.0.join(".claude")).unwrap();
+        let ours = hook_json("claude", cfg!(windows));
+        let user = json!({ "type": "command", "command": "mine.sh" });
+        let entries = vec![
+            json!({ "hooks": [] }),
+            json!("not an object"),
+            json!(42),
+            json!({ "matcher": "empty", "hooks": [] }),
+            json!({ "matcher": "keep", "hooks": [], "extra": { "keep": true } }),
+            json!({ "matcher": "mixed", "hooks": [user.clone(), ours.clone()], "extra": 1 }),
+            json!({ "matcher": "only-ours", "hooks": [ours.clone()], "extra": { "x": 1 } }),
+            json!({ "hooks": [ours.clone()] }),
+        ];
+        settings_with(&home.0, &entries);
+        remove(&home.0).unwrap();
+        let settings: Json =
+            serde_json::from_str(&std::fs::read_to_string(home.0.join(".claude/settings.json")).unwrap()).unwrap();
+        let start = settings["hooks"]["SessionStart"].as_array().unwrap();
+        assert_eq!(start.len(), 7, "{start:?}");
+        assert_eq!(start[0], json!({ "hooks": [] }));
+        assert_eq!(start[1], json!("not an object"));
+        assert_eq!(start[2], json!(42));
+        assert_eq!(start[3], json!({ "matcher": "empty", "hooks": [] }));
+        assert_eq!(start[4], json!({ "matcher": "keep", "hooks": [], "extra": { "keep": true } }));
+        assert_eq!(start[5]["matcher"], "mixed");
+        assert_eq!(start[5]["extra"], 1);
+        assert_eq!(start[5]["hooks"], json!([user]));
+        assert_eq!(start[6]["matcher"], "only-ours");
+        assert_eq!(start[6]["hooks"], json!([]));
+        assert_eq!(start[6]["extra"], json!({ "x": 1 }));
+    }
+
+    #[test]
+    fn remove_keeps_a_hook_written_for_another_system_and_reports_it() {
+        let home = TempHome::new("otherplatform");
+        std::fs::create_dir_all(home.0.join(".claude")).unwrap();
+        let other = hook_json("claude", !cfg!(windows));
+        settings_with(&home.0, &[json!({ "hooks": [other] })]);
+        let before = std::fs::read_to_string(home.0.join(".claude/settings.json")).unwrap();
+        let st = status(&home.0);
+        assert!(st[0].incompatible, "{st:?}");
+        assert_eq!(st[0].hook, Some(true), "{st:?}");
+        assert!(remove(&home.0).unwrap().is_empty());
+        assert_eq!(std::fs::read_to_string(home.0.join(".claude/settings.json")).unwrap(), before);
+        // Setup also leaves the shared template alone.
+        let _ = setup(&home.0);
+        assert_eq!(std::fs::read_to_string(home.0.join(".claude/settings.json")).unwrap(), before);
+        assert!(status(&home.0)[0].incompatible);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn remove_keeps_a_skill_link_pointing_outside() {
+        let home = TempHome::new("skilllink");
+        std::fs::create_dir_all(home.0.join(".claude/skills/rex")).unwrap();
+        std::fs::create_dir_all(home.0.join("dotfiles")).unwrap();
+        let real = home.0.join("dotfiles/SKILL.md");
+        std::fs::write(&real, SKILL).unwrap();
+        let link = home.0.join(".claude/skills/rex/SKILL.md");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        remove(&home.0).unwrap();
+        assert!(std::fs::symlink_metadata(&link).unwrap().file_type().is_symlink());
+        assert_eq!(std::fs::read_to_string(&real).unwrap(), SKILL);
+    }
+
+    #[cfg(windows)]
+    fn run_icacls(build: impl FnOnce(&mut std::process::Command)) -> String {
+        use std::process::{Command, Stdio};
+        use std::time::{Duration, Instant};
+        let mut cmd = Command::new("icacls");
+        build(&mut cmd);
+        cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        let mut child = cmd.spawn().unwrap();
+        let deadline = Instant::now() + Duration::from_secs(15);
+        loop {
+            if matches!(child.try_wait(), Ok(Some(_))) {
+                break;
+            }
+            assert!(Instant::now() < deadline, "icacls timed out");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let out = child.wait_with_output().unwrap();
+        assert!(out.status.success(), "icacls failed: {}", String::from_utf8_lossy(&out.stderr));
+        String::from_utf8_lossy(&out.stdout).replace('\r', "")
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn replacing_a_settings_file_keeps_its_windows_acl() {
+        let home = TempHome::new("acl");
+        std::fs::create_dir_all(home.0.join(".claude")).unwrap();
+        let settings = home.0.join(".claude/settings.json");
+        std::fs::write(&settings, r#"{"model":"opus"}"#).unwrap();
+        let user = std::env::var("USERNAME").unwrap();
+        let grant = format!("{user}:F");
+        let _ = run_icacls(|c| {
+            c.arg(&settings).args(["/inheritance:r", "/grant:r", &grant]);
+        });
+        let acl = |path: &Path| run_icacls(|c| {
+            c.arg(path);
+        });
+        let before = acl(&settings);
+        setup(&home.0).unwrap();
+        assert_eq!(acl(&settings), before);
+        remove(&home.0).unwrap();
+        assert_eq!(acl(&settings), before);
     }
 }

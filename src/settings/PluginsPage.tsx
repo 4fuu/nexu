@@ -3,8 +3,9 @@
 // Nothing here needs a terminal or init.lua (which still works, as in Rex).
 
 import { cleanup, computed, effect, openUrl, signal, untracked, View } from "nsh";
-import { agentsInstalled, setAgentIntegration } from "../state/agents";
+import { agentsIncompatible, setAgentIntegration } from "../state/agents";
 import { pluginCommands } from "../state/commands";
+import { settings } from "../state/settings";
 import { catalog, catalogPlugin, loadRegistry, type CatalogPlugin, type PluginField } from "../state/plugin-catalog";
 import {
   checkPlugins,
@@ -77,8 +78,19 @@ export function PluginsPage() {
             testID="agent-integration"
             first
             label="Integrate with available agents"
-            description="Installs a rex skill and session hooks for supported agents."
-            control={<Switch label="Integrate with available agents" checked={agentsInstalled()} onChange={(v) => setAgentIntegration(v)} />}
+            description={
+              agentsIncompatible().length
+                ? `Hooks for another system are left in place: ${agentsIncompatible().join(", ")}.`
+                : "Installs a rex skill and session hooks for supported agents."
+            }
+            control={
+              <Switch
+                testID="agent-integration-switch"
+                label="Integrate with available agents"
+                checked={settings().agentIntegration}
+                onChange={(v) => setAgentIntegration(v)}
+              />
+            }
           />
         </Card>
       </Section>

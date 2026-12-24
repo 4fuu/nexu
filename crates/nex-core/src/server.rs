@@ -1951,6 +1951,7 @@ pub fn start(mut config: ServerConfig) -> io::Result<ServerHandle> {
     // Publish after the Rex listener and before the first pane, so its `rex`
     // command validates `REX_SERVER` against this server's own endpoint.
     if publish {
+        let _ = rex_command_dir();
         paths::write_endpoint(&endpoint)?;
     }
     if initial {

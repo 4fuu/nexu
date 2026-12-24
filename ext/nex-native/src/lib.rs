@@ -312,12 +312,19 @@ impl Nex {
 
     /// Teaches coding agents to use `rex` (see `nex_core::agents`): `action`
     /// is `status`, `setup` or `remove`. Answers `{ installed, partly,
-    /// changed, error }`: `installed` when every agent has the skill and
-    /// its hook, `partly` when some do.
+    /// changed, error, incompatible }`: `installed` when every agent with a
+    /// hook directory has the skill and its hook, `partly` when some do, and
+    /// `incompatible` names agents whose hook was written for another system.
     pub fn agent_integration(action: String) -> JsonValue {
         use nex_core::agents;
         let Some(home) = agents::user_home() else {
-            return serde_json::json!({ "installed": false, "partly": false, "changed": [], "error": "no home folder" });
+            return serde_json::json!({
+                "installed": false,
+                "partly": false,
+                "changed": [],
+                "error": "no home folder",
+                "incompatible": [],
+            });
         };
         let outcome = match action.as_str() {
             "setup" => agents::setup(&home),
@@ -329,11 +336,13 @@ impl Nex {
             Ok(c) => (c, None),
             Err(e) => (Vec::new(), Some(e)),
         };
+        let incompatible: Vec<&str> = status.iter().filter(|s| s.incompatible).map(|s| s.name).collect();
         serde_json::json!({
             "installed": status.iter().all(|s| s.installed()),
             "partly": status.iter().any(|s| s.skill || s.hook == Some(true)),
             "changed": changed,
             "error": error,
+            "incompatible": incompatible,
         })
     }
 
