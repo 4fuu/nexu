@@ -361,6 +361,7 @@ impl Cx {
     fn session(&mut self, query: Option<&str>) -> Result<String, Fail> {
         match query {
             Some(q) => self.find_session(q)?.ok_or_else(|| (format!("no session {q}"), 3)),
+            None if self.invalid_context => fail("rex: pane belongs to another or an earlier Nexu instance; name a session with -s or pass -S", 2),
             None => {
                 if let Some(s) = self.my_session() {
                     return Ok(s);

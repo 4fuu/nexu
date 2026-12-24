@@ -841,6 +841,11 @@ fn restarted_server_rejects_stale_pane_context() {
     assert!(err_text(&sent).contains("another or an earlier"), "{}", err_text(&sent));
     let keyed = second.home.rex_with_env(&["send-key", "enter"], &stale);
     assert_eq!(code(&keyed), 2, "{}", err_text(&keyed));
+    for args in [&["run", "--", "whoami"][..], &["run", "--split", "right", "--", "whoami"], &["block", "ls"]] {
+        let implicit = second.home.rex_with_env(args, &stale);
+        assert_eq!(code(&implicit), 2, "{args:?}: {}", err_text(&implicit));
+        assert!(err_text(&implicit).contains("-s"));
+    }
     std::thread::sleep(Duration::from_millis(300));
     assert!(!capture_has(&same_block, "STALE-WROTE"), "stale send reached the initial pane");
     assert!(!capture_has(&focus_block, "STALE-WROTE"), "stale send reached the focused pane");
