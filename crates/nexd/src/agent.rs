@@ -871,6 +871,24 @@ pub enum AppAsk {
     Capture { block: String, trim: bool },
 }
 
+/// The pane a command runs in, when the environment context belongs to this
+/// Nexu server. A foreign `REX_SERVER` also invalidates its `REX_BLOCK`; a
+/// pane whose server has no Rex listener has no `REX_SERVER` and keeps its
+/// own `REX_BLOCK`.
+pub fn app_my_block() -> Option<String> {
+    let own = nex_core::paths::read_endpoint_checked()
+        .ok()
+        .flatten()
+        .map(|ep| ep.rex_listeners)
+        .unwrap_or_default();
+    if let Some(server) = std::env::var("REX_SERVER").ok().filter(|s| !s.is_empty())
+        && !own.iter().any(|l| l == &server)
+    {
+        return None;
+    }
+    std::env::var("REX_BLOCK").ok().filter(|b| !b.is_empty())
+}
+
 /// `words` from `send` or `capture` on; `None` for `--help` (printed).
 pub fn app_ask(words: &[String], my_block: Option<String>) -> Result<Option<AppAsk>, Fail> {
     let (command, rest) = words.split_first().ok_or_else(|| ("no command".to_owned(), 2))?;
@@ -883,8 +901,9 @@ pub fn app_ask(words: &[String], my_block: Option<String>) -> Result<Option<AppA
         return fail(format!("rex {command}: {name} is empty"), 2);
     }
     let named = args.get(&["-b", "--block"]).map(str::to_owned);
-    // The app finds blocks only: a session can't choose one here.
-    if named.is_none() && args.get(&["-s", "--session"]).is_some() {
+    // The app finds blocks only and cannot confirm session ownership, so a
+    // session is refused even beside an explicit block.
+    if args.get(&["-s", "--session"]).is_some() {
         return fail(format!("rex {command} -s needs Nexu's server to take Rex clients, which it doesn't here: name the block with -b"), 2);
     }
     if command == "send" {
@@ -1054,20 +1073,31 @@ fn internal(args: &Args) -> Result<i32, Fail> {
             if block.is_empty() || std::env::var("NEXU").as_deref() != Ok("1") {
                 return Ok(0);
             }
-            print!("{}", session_start(&block, &std::env::var("REX_SERVER").unwrap_or_default()));
+            let server = std::env::var("REX_SERVER").ok().filter(|s| !s.is_empty());
+            if let Some(server) = &server {
+                let own = nex_core::paths::read_endpoint_checked()
+                    .ok()
+                    .flatten()
+                    .map(|ep| ep.rex_listeners)
+                    .unwrap_or_default();
+                if !own.iter().any(|l| l == server) {
+                    return Ok(0);
+                }
+            }
+            print!("{}", session_start(&block, server.as_deref()));
             Ok(0)
         }
         _ => fail("rex __internal: skill or session-start", 2),
     }
 }
 
-fn session_start(block: &str, server: &str) -> String {
+fn session_start(block: &str, server: Option<&str>) -> String {
+    let endpoint = server.filter(|s| !s.is_empty()).map(|s| format!("REX_SERVER={s}\n")).unwrap_or_default();
     format!(
         "You're running in a Nexu terminal.
 
 ```text
-REX_SERVER={server}
-REX_BLOCK={block}
+{endpoint}REX_BLOCK={block}
 ```
 
 `REX_BLOCK` identifies your terminal pane and is set in your shell.
@@ -1146,6 +1176,8 @@ mod tests {
         assert_eq!(app_ask(&w("capture -b label --format html"), me.clone()).err().map(|e| e.1), Some(2));
         assert_eq!(app_ask(&w("send -s work hi"), me.clone()).err().map(|e| e.1), Some(2));
         assert_eq!(app_ask(&w("capture -s work"), me.clone()).err().map(|e| e.1), Some(2));
+        assert_eq!(app_ask(&w("send -b 7 -s work hi"), me.clone()).err().map(|e| e.1), Some(2));
+        assert_eq!(app_ask(&w("capture -b 7 -s work"), me.clone()).err().map(|e| e.1), Some(2));
         let empty = vec!["send".to_owned(), "-b".to_owned(), String::new(), "hi".to_owned()];
         assert_eq!(app_ask(&empty, me.clone()).err().map(|e| e.1), Some(2));
         assert_eq!(empty_target(&Args::parse_send(&empty[1..]).unwrap()), Some("-b"));
