@@ -13,6 +13,7 @@ import { terminalTheme, appearance } from "../state/appearance";
 import { mix, shaded } from "../state/themes";
 import { bindingsOf, commandsById, copySelectionFrom, openFindIn, pasteClipboardInto } from "../state/commands";
 import { measureTabTargets, setPaneDragHandlers, tabDropKey, tabTargetAt } from "../state/paneDrag";
+import { liftedTab } from "../state/tabDrag";
 import { requestClosePane } from "../state/closing";
 import { BASE_LINE, blinkPeriod, settings } from "../state/settings";
 import { showToast } from "../state/toasts";
@@ -771,7 +772,7 @@ export function PaneArea(props: { windowControls: boolean; leadingInset?: number
     // The server has answered (or moved the focus itself): a press waits
     // no longer.
     pressedPane = null;
-    const busy = overlay() != null || find() != null || menuOpen();
+    const busy = overlay() != null || find() != null || menuOpen() || liftedTab() != null;
     if (p == null || busy) return;
     untracked(() => {
       setTimeout(() => terminalRef(p)?.focus(), 0);
