@@ -184,7 +184,7 @@ const SUPPORTED: Record<string, PluginOverride> = {
   },
   "panes-rex": {
     name: "Panes",
-    description: "Rotates a split, pulls another pane beside the focused one, or goes to a pane you pick.",
+    description: "Rotates a split, pulls another pane of the same tab beside the focused one, or goes to a pane you pick.",
     entry: "lua/panes/init.lua",
   },
   "rex-obsidian": {
