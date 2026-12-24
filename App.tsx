@@ -7,7 +7,6 @@ import { cleanup, computed, effect, keymap, mount, platform, setFpsEnabled, sign
 import { Nex } from "nex-native";
 import { Application, Window, type WindowRef } from "nsh/desktop";
 import { currentSession, currentSessionId, modelReceived, paneInfo, reconcileSession, sessions, startRex, status, tabOfPane } from "./src/nex/client";
-import { tabPanes } from "./src/nex/types";
 import * as A from "./src/nex/actions";
 import { applyAppearance } from "./src/state/appearance";
 import { commands, editsField, keyId, keysOf, pluginCommands, pluginOnlyBinds, setFullScreenToggle, setNoticeDismiss } from "./src/state/commands";
@@ -167,9 +166,8 @@ function Workspace() {
   // The window shows a session: the most recently active, or a new one
   // once connected to a server that has none.
   let creating = false;
-  let launchState: "pending" | "starting" | number | "done" = launch ? "pending" : "done";
+  let launchState: "pending" | "starting" | { session: number; pane: number } | "done" = launch ? "pending" : "done";
   let launchSeen = false;
-  const launchPanes = new Set<number>();
   effect(() => {
     const st = status();
     const all = sessions();
@@ -181,33 +179,23 @@ function Workspace() {
       if (launch && launchState === "pending") {
         launchState = "starting";
         A.newSession(launch.title ?? undefined, launch.cwd, launch.command).then(
-          (id) => (launchState = id ?? "done"),
+          (created) => (launchState = created ?? "done"),
           () => (launchState = "done"),
         );
         return;
       }
       if (launchState === "starting") return;
-      if (typeof launchState === "number") {
-        // The reply comes before the model shows the session: wait for it,
-        // then follow its panes so a tab moved to another session keeps the
-        // window open, and close the window only once its program is gone.
-        const id = launchState;
-        const own = all.find((s) => s.id === id);
-        if (own) {
-          launchSeen = true;
-          if (launch?.command) for (const p of own.tabs.flatMap(tabPanes)) launchPanes.add(p);
-        } else if (!launchSeen) return; // Not shown yet: keep it chosen rather than pick another.
-        if (launchSeen) {
-          if (launch?.command) {
-            for (const p of launchPanes) if (!paneInfo(p)) launchPanes.delete(p);
-            if (launchPanes.size === 0) {
-              launchState = "done";
-              Nex.quit();
-              return;
-            }
-          } else if (!own) {
-            launchState = "done";
-          }
+      if (typeof launchState === "object") {
+        // The reply precedes the model. Once visible, the program belongs
+        // to its pane even if its tab moves and the source session is reused.
+        const { session, pane } = launchState;
+        if (!launchSeen && !all.some((s) => s.id === session) && !paneInfo(pane)) return;
+        launchSeen = true;
+        if (!launch?.command) launchState = "done";
+        else if (!paneInfo(pane)) {
+          launchState = "done";
+          Nex.quit();
+          return;
         }
       }
       if (all.length === 0) {
@@ -218,8 +206,8 @@ function Workspace() {
         // request failed), or a second one would start.
         if (!creating) {
           creating = true;
-          A.newSession().then((id) => {
-            if (id == null) creating = false;
+          A.newSession().then((created) => {
+            if (created == null) creating = false;
           }, () => (creating = false));
         }
         return;

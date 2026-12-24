@@ -40,6 +40,23 @@ test("the window of a program stays when its tab moves to another session", asyn
   expect(app.count("role:tab")).toBe(tabs);
 }, 60000);
 
+test("reusing the empty source session does not extend the launched program's lifetime", async () => {
+  await start(null);
+  const { app, quits } = await start({ command: ["/bin/sh", "-c", "sleep 10"], cwd: null, title: "source" });
+  await app.waitFor("label:Session source", { timeout: 10000 });
+  await nameTab(app, "moving-job");
+  await command(app, "tab.toPreviousSession", "move tab to previous session");
+  await app.press("label:Session source");
+  await app.waitFor("id:empty-session-new-tab");
+  await app.press("id:empty-session-new-tab");
+  await app.waitFor("id:pane-terminal");
+  await nameTab(app, "reused");
+  expect(quits.length).toBe(0);
+  await app.waitUntil(() => app.count("role:tab[moving-job]") === 0, { timeout: 15000 });
+  expect(app.count("role:tab[reused]")).toBe(1);
+  expect(quits.length).toBe(1);
+}, 60000);
+
 test("the window of a program closes when the program ends", async () => {
   const { app, quits } = await start({ command: ["/bin/sh", "-c", "sleep 8"], cwd: null, title: "short" });
   await app.waitFor("label:Session short", { timeout: 10000 });
