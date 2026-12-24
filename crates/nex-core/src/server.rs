@@ -1653,11 +1653,16 @@ impl ServerHandle {
 /// (e.g. `nsh`, `nvim`, `claude`, `zsh`) when the platform supports it.
 #[cfg(target_os = "macos")]
 pub(crate) fn foreground_program(master: &(dyn MasterPty + Send)) -> Option<String> {
+    foreground_program_for_pid(master.process_group_leader()?)
+}
+
+/// The executable name of `pid`, for a foreground process group read once.
+#[cfg(target_os = "macos")]
+pub(crate) fn foreground_program_for_pid(pid: i32) -> Option<String> {
     unsafe extern "C" {
         fn proc_pidpath(pid: libc::c_int, buffer: *mut libc::c_void, buffersize: u32) -> libc::c_int;
         fn proc_name(pid: libc::c_int, buffer: *mut libc::c_void, buffersize: u32) -> libc::c_int;
     }
-    let pid = master.process_group_leader()?;
     if pid <= 0 {
         return None;
     }
@@ -1729,7 +1734,12 @@ fn launch_name(pid: libc::c_int) -> Option<String> {
 
 #[cfg(target_os = "linux")]
 pub(crate) fn foreground_program(master: &(dyn MasterPty + Send)) -> Option<String> {
-    let pid = master.process_group_leader()?;
+    foreground_program_for_pid(master.process_group_leader()?)
+}
+
+/// The executable name of `pid`, for a foreground process group read once.
+#[cfg(target_os = "linux")]
+pub(crate) fn foreground_program_for_pid(pid: i32) -> Option<String> {
     if pid <= 0 {
         return None;
     }
@@ -1814,6 +1824,11 @@ fn utf8_locale(lang_region: Option<(&str, &str)>) -> String {
 
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
 pub(crate) fn foreground_program(_master: &(dyn MasterPty + Send)) -> Option<String> {
+    None
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+pub(crate) fn foreground_program_for_pid(_pid: i32) -> Option<String> {
     None
 }
 

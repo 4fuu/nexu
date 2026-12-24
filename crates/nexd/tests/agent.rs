@@ -2,7 +2,7 @@
 //! (including the Windows `rex.cmd`), real programs in panes, and isolated
 //! temporary homes so no real Agent configuration is read or written.
 
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
@@ -18,7 +18,14 @@ struct TempDir(PathBuf);
 
 impl TempDir {
     fn new(name: &str) -> Self {
-        let dir = std::env::temp_dir().join(format!(
+        #[cfg(unix)]
+        let base = {
+            let short = PathBuf::from("/tmp");
+            if short.is_dir() { short } else { std::env::temp_dir() }
+        };
+        #[cfg(not(unix))]
+        let base = std::env::temp_dir();
+        let dir = base.join(format!(
             "nexu-agent-{name}-{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
@@ -54,10 +61,20 @@ const REX_TIMEOUT: Duration = Duration::from_secs(30);
 fn command_output_within(mut cmd: Command, timeout: Duration) -> Result<Output, String> {
     cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = cmd.spawn().map_err(|e| e.to_string())?;
+    let mut stdout = child.stdout.take().ok_or("stdout was not piped")?;
+    let mut stderr = child.stderr.take().ok_or("stderr was not piped")?;
+    let out_reader = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        stdout.read_to_end(&mut buf).map(|_| buf)
+    });
+    let err_reader = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        stderr.read_to_end(&mut buf).map(|_| buf)
+    });
     let deadline = Instant::now() + timeout;
-    loop {
+    let status = loop {
         match child.try_wait() {
-            Ok(Some(_)) => return child.wait_with_output().map_err(|e| e.to_string()),
+            Ok(Some(status)) => break status,
             Ok(None) if Instant::now() >= deadline => {
                 let _ = child.kill();
                 let _ = child.wait();
@@ -66,7 +83,16 @@ fn command_output_within(mut cmd: Command, timeout: Duration) -> Result<Output, 
             Ok(None) => std::thread::sleep(Duration::from_millis(20)),
             Err(e) => return Err(e.to_string()),
         }
-    }
+    };
+    let stdout = out_reader
+        .join()
+        .map_err(|_| "stdout reader panicked".to_owned())?
+        .map_err(|e| e.to_string())?;
+    let stderr = err_reader
+        .join()
+        .map_err(|_| "stderr reader panicked".to_owned())?
+        .map_err(|e| e.to_string())?;
+    Ok(Output { status, stdout, stderr })
 }
 
 struct Home {
@@ -100,6 +126,22 @@ impl Home {
             .env("APPDATA", self.user_home.join("AppData/Roaming"))
             .env("XDG_CONFIG_HOME", self.user_home.join(".config"))
             .env("PATH", self.path_env());
+        // A parent pane's Rex/Nex context must not reach these isolated commands.
+        for name in [
+            "REX_SERVER",
+            "REX_BLOCK",
+            "REX_SESSION",
+            "REX_WINDOW",
+            "NEX_HOME",
+            "NEX_SERVER_BIN",
+            "NEX_BLOCK",
+            "NEX_SESSION",
+            "NEXU_PANE_ID",
+            "NEXU",
+            "NEXU_TOKEN",
+        ] {
+            cmd.env_remove(name);
+        }
     }
 
     fn server_command(&self, extra: &[(&str, &str)], no_session: bool) -> Command {
@@ -740,3 +782,7 @@ fn windows_rex_cmd_agent_commands_and_exit_codes() {
     assert_eq!(json_out(&still2)["pid"], server2.pid());
     server2.stop();
 }
+
+#[cfg(unix)]
+#[path = "agent/rex_ownership.rs"]
+mod rex_ownership;

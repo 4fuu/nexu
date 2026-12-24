@@ -2386,7 +2386,7 @@ fn foreground_process(pane: &Pane) -> (Option<String>, Option<u32>) {
     let Some(pid) = pane.master.as_ref().process_group_leader().filter(|pid| *pid > 0) else {
         return (None, None);
     };
-    match super::foreground_program(pane.master.as_ref()) {
+    match super::foreground_program_for_pid(pid) {
         Some(program) => (Some(program), Some(pid as u32)),
         None => (None, None),
     }
