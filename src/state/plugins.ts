@@ -126,12 +126,15 @@ function watchEvents() {
     if (!modelReceived()) return;
     const m = model();
     const locations = new Map<number, { session_id: number; window_id: number | null }>();
+    const closedTabs = new Set(rexTrees.keys());
     for (const s of m.sessions) {
       for (const t of s.tabs) {
+        closedTabs.delete(t.id);
         for (const id of tabPanes(t)) locations.set(id, { session_id: s.id, window_id: t.id });
       }
       for (const id of s.hidden ?? []) locations.set(id, { session_id: s.id, window_id: null });
     }
+    for (const id of closedTabs) rexTrees.delete(id);
     const next = new Map<number, SeenPane>();
     for (const p of m.panes) {
       const now = { title: p.title, cwd: p.cwd, program: p.program, pid: p.pid, exited: p.exited };
@@ -528,14 +531,12 @@ const rexTrees = new Map<number, RexLayout>();
 function rexTreeFor(tab: TabInfo): RexLayout {
   const fresh = rexLayout(tab.layout, [0, 0, 1, 1]);
   const cached = rexTrees.get(tab.id);
-  if (cached && flatKey(flatRex(cached)) === flatKey(flatRex(fresh))) {
+  if (!cached) return fresh;
+  if (flatKey(flatRex(cached)) === flatKey(flatRex(fresh))) {
     const synced = syncRexRects(cached, collectRexRects(fresh));
-    if (synced) {
-      rexTrees.set(tab.id, synced);
-      return synced;
-    }
+    if (synced) return synced;
   }
-  rexTrees.set(tab.id, fresh);
+  rexTrees.delete(tab.id);
   return fresh;
 }
 
