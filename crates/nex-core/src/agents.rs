@@ -145,8 +145,6 @@ fn write_json(path: &Path, value: &Json) -> Result<(), String> {
     };
     let name = target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let tmp = dir.join(format!(".{name}.nexu-{}-{}", std::process::id(), crate::server::random_token()));
-    #[cfg(windows)]
-    let existed = old.is_some();
     let written = (|| {
         use std::io::Write;
         #[cfg(unix)]
@@ -157,15 +155,14 @@ fn write_json(path: &Path, value: &Json) -> Result<(), String> {
             options.open(&tmp)?
         };
         #[cfg(windows)]
-        let mut file = create_temp_private(&tmp, existed.then_some(target.as_path()))?;
+        let mut file = create_temp_private(&tmp, old.as_ref().map(|_| target.as_path()))?;
         file.write_all(text.as_bytes())?;
         file.sync_all()?;
         drop(file);
-        std::fs::rename(&tmp, &target)?;
         if let Some(p) = old {
-            std::fs::set_permissions(&target, p)?;
+            std::fs::set_permissions(&tmp, p)?;
         }
-        Ok::<(), std::io::Error>(())
+        std::fs::rename(&tmp, &target)
     })();
     if let Err(e) = written {
         let _ = std::fs::remove_file(&tmp);
