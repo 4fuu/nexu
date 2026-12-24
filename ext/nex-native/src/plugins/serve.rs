@@ -555,9 +555,14 @@ mod end_to_end {
         });
         std::thread::sleep(Duration::from_millis(300));
         let bin = nex_core::paths::install_rex_command_in(&root.join("bin"), &nexud).unwrap();
+        let endpoint = nex_core::paths::Endpoint::for_server(
+            "127.0.0.1:0".into(), String::new(), std::process::id(), env!("CARGO_PKG_VERSION").into(), vec![],
+        );
         let rex = |args: &[&str]| {
             let out = std::process::Command::new(bin.join("rex"))
                 .args(args)
+                .env_remove("REX_SERVER")
+                .env(nex_core::paths::REX_INSTANCE_ENV, &endpoint.generation)
                 .env("REX_BLOCK", "7")
                 .output()
                 .unwrap();
@@ -567,6 +572,10 @@ mod end_to_end {
                 String::from_utf8_lossy(&out.stderr).into_owned(),
             )
         };
+        let (code, out, _) = rex(&["do", "demo_list", "id=outside"]);
+        assert_eq!(code, 0);
+        assert_eq!(serde_json::from_str::<Json>(&out).unwrap(), json!({ "tasks": [{ "id": "outside" }] }));
+        nex_core::paths::write_endpoint(&endpoint).unwrap();
         let (code, out, _) = rex(&["do", "demo_list", "id=86abc"]);
         assert_eq!(code, 0);
         assert_eq!(
