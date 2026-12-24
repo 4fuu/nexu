@@ -820,4 +820,189 @@ fn rex_paste_keep_open_and_exit_status() {
     assert!(g.get("session_id").is_none(), "a block that closed is in no session: {g}");
     let unknown = status(&mut rex, &id_of("block", 999));
     assert_eq!(unknown["state"], "unknown");
+
+    // An exited kept-open block still reads, refuses input, and reports no
+    // lingering program or PID.
+    let write = rex.request(
+        "block.method",
+        json!({ "session_id": sid, "block_id": kept, "method": "write", "args": { "data": "dead\\r" } }),
+    );
+    assert!(write.is_err(), "writing to an exited block must fail: {write:?}");
+    let format = rex.req(
+        "block.method",
+        json!({ "session_id": sid, "block_id": kept, "method": "format", "args": { "format": "text" } }),
+    );
+    assert!(format["content"].as_str().unwrap_or("").contains("bye"), "{format}");
+    let process = rex.req(
+        "block.method",
+        json!({ "session_id": sid, "block_id": kept, "method": "process", "args": {} }),
+    );
+    assert_eq!(process["exited"], 4, "{process}");
+    assert!(process["program"].is_null(), "{process}");
+    assert!(process["pid"].is_null(), "{process}");
+}
+
+#[cfg(unix)]
+#[test]
+fn rex_non_tiled_blocks_are_listed_described_owned_and_refuse_splitting() {
+    use crate::client::{ClientEvent, Connection};
+    use crate::proto::{Reply, Request, ServerMsg};
+
+    let h = test_server(vec!["127.0.0.1:0".into()]);
+    let mut rex = Ws::connect(&h.rex_endpoints[0]);
+    let (tx, rx) = channel();
+    let conn = Connection::connect(h.address(), "t", "test", move |event| {
+        if let ClientEvent::Message(ServerMsg::Reply { reply, .. }) = event {
+            let _ = tx.send(reply);
+        }
+    })
+    .unwrap();
+    let ask = |request| {
+        conn.request(request);
+        rx.recv_timeout(Duration::from_secs(10)).unwrap()
+    };
+    let create = |name: &str| match ask(Request::CreateSession {
+        name: Some(name.into()),
+        cwd: None,
+        command: Some(vec!["/bin/cat".into()]),
+    }) {
+        Reply::Session(session, tab, pane) => (session, tab, pane),
+        other => panic!("creating {name} failed: {other:?}"),
+    };
+    let (alpha, alpha_tab, alpha_pane) = create("alpha");
+    let (bravo, _bravo_tab, _bravo_pane) = create("bravo");
+    let float = match ask(Request::NewFloat {
+        tab: alpha_tab,
+        bounds: [0.1, 0.1, 0.5, 0.5],
+        cwd: None,
+        command: Some(vec!["/bin/cat".into()]),
+    }) {
+        Reply::Pane(pane) => pane,
+        other => panic!("float failed: {other:?}"),
+    };
+    let hidden = match ask(Request::NewHiddenPane {
+        session: alpha,
+        cwd: None,
+        command: Some(vec!["/bin/cat".into()]),
+    }) {
+        Reply::Pane(pane) => pane,
+        other => panic!("hidden pane failed: {other:?}"),
+    };
+    assert!(matches!(
+        ask(Request::MoveTabToSession { tab: alpha_tab, session: bravo, index: None }),
+        Reply::Ok
+    ));
+    let alpha_sid = id_of("session", alpha);
+    let bravo_sid = id_of("session", bravo);
+    let alpha_block = id_of("block", alpha_pane);
+    let bravo_block = id_of("block", float);
+    let hidden_block = id_of("block", hidden);
+    let alpha_window = id_of("window", alpha_tab);
+    rex.req("session.attach", json!({ "session_id": alpha_sid }));
+    rex.req("session.attach", json!({ "session_id": bravo_sid }));
+
+    let alpha_blocks = rex.req("session.list_blocks", json!({ "session_id": alpha_sid }));
+    let alpha_list = alpha_blocks["blocks"].as_array().unwrap();
+    assert_eq!(alpha_list.len(), 1, "{alpha_blocks}");
+    assert_eq!(alpha_list[0]["block_id"], hidden_block);
+    assert!(alpha_list[0]["window_id"].is_null(), "{alpha_blocks}");
+    assert!(alpha_list[0]["layer_id"].is_null(), "{alpha_blocks}");
+    assert_eq!(alpha_list[0]["placement"], "detached");
+    assert!(!alpha_list.iter().any(|b| b["block_id"] == bravo_block));
+
+    let bravo_blocks = rex.req("session.list_blocks", json!({ "session_id": bravo_sid }));
+    let bravo_list = bravo_blocks["blocks"].as_array().unwrap();
+    let float_row = bravo_list
+        .iter()
+        .find(|b| b["block_id"] == bravo_block)
+        .unwrap_or_else(|| panic!("float missing from {bravo_blocks}"));
+    assert_eq!(float_row["window_id"], alpha_window, "{bravo_blocks}");
+    assert!(float_row["layer_id"].as_str().is_some(), "{bravo_blocks}");
+    assert_eq!(float_row["placement"], "placed");
+    assert!(bravo_list.iter().any(|b| b["block_id"] == alpha_block));
+
+    let view = rex.req("session.view", json!({ "session_id": bravo_sid }));
+    let moved_window = view["windows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|w| w["window_id"] == alpha_window)
+        .unwrap_or_else(|| panic!("moved window missing from {view}"));
+    assert!(
+        moved_window["layers"].as_array().unwrap().iter().any(|layer| {
+            layer["kind"] == "floating" && layer["blocks"][0]["block_id"] == bravo_block && layer["blocks"].as_array().is_some_and(|b| b.len() == 1)
+        }),
+        "floating layer missing from window view: {moved_window}"
+    );
+
+    let described_float = rex.req(
+        "session.describe_block",
+        json!({ "session_id": bravo_sid, "block_id": bravo_block }),
+    );
+    assert_eq!(described_float["block"]["window_id"], alpha_window);
+    let described_hidden = rex.req(
+        "session.describe_block",
+        json!({ "session_id": alpha_sid, "block_id": hidden_block }),
+    );
+    assert!(described_hidden["block"]["window_id"].is_null());
+    assert_eq!(described_hidden["block"]["placement"], "detached");
+    assert!(
+        rex.request(
+            "session.describe_block",
+            json!({ "session_id": alpha_sid, "block_id": bravo_block })
+        )
+        .is_err()
+    );
+
+    let owned = rex.req("session.own_block", json!({ "session_id": alpha_sid, "block_ids": [hidden_block] }));
+    assert_eq!(owned["blocks"].as_array().unwrap().len(), 1, "{owned}");
+    assert_eq!(owned["blocks"][0]["block_id"], hidden_block);
+    assert!(
+        rex.request("session.own_block", json!({ "session_id": alpha_sid, "block_ids": [bravo_block] }))
+            .is_err()
+    );
+    let disowned = rex.req("session.disown_block", json!({ "session_id": bravo_sid, "block_ids": [bravo_block] }));
+    assert_eq!(disowned["blocks"][0]["block_id"], bravo_block);
+    let all_alpha = rex.req("session.own_block", json!({ "session_id": alpha_sid }));
+    let all_alpha = all_alpha["blocks"].as_array().unwrap();
+    assert_eq!(all_alpha.len(), 1, "ownership lists hidden panes and not moved floats");
+    assert_eq!(all_alpha[0]["block_id"], hidden_block);
+
+    // Read and write reach both non-tiled panes in their sessions.
+    rex.req(
+        "block.method",
+        json!({ "session_id": bravo_sid, "block_id": bravo_block, "method": "write", "args": { "data": "FLOATREADY\\r" } }),
+    );
+    wait_for_format(&mut rex, &bravo_sid, &bravo_block, "FLOATREADY");
+    rex.req(
+        "block.method",
+        json!({ "session_id": alpha_sid, "block_id": hidden_block, "method": "write", "args": { "data": "HIDDENREADY\\r" } }),
+    );
+    wait_for_format(&mut rex, &alpha_sid, &hidden_block, "HIDDENREADY");
+
+    let float_split = rex.request(
+        "session.new_split",
+        json!({
+            "session_id": bravo_sid,
+            "anchor_id": bravo_block,
+            "direction": "horizontal",
+            "side": "after",
+            "layout": { "block": {} }
+        }),
+    );
+    let float_split = float_split.expect_err("a floating pane cannot be split");
+    assert!(float_split["message"].as_str().unwrap_or("").contains("floating"), "{float_split}");
+    let hidden_split = rex.request(
+        "session.new_split",
+        json!({
+            "session_id": alpha_sid,
+            "anchor_id": hidden_block,
+            "direction": "horizontal",
+            "side": "after",
+            "layout": { "block": {} }
+        }),
+    );
+    assert!(hidden_split.is_err(), "a hidden pane cannot be split");
+    drop(conn);
+    h.shutdown();
 }

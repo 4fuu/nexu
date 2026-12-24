@@ -362,11 +362,20 @@ impl Cx {
             return self.resolve_block("", Some(&sid))?.ok_or_else(|| ("the session has no focused block".to_owned(), 3));
         };
         if let Some(id) = full_id("block", q) {
-            let st = self.status(&id)?;
-            return match st["session_id"].as_str() {
-                Some(sid) => Ok((sid.to_owned(), id)),
-                None => fail(format!("no block {q}"), 3),
+            let wanted = match session {
+                Some(s) => Some(self.session(Some(s))?),
+                None => None,
             };
+            let st = self.status(&id)?;
+            let Some(actual) = st["session_id"].as_str() else {
+                return fail(format!("no block {q}"), 3);
+            };
+            if let Some(wanted) = wanted
+                && actual != wanted.as_str()
+            {
+                return fail(format!("block {q} is not in session {}", session.unwrap_or_default()), 3);
+            }
+            return Ok((actual.to_owned(), id));
         }
         let scope = match session {
             Some(s) => Some(self.session(Some(s))?),
@@ -614,12 +623,22 @@ impl Cx {
             None => None,
         };
         let session = args.get(&["-s", "--session"]);
+        let wanted = match session {
+            Some(s) => Some(self.session(Some(s))?),
+            None => None,
+        };
         // A block that ended is in no session any more, but the server keeps
         // how it ended: ask it by ID.
-        if let Some(id) = full_id("block", target)
-            && self.status(&id)?["state"] != "unknown"
-        {
-            return self.wait_block(&id, limit, args.has("--json") || self.json);
+        if let Some(id) = full_id("block", target) {
+            let st = self.status(&id)?;
+            if st["state"] != "unknown" {
+                if let Some(wanted) = wanted
+                    && st["session_id"].as_str() != Some(wanted.as_str())
+                {
+                    return fail(format!("block {target} is not in session {}", session.unwrap_or_default()), 3);
+                }
+                return self.wait_block(&id, limit, args.has("--json") || self.json);
+            }
         }
         match self.block(Some(target), session) {
             Ok((_, bid)) => self.wait_block(&bid, limit, args.has("--json") || self.json),
@@ -708,16 +727,21 @@ impl Cx {
                 let process = call(self, "process");
                 let title = call(self, "title");
                 let pwd = call(self, "pwd");
+                let exited = process["exited"].as_i64().map_or(Json::Null, |code| json!(code));
+                let running = process.is_object() && exited.is_null();
                 let window = b["window_id"].as_str().and_then(|w| windows.iter().position(|x| x == w)).map(|i| i + 1);
                 rows.push(json!({
                     "session_id": sid,
                     "session": label,
                     "window": window,
                     "window_id": b["window_id"],
+                    "layer_id": b["layer_id"],
+                    "placement": b["placement"],
                     "block_id": bid,
                     "label": b["label"],
-                    "program": process["program"],
-                    "pid": process["pid"],
+                    "program": if running { process["program"].clone() } else { Json::Null },
+                    "pid": if running { process["pid"].clone() } else { Json::Null },
+                    "exited": exited,
                     "title": title["title"],
                     "cwd": pwd["pwd"],
                     "me": self.me.as_deref() == Some(bid.as_str()),
@@ -733,6 +757,7 @@ impl Cx {
             }
         } else {
             let all = sessions.len() > 1;
+            let has_exited = rows.iter().any(|r| !r["exited"].is_null());
             let text = |v: &Json| v.as_str().map(str::to_owned).unwrap_or_else(|| if v.is_null() { "-".into() } else { v.to_string() });
             let mut table: Vec<Vec<String>> = vec![];
             let mut head = vec![];
@@ -740,6 +765,9 @@ impl Cx {
                 head.push("SESSION".to_owned());
             }
             head.extend(["WINDOW", "ID", "PROGRAM", "LABEL", "TITLE"].map(str::to_owned));
+            if has_exited {
+                head.push("EXITED".to_owned());
+            }
             table.push(head);
             for r in &rows {
                 let mut row = vec![];
@@ -752,6 +780,9 @@ impl Cx {
                 row.push(text(&r["program"]));
                 row.push(text(&r["label"]));
                 row.push(text(&r["title"]));
+                if has_exited {
+                    row.push(text(&r["exited"]));
+                }
                 table.push(row);
             }
             let cols = table[0].len();

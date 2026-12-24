@@ -1312,6 +1312,17 @@ fn handle_locked(
                         blocks.push(list_block(rt, p, Some(&wid), Some(&lid)));
                     }
                 }
+                for pane in tab.floats.iter().map(|f| f.pane) {
+                    if let Some(p) = st.panes.get(&pane) {
+                        let lid = id_of("layer", pane);
+                        blocks.push(list_block(rt, p, Some(&wid), Some(&lid)));
+                    }
+                }
+            }
+            for pane in &session.hidden {
+                if let Some(p) = st.panes.get(pane) {
+                    blocks.push(list_block(rt, p, None, None));
+                }
             }
             Ok((json!({ "blocks": blocks }), None))
         }
@@ -1319,10 +1330,7 @@ fn handle_locked(
             let sid = parse_session_payload(obj)?;
             find_session(st, sid)?;
             let bid = parse_required_id(payload.get("block_id"), "block")?;
-            let session = find_session(st, sid)?;
-            if !session.tabs.iter().any(|t| t.layout.contains(bid)) {
-                return Err(not_found(format!("block {} is not in the session", id_of("block", bid))));
-            }
+            validate_block(st, sid, bid)?;
             if let Reply::Error(e) = st.handle(0, Request::ClosePane { pane: bid }) {
                 return Err(map_state_error(e));
             }
@@ -1349,20 +1357,18 @@ fn handle_locked(
             validate_block(st, sid, bid)?;
             let key = payload.get("key").ok_or_else(|| bad_request("key is required"))?;
             let bytes = encode_client_key(key)?;
-            if !bytes.is_empty()
-                && let Some(pane) = st.panes.get(&bid)
-            {
-                let _ = pane.input.send(bytes);
+            if !bytes.is_empty() {
+                ensure_input_open(st, bid)?;
+                if let Some(pane) = st.panes.get(&bid) {
+                    let _ = pane.input.send(bytes);
+                }
             }
             Ok((json!({ "handled": false }), None))
         }
         "block.event" => {
             let sid = parse_session_payload(obj)?;
-            let session = find_session(st, sid)?;
             let bid = parse_required_id(payload.get("block_id"), "block")?;
-            if !session.tabs.iter().any(|t| t.layout.contains(bid)) {
-                return Err(not_found(format!("block {} is not in the session", id_of("block", bid))));
-            }
+            validate_block(st, sid, bid)?;
             let event = payload.get("event").ok_or_else(|| bad_request("event is required"))?;
             let event_type = event.get("type").and_then(Value::as_str).unwrap_or("");
             let event_payload = event.get("payload").unwrap_or(&Value::Null);
@@ -1375,10 +1381,11 @@ fn handle_locked(
                 "key" => encode_client_key(event_payload)?,
                 other => return Err(bad_request(format!("unknown event type {other}"))),
             };
-            if !bytes.is_empty()
-                && let Some(pane) = st.panes.get(&bid)
-            {
-                let _ = pane.input.send(bytes);
+            if !bytes.is_empty() {
+                ensure_input_open(st, bid)?;
+                if let Some(pane) = st.panes.get(&bid) {
+                    let _ = pane.input.send(bytes);
+                }
             }
             Ok((json!({}), None))
         }
@@ -1894,18 +1901,30 @@ fn build_view(rt: &Arc<Runtime>, st: &State, sid: SessionId) -> Result<Value, Re
             .filter_map(|pid| st.panes.get(&pid).map(|p| view_block(rt, p)))
             .collect();
         let layout = layout_node(&tab.layout, Rect::UNIT, tab.id);
+        let mut layers = vec![json!({
+            "layer_id": lid,
+            "kind": "tiled",
+            "bounds": [0.0, 0.0, 1.0, 1.0],
+            "layout": layout,
+            "blocks": blocks,
+        })];
+        for float in &tab.floats {
+            if let Some(pane) = st.panes.get(&float.pane) {
+                layers.push(json!({
+                    "layer_id": id_of("layer", float.pane),
+                    "kind": "floating",
+                    "state": if float.minimized { "minimized" } else { "normal" },
+                    "bounds": float.bounds,
+                    "blocks": [view_block(rt, pane)],
+                }));
+            }
+        }
         let label = tab.name.clone().unwrap_or_else(|| default_window_label(tab.id));
         let mut window = json!({
             "window_id": wid,
             "label": label,
             "focused_block_id": id_of("block", tab.focused),
-            "layers": [{
-                "layer_id": lid,
-                "kind": "tiled",
-                "bounds": [0.0, 0.0, 1.0, 1.0],
-                "layout": layout,
-                "blocks": blocks,
-            }],
+            "layers": layers,
         });
         if let Some(zoomed) = tab.zoomed {
             let zid = id_of("block", zoomed);
@@ -1955,34 +1974,28 @@ fn block_label(pane: &Pane) -> String {
 
 fn list_block(rt: &Arc<Runtime>, pane: &Pane, window_id: Option<&str>, layer_id: Option<&str>) -> Value {
     let mut block = view_block(rt, pane);
-    block["placement"] = json!("placed");
-    if let Some(wid) = window_id {
-        block["window_id"] = json!(wid);
-    }
-    if let Some(lid) = layer_id {
-        block["layer_id"] = json!(lid);
-    }
+    block["placement"] = json!(if window_id.is_some() { "placed" } else { "detached" });
+    block["window_id"] = json!(window_id);
+    block["layer_id"] = json!(layer_id);
     block
 }
 
 fn describe_block(rt: &Arc<Runtime>, st: &State, sid: SessionId, bid: PaneId) -> Result<Value, RexError> {
     let session = find_session(st, sid)?;
     let pane = st.panes.get(&bid).ok_or_else(|| not_found(format!("block {} not found", id_of("block", bid))))?;
-    let mut placement = None;
-    for tab in &session.tabs {
-        if tab.layout.contains(bid) {
-            placement = Some((id_of("window", tab.id), id_of("layer", tab.id)));
-            break;
+    match pane_place(session, bid).ok_or_else(|| not_found(format!("block {} is not in the session", id_of("block", bid))))? {
+        PanePlace::Tiled(tab) => {
+            let wid = id_of("window", tab.id);
+            let lid = id_of("layer", tab.id);
+            Ok(list_block(rt, pane, Some(&wid), Some(&lid)))
         }
+        PanePlace::Floating(tab) => {
+            let wid = id_of("window", tab.id);
+            let lid = id_of("layer", bid);
+            Ok(list_block(rt, pane, Some(&wid), Some(&lid)))
+        }
+        PanePlace::Hidden => Ok(list_block(rt, pane, None, None)),
     }
-    if placement.is_none() && session.hidden.contains(&bid) {
-        // Out of every window, still running (a hidden pane).
-        let mut block = list_block(rt, pane, None, None);
-        block["placement"] = json!("detached");
-        return Ok(block);
-    }
-    let (wid, lid) = placement.ok_or_else(|| not_found(format!("block {} is not in the session", id_of("block", bid))))?;
-    Ok(list_block(rt, pane, Some(&wid), Some(&lid)))
 }
 
 fn block_api() -> Value {
@@ -2115,6 +2128,17 @@ fn handle_block_method(rt: &Arc<Runtime>, conn: &Arc<Conn>, payload: Value) -> R
     }
     let mut st = rt.state.lock();
     validate_block(&st, sid, bid)?;
+    if matches!(
+        method,
+        "write"
+            | "com.superlogical.terminal.write"
+            | "input"
+            | "com.superlogical.terminal.input"
+            | "paste"
+            | "com.superlogical.terminal.paste"
+    ) {
+        ensure_input_open(&st, bid)?;
+    }
     if matches!(method, "resize" | "com.superlogical.terminal.resize") {
         let cols = args
             .get("columns")
@@ -2178,18 +2202,24 @@ fn handle_block_method(rt: &Arc<Runtime>, conn: &Arc<Conn>, payload: Value) -> R
         "pwd" | "com.superlogical.terminal.pwd" => Ok(json!({ "pwd": pane.info.cwd })),
         "size" | "com.superlogical.terminal.size" => Ok(json!({ "cols": pane.info.cols, "rows": pane.info.rows })),
         "process" | "com.superlogical.terminal.process" => {
-            // What runs in the foreground now: the model refreshes it only
-            // while an app is attached.
-            let program = if pane.info.exited.is_none() {
-                super::foreground_program(pane.master.as_ref()).unwrap_or_else(|| pane.info.program.clone())
+            // Only report the foreground program and its PID together, read
+            // from the PTY's foreground process group. A pane's started PID
+            // can be its parent shell while a child runs in front of it.
+            let (foreground_program, pid) = if pane.info.exited.is_none() {
+                foreground_process(pane)
             } else {
-                pane.info.program.clone()
+                (None, None)
+            };
+            let program = if pane.info.exited.is_some() {
+                None
+            } else {
+                foreground_program.or_else(|| Some(pane.info.program.clone()))
             };
             Ok(json!({
-                "pid": pane.info.pid,
+                "pid": pid,
                 "program": program,
                 "exited": pane.info.exited,
-                "foreground": program,
+                "foreground": if pane.info.exited.is_some() { None } else { program.clone() },
             }))
         }
         "program_status" | "com.superlogical.terminal.program_status" => Ok(json!({ "records": [] })),
@@ -2321,6 +2351,52 @@ fn encode_key(key: &str) -> Option<Vec<u8>> {
     })
 }
 
+enum PanePlace<'a> {
+    Tiled(&'a TabInfo),
+    Floating(&'a TabInfo),
+    Hidden,
+}
+
+fn pane_place<'a>(session: &'a Session, bid: PaneId) -> Option<PanePlace<'a>> {
+    for tab in &session.tabs {
+        if tab.layout.contains(bid) {
+            return Some(PanePlace::Tiled(tab));
+        }
+        if tab.float(bid).is_some() {
+            return Some(PanePlace::Floating(tab));
+        }
+    }
+    session.hidden.contains(&bid).then_some(PanePlace::Hidden)
+}
+
+fn session_contains_pane(session: &Session, bid: PaneId) -> bool {
+    session.tabs.iter().any(|t| t.holds(bid)) || session.hidden.contains(&bid)
+}
+
+fn ensure_input_open(st: &State, bid: PaneId) -> Result<(), RexError> {
+    let pane = st.panes.get(&bid).ok_or_else(|| not_found("block not found"))?;
+    if pane.info.exited.is_some() {
+        return Err(conflict(format!("block {} has exited", id_of("block", bid))));
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+fn foreground_process(pane: &Pane) -> (Option<String>, Option<u32>) {
+    let Some(pid) = pane.master.as_ref().process_group_leader().filter(|pid| *pid > 0) else {
+        return (None, None);
+    };
+    match super::foreground_program(pane.master.as_ref()) {
+        Some(program) => (Some(program), Some(pid as u32)),
+        None => (None, None),
+    }
+}
+
+#[cfg(not(unix))]
+fn foreground_process(_pane: &Pane) -> (Option<String>, Option<u32>) {
+    (None, None)
+}
+
 fn session_blocks(st: &State, session: &Session, payload: &Value) -> Result<Vec<PaneId>, RexError> {
     let requested = payload.get("block_ids").and_then(Value::as_array);
     if let Some(items) = requested
@@ -2330,7 +2406,7 @@ fn session_blocks(st: &State, session: &Session, payload: &Value) -> Result<Vec<
         for item in items {
             let Some(text) = item.as_str() else { continue };
             let pid = parse_id("block", text).ok_or_else(|| bad_request(format!("invalid block ID: {text}")))?;
-            if !session.tabs.iter().any(|t| t.layout.contains(pid)) || !st.panes.contains_key(&pid) {
+            if !session_contains_pane(session, pid) || !st.panes.contains_key(&pid) {
                 return Err(not_found(format!("block {} is not in the session", id_of("block", pid))));
             }
             if !out.contains(&pid) {
@@ -2339,7 +2415,13 @@ fn session_blocks(st: &State, session: &Session, payload: &Value) -> Result<Vec<
         }
         return Ok(out);
     }
-    let mut out: Vec<PaneId> = session.tabs.iter().flat_map(|t| t.layout.panes()).collect();
+    let mut out: Vec<PaneId> = session
+        .tabs
+        .iter()
+        .flat_map(|t| t.panes())
+        .chain(session.hidden.iter().copied())
+        .filter(|pid| st.panes.contains_key(pid))
+        .collect();
     out.sort_unstable();
     out.dedup();
     Ok(out)
@@ -2347,7 +2429,7 @@ fn session_blocks(st: &State, session: &Session, payload: &Value) -> Result<Vec<
 
 fn validate_block(st: &State, sid: SessionId, bid: PaneId) -> Result<(), RexError> {
     let session = find_session(st, sid)?;
-    if !session.tabs.iter().any(|t| t.layout.contains(bid)) || !st.panes.contains_key(&bid) {
+    if !st.panes.contains_key(&bid) || !session_contains_pane(session, bid) {
         return Err(not_found(format!("block {} is not in the session", id_of("block", bid))));
     }
     Ok(())
@@ -2389,7 +2471,7 @@ fn scope_session(st: &State, payload: &Value) -> Option<SessionId> {
     let context = payload.get("context").and_then(Value::as_object);
     if let Some(s) = scope.and_then(|o| o.get("session")).and_then(Value::as_str) {
         if let Some(id) = parse_id("block", s)
-            && let Some(session) = st.sessions.iter().find(|session| session.tabs.iter().any(|t| t.layout.contains(id)))
+            && let Some(session) = st.sessions.iter().find(|session| session_contains_pane(session, id))
         {
             return Some(session.id);
         }
@@ -2398,7 +2480,7 @@ fn scope_session(st: &State, payload: &Value) -> Option<SessionId> {
         }
     }
     if let Some(block_id) = context.and_then(|o| o.get("block_id")).and_then(Value::as_str).and_then(|s| parse_id("block", s))
-        && let Some(session) = st.sessions.iter().find(|session| session.tabs.iter().any(|t| t.layout.contains(block_id)))
+        && let Some(session) = st.sessions.iter().find(|session| session_contains_pane(session, block_id))
     {
         return Some(session.id);
     }
@@ -2528,6 +2610,34 @@ fn window_result(st: &State, query: &str, default: Option<SessionId>) -> Value {
     }
 }
 
+fn block_target_json(
+    sid: SessionId,
+    tid: Option<TabId>,
+    layer: Option<&str>,
+    pid: PaneId,
+    pane: &Pane,
+    ordinal: usize,
+) -> Value {
+    let mut target = json!({
+        "kind": "block",
+        "session_id": id_of("session", sid),
+        "block_id": id_of("block", pid),
+        "label": block_label(pane),
+        "where": if tid.is_some() { format!("window {ordinal}") } else { "detached".to_owned() },
+    });
+    match tid {
+        Some(tid) => {
+            target["window_id"] = json!(id_of("window", tid));
+            target["layer_id"] = json!(layer);
+        }
+        None => {
+            target["window_id"] = Value::Null;
+            target["layer_id"] = Value::Null;
+        }
+    }
+    target
+}
+
 fn block_result(st: &State, query: &str, default_session: Option<SessionId>, payload: &Value) -> Value {
     let scope_window = payload
         .get("scope")
@@ -2539,7 +2649,14 @@ fn block_result(st: &State, query: &str, default_session: Option<SessionId>, pay
         Some(id) => st.sessions.iter().filter(|s| s.id == id).collect(),
         None => st.sessions.iter().collect(),
     };
-    let mut found: Vec<(SessionId, TabId, u64, &Pane, usize)> = Vec::new();
+    let matches = |pid: PaneId, pane: &Pane| {
+        let bid = id_of("block", pid);
+        let label = block_label(pane);
+        parse_id("block", query) == Some(pid)
+            || label == query
+            || bid.ends_with(query.strip_prefix("block:").unwrap_or(query))
+    };
+    let mut found: Vec<(SessionId, Option<TabId>, Option<String>, PaneId, &Pane, usize)> = Vec::new();
     for session in sessions {
         for (wi, tab) in session.tabs.iter().enumerate() {
             if let Some(w) = scope_window
@@ -2552,20 +2669,34 @@ fn block_result(st: &State, query: &str, default_session: Option<SessionId>, pay
                     continue;
                 }
                 if let Some(pane) = st.panes.get(&tab.focused) {
-                    found.push((session.id, tab.id, tab.focused, pane, wi + 1));
+                    let layer = if tab.float(tab.focused).is_some() {
+                        id_of("layer", tab.focused)
+                    } else {
+                        id_of("layer", tab.id)
+                    };
+                    found.push((session.id, Some(tab.id), Some(layer), tab.focused, pane, wi + 1));
                 }
                 continue;
             }
-            for pid in tab.layout.panes() {
-                if let Some(pane) = st.panes.get(&pid) {
-                    let bid = id_of("block", pid);
-                    let label = block_label(pane);
-                    let matches = parse_id("block", query) == Some(pid)
-                        || label == query
-                        || bid.ends_with(query.strip_prefix("block:").unwrap_or(query));
-                    if matches {
-                        found.push((session.id, tab.id, pid, pane, wi + 1));
-                    }
+            for pid in tab.panes() {
+                if let Some(pane) = st.panes.get(&pid)
+                    && matches(pid, pane)
+                {
+                    let layer = if tab.float(pid).is_some() {
+                        id_of("layer", pid)
+                    } else {
+                        id_of("layer", tab.id)
+                    };
+                    found.push((session.id, Some(tab.id), Some(layer), pid, pane, wi + 1));
+                }
+            }
+        }
+        if scope_window.is_none() && !query.trim().is_empty() {
+            for pid in &session.hidden {
+                if let Some(pane) = st.panes.get(pid)
+                    && matches(*pid, pane)
+                {
+                    found.push((session.id, None, None, *pid, pane, 0));
                 }
             }
         }
@@ -2573,33 +2704,20 @@ fn block_result(st: &State, query: &str, default_session: Option<SessionId>, pay
     match found.len() {
         0 => json!({ "query": query, "status": "not_found", "reason": "" }),
         1 => {
-            let (sid, tid, pid, pane, ordinal) = found[0];
+            let (sid, tid, layer, pid, pane, ordinal) = &found[0];
             json!({
                 "query": query,
                 "status": "resolved",
-                "target": {
-                    "kind": "block",
-                    "session_id": id_of("session", sid),
-                    "window_id": id_of("window", tid),
-                    "layer_id": id_of("layer", tid),
-                    "block_id": id_of("block", pid),
-                    "label": block_label(pane),
-                    "where": format!("window {ordinal}"),
-                }
+                "target": block_target_json(*sid, *tid, layer.as_deref(), *pid, pane, *ordinal),
             })
         }
         _ => json!({
             "query": query,
             "status": "ambiguous",
-            "candidates": found.iter().map(|(sid, tid, pid, pane, ordinal)| json!({
-                "kind": "block",
-                "session_id": id_of("session", *sid),
-                "window_id": id_of("window", *tid),
-                "layer_id": id_of("layer", *tid),
-                "block_id": id_of("block", *pid),
-                "label": block_label(pane),
-                "where": format!("window {ordinal}"),
-            })).collect::<Vec<_>>(),
+            "candidates": found
+                .iter()
+                .map(|(sid, tid, layer, pid, pane, ordinal)| block_target_json(*sid, *tid, layer.as_deref(), *pid, pane, *ordinal))
+                .collect::<Vec<_>>(),
         }),
     }
 }
