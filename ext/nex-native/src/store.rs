@@ -184,11 +184,8 @@ impl Store {
             let Some(c) = conn.as_ref() else {
                 return Reply::Error("Not connected to the Nexu server.".into());
             };
-            if c.protocol < 5 && matches!(request, Request::NewFloat { .. } | Request::FloatPane { .. } | Request::MinimizeFloat { .. }) {
-                return Reply::Error("The running Nexu server is older and has no floating panes: restart it to use them.".into());
-            }
-            if c.protocol < 6 && matches!(request, Request::NewHiddenPane { .. } | Request::HidePane { .. }) {
-                return Reply::Error("The running Nexu server is older and cannot take a pane out of its tab: restart it to use this.".into());
+            if let Err(reason) = protocol_check(c.protocol, &request) {
+                return Reply::Error(reason);
             }
             let id = crate::stats::request(c, request);
             self.replies.borrow_mut().insert(id, tx);
@@ -499,6 +496,21 @@ impl Store {
     }
 }
 
+/// Refuses requests a server of `protocol` cannot read: the server may be an
+/// older one still running after an update.
+fn protocol_check(protocol: u32, request: &Request) -> Result<(), String> {
+    if protocol < 5 && matches!(request, Request::NewFloat { .. } | Request::FloatPane { .. } | Request::MinimizeFloat { .. }) {
+        return Err("The running Nexu server is older and has no floating panes: restart it to use them.".into());
+    }
+    if protocol < 6 && matches!(request, Request::NewHiddenPane { .. } | Request::HidePane { .. }) {
+        return Err("The running Nexu server is older and cannot take a pane out of its tab: restart it to use this.".into());
+    }
+    if protocol < 8 && matches!(request, Request::MoveTabToSession { .. }) {
+        return Err("The running Nexu server is older and cannot move a tab to another session: restart it to use this.".into());
+    }
+    Ok(())
+}
+
 /// Runs `f` with the store when it exists (synchronous calls from TSX run
 /// outside the reactive runtime, where it cannot be made).
 pub fn store_if_ready(f: impl FnOnce(&Rc<Store>)) {
@@ -619,4 +631,26 @@ pub fn invalidate(pane: PaneId, full: bool) {
         }
         s.mark_dirty(pane);
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn v7_servers_refuse_moving_a_tab_to_another_session() {
+        let cross = Request::MoveTabToSession { tab: 1, session: 2, index: None };
+        let err = protocol_check(7, &cross).unwrap_err();
+        assert!(err.contains("another session") && err.contains("restart"), "{err}");
+        assert!(protocol_check(8, &cross).is_ok());
+        // Ordering within the tab's own session still works on older servers.
+        assert!(protocol_check(7, &Request::MoveTab { tab: 1, index: 0 }).is_ok());
+        // Earlier protocol gates keep their boundaries.
+        let hidden = Request::NewHiddenPane { session: 1, cwd: None, command: None };
+        assert!(protocol_check(5, &hidden).is_err());
+        assert!(protocol_check(6, &hidden).is_ok());
+        let float = Request::NewFloat { tab: 1, bounds: [0.1, 0.1, 0.5, 0.5], cwd: None, command: None };
+        assert!(protocol_check(4, &float).is_err());
+        assert!(protocol_check(5, &float).is_ok());
+    }
 }

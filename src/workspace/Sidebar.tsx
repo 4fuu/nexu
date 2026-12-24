@@ -13,10 +13,11 @@ import { registerTabTarget, tabDropKey } from "../state/paneDrag";
 import { TitleBar } from "nsh/base";
 import { currentWindow, Menu } from "nsh/desktop";
 import * as A from "../nex/actions";
-import { currentSessionId, currentTab, paneInfo, sessions } from "../nex/client";
+import { canMoveToSession, currentSessionId, currentTab, paneInfo, sessions } from "../nex/client";
 import type { SessionInfo, TabInfo } from "../nex/types";
 import { requestCloseSession, requestCloseTab } from "../state/closing";
 import { bindingsOf, commandsById, openSettings } from "../state/commands";
+import { dragTabLeave, dragTabOver, dropTab, grabTab, isDraggedTab, lifted, measureTabsBar, registerTabsBar, sessionShiftStyle, tabGrab, tabShiftStyle, type TabPlace } from "../state/tabDrag";
 import { setSetting, settings } from "../state/settings";
 import { shellChoices } from "../state/shell";
 import { openPalette, overlay, ownWindowControls, terminalFocused, terminalRef, windowMaximized } from "../state/ui";
@@ -24,6 +25,7 @@ import { beginWindowMenuRequest, color, colorTransition, closeWindowMenuFor, dra
 import { tabActivity, tabTitle, tabTitleParts, tabTooltip } from "./titles";
 import { TitleLabel } from "./TitleLabel";
 import { NewTabShellControl } from "./ShellMenu";
+import { MoveToSessionSubmenu, moveToSessionItem, selectedEdge } from "./tabMove";
 
 /** The sidebar's default width, and how narrow and wide its edge drags it. */
 export const SIDEBAR_WIDTH = 260;
@@ -194,14 +196,27 @@ function TabRow(props: { session: SessionInfo; tab: TabInfo; index: number }) {
   });
   const dropLit = () => tabDropKey() === dropKey;
   const activity = () => tabActivity(props.tab);
-  const menuLabels = () => ["Rename Tab…", props.tab.muted ? "Unmute Tab" : "Mute Tab", "Close Tab"];
-  const menuWidth = () => popupMenuWidth(menuLabels());
+  const menuLabels = () => ["Rename Tab…", props.tab.muted ? "Unmute Tab" : "Mute Tab", "Move Tab Up", "Move Tab Down", "Move to Session", "Close Tab"];
+  const menuWidth = () => popupMenuWidth(menuLabels(), 0, [bindingsOf(commandsById.get("tab.moveBackward")!)[0], bindingsOf(commandsById.get("tab.moveForward")!)[0]]);
   const muted = () => props.tab.muted;
+  const select = () => {
+    currentSessionId.set(props.session.id);
+    void A.selectTab(props.tab.id);
+  };
   const nativeMenu = () => {
     beginWindowMenuRequest(windowId);
     return Menu.popup([
       { label: "Rename Tab…", onSelect: () => openPalette({ kind: "renameTab", tab: props.tab.id }) },
       { label: props.tab.muted ? "Unmute Tab" : "Mute Tab", onSelect: () => A.muteTab(props.tab.id, !props.tab.muted) },
+      { type: "separator" },
+      { label: "Move Tab Up", shortcut: bindingsOf(commandsById.get("tab.moveBackward")!)[0], disabled: props.index === 0, onSelect: () => A.moveTab(props.tab.id, props.index - 1) },
+      {
+        label: "Move Tab Down",
+        shortcut: bindingsOf(commandsById.get("tab.moveForward")!)[0],
+        disabled: props.index >= props.session.tabs.length - 1,
+        onSelect: () => A.moveTab(props.tab.id, props.index + 1),
+      },
+      moveToSessionItem(props.tab.id),
       { type: "separator" },
       { label: "Close Tab", onSelect: () => requestCloseTab(props.tab.id) },
     ]);
@@ -232,6 +247,22 @@ function TabRow(props: { session: SessionInfo; tab: TabInfo; index: number }) {
             onSelect={() => A.muteTab(props.tab.id, !props.tab.muted)}
           />
           <MenuSeparator />
+          <MenuItem
+            testID="sidebar-tab-menu-move-up"
+            label="Move Tab Up"
+            shortcut={bindingsOf(commandsById.get("tab.moveBackward")!)[0]}
+            disabled={props.index === 0}
+            onSelect={() => A.moveTab(props.tab.id, props.index - 1)}
+          />
+          <MenuItem
+            testID="sidebar-tab-menu-move-down"
+            label="Move Tab Down"
+            shortcut={bindingsOf(commandsById.get("tab.moveForward")!)[0]}
+            disabled={props.index >= props.session.tabs.length - 1}
+            onSelect={() => A.moveTab(props.tab.id, props.index + 1)}
+          />
+          <MoveToSessionSubmenu tab={props.tab.id} />
+          <MenuSeparator />
           <MenuItem label="Close Tab" onSelect={() => requestCloseTab(props.tab.id)} />
         </>
       ),
@@ -251,6 +282,7 @@ function TabRow(props: { session: SessionInfo; tab: TabInfo; index: number }) {
   // Lit: Rex's pill of glass; else a wash on hover (with the same 1 pt rim,
   // clear, so the row doesn't shift when lit).
   const fill = () => (lit() ? "" : glassOn() ? "hover:bg-glass-hover" : "hover:bg-tab-hover");
+  const shift = () => tabShiftStyle(props.tab.id, "Y", ROW_STEP);
   return (
     <View
       testID={sidebarOpen() ? `sidebar-tab-${props.index}` : undefined}
@@ -259,20 +291,26 @@ function TabRow(props: { session: SessionInfo; tab: TabInfo; index: number }) {
       accessibilityLabel={tabTitle(props.tab)}
       tooltip={<Tip text={tabTooltip(props.tab)} />}
       accessibilityState={{ selected: lit() }}
-      class={`h-[30px] flex-row items-center gap-2 pl-1.5 pr-1 rounded-full ${fill()}`}
+      class={`h-[30px] flex-row items-center gap-2 pl-1.5 pr-1 rounded-full data-dragging:opacity-0 ${fill()}`}
+      dragValue={{ tab: props.tab.id }}
       style={
         dropLit()
-          ? { ...colorTransition(), borderWidth: 1, borderColor: color("ring"), backgroundColor: translucent(color("ring"), 0.18) }
+          ? { ...shift(), borderWidth: 1, borderColor: color("ring"), backgroundColor: translucent(color("ring"), 0.18) }
           : lit()
-            ? { ...colorTransition(), ...selectedGlass(), borderColor: "transparent", paddingLeft: 7, paddingRight: 5 }
-            : { ...colorTransition(), borderWidth: 1, borderColor: "transparent" }
+            ? { ...shift(), ...selectedGlass(), ...(glassOn() ? { borderWidth: 1, borderColor: selectedEdge() } : { paddingLeft: 7, paddingRight: 5 }) }
+            : { ...shift(), borderWidth: 1, borderColor: "transparent" }
       }
       onMouseEnter={() => hovered.set(true)}
       onMouseLeave={() => hovered.set(false)}
+      // A touch, not a press: its buttons take theirs, but still drag it.
+      onTouchStart={(e) => grabTab(e, el, 8)}
+      // A tab is selected as it is pressed, so a dragged tab is the one shown.
+      onPressDown={() => {
+        if (!lit()) select();
+      }}
       onPress={(e: any) => {
         if (e?.clicks === 2) return openPalette({ kind: "renameTab", tab: props.tab.id });
-        currentSessionId.set(props.session.id);
-        void A.selectTab(props.tab.id);
+        if (!lit()) select();
       }}
       onContextMenu={
         windows
@@ -347,7 +385,7 @@ function SessionGroup(props: { session: SessionInfo; index: number }) {
     });
   };
   return (
-    <View class={props.index > 0 ? "mt-4" : ""}>
+    <View class={props.index > 0 ? "mt-4" : ""} style={sessionShiftStyle(props.session.id, ROW_STEP)}>
       <View
         testID={sidebarOpen() ? `sidebar-session-${props.index}` : undefined}
         role="button"
@@ -368,13 +406,44 @@ function SessionGroup(props: { session: SessionInfo; index: number }) {
           <IconButton variant="pane" icon="plus" label="New Tab in Session" onPress={() => void A.newTab({ session: props.session.id })} />
         ) : null}
       </View>
-      <View class="gap-0.5">
+      {/* Without tabs it is as high as with its last tab dragged away. */}
+      <View class="gap-0.5" style={{ marginTop: props.session.tabs.length === 0 ? -2 : 0 }}>
         <Each of={props.session.tabs} key={(t) => t.id}>
           {(t, i) => <TabRow session={props.session} tab={t()} index={i()} />}
         </Each>
       </View>
     </View>
   );
+}
+
+/** The list's layout, which a dragged tab's place is read from: its padding,
+ * a session's name (`h-7`), its rows (30 pt, 2 apart), and the space before
+ * the next session (`mt-4`). */
+const LIST_PADDING = 4;
+const NAME_HEIGHT = 28;
+const ROW_STEP = 32;
+const SESSION_GAP = 14;
+
+/** The gap nearest a tab dragged with its center at `y`, and where in the
+ * list it is. Only in its own session unless `across`. */
+export function nearestPlace(all: Pick<SessionInfo, "id" | "tabs">[], tab: number, y: number, across: boolean): { place: TabPlace; landY: number } | null {
+  let best: { place: TabPlace; landY: number } | null = null;
+  let distance = Infinity;
+  let top = LIST_PADDING;
+  for (const s of all) {
+    const others = s.tabs.filter((t) => t.id !== tab).length;
+    const open = across || others < s.tabs.length;
+    const height = NAME_HEIGHT + others * ROW_STEP + SESSION_GAP;
+    for (let index = 0; open && index <= others; index++) {
+      const at = top + NAME_HEIGHT + index * ROW_STEP;
+      if (Math.abs(at - y) < distance) {
+        distance = Math.abs(at - y);
+        best = { place: { session: s.id, index }, landY: at };
+      }
+    }
+    top += height;
+  }
+  return best;
 }
 
 export function SessionSidebar() {
@@ -385,6 +454,11 @@ export function SessionSidebar() {
   const contentShown = () => compactSide() || shown() || closingSidebar();
   let listEl: any;
   cleanup(registerTabTarget("sidebar-bar", null, () => (shown() ? listEl : null)));
+  let tabsEl: any;
+  cleanup(registerTabsBar(() => tabsEl));
+  const listHeight = signal(0);
+  // Replaced by the tab bar during a drag, it hears no leave.
+  cleanup(dragTabLeave);
   cleanup(() => cancelHideContent());
   // Narrowed, the title bar drops secondary buttons (Activity, then Command
   // Palette) instead of clipping + against the sidebar's edge.
@@ -462,13 +536,35 @@ export function SessionSidebar() {
           <Scroll
             ref={(r: any) => (listEl = r)}
             class="flex-1 mx-1 rounded-[12px] border border-transparent"
+            onLayout={(e) => listHeight.set(Math.max(0, e.bounds.size.height - 2))}
+            // A tab held near its edge scrolls it.
+            onScroll={() => lifted() && measureTabsBar()}
             style={
               tabDropKey() === "sidebar-bar"
                 ? { ...colorTransition(), borderColor: color("ring"), backgroundColor: translucent(color("ring"), 0.1) }
                 : colorTransition()
             }
           >
-            <View class="px-1 pt-1 pb-2">
+            <View
+              ref={(r: any) => (tabsEl = r)}
+              class="px-1 pt-1 pb-2"
+              // Under the last tab too: there a tab goes to the end.
+              style={{ minHeight: listHeight() }}
+              canDrop={isDraggedTab}
+              onDragOver={(e) =>
+                isDraggedTab(e.value) &&
+                dragTabOver(e.value.tab, nearestPlace(sessions(), e.value.tab, e.y - tabGrab().y + 15, canMoveToSession())?.place ?? null, e)
+              }
+              onDragEnter={measureTabsBar}
+              onDragLeave={dragTabLeave}
+              onDrop={(e) => {
+                if (!isDraggedTab(e.value)) return;
+                const to = nearestPlace(sessions(), e.value.tab, e.y - tabGrab().y + 15, canMoveToSession());
+                if (to) dropTab(e.value.tab, to.place, { x: LIST_PADDING, y: to.landY });
+                // The tab closed as it was let go: a drop is told no leave.
+                else dragTabLeave();
+              }}
+            >
               <Each of={sessions()} key={(s) => s.id}>
                 {(s, i) => <SessionGroup session={s()} index={i()} />}
               </Each>

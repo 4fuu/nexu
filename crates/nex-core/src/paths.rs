@@ -483,16 +483,20 @@ mod tests {
         set_mode(&endpoint_file(), 0o600);
         assert!(matches!(read_endpoint_checked(), Err(EndpointError::Malformed(_))));
 
-        // A legacy wire protocol this client still speaks is accepted.
-        write_raw(
-            &home.dir,
-            &serde_json::to_value(endpoint("127.0.0.1:9", "t", 1, "0.1.0")).unwrap(),
-        );
-        assert!(read_endpoint_checked().is_ok());
-        let mut legacy = read_endpoint().unwrap();
-        legacy.protocol = crate::proto::LEGACY_PROTOCOLS[0];
-        write_raw(&home.dir, &serde_json::to_value(legacy).unwrap());
-        assert!(read_endpoint_checked().is_ok());
+        // Every wire protocol this client speaks is accepted: v8 and the
+        // legacy 7, 6, 5 and 4 a running server may still use.
+        let mut compatible = endpoint("127.0.0.1:9", "t", 1, "0.1.0");
+        for protocol in [crate::proto::PROTOCOL_VERSION, 7, 6, 5, 4] {
+            compatible.protocol = protocol;
+            write_raw(&home.dir, &serde_json::to_value(&compatible).unwrap());
+            assert!(read_endpoint_checked().is_ok(), "protocol {protocol}");
+        }
+        // Anything newer (or older than 4) is refused rather than guessed at.
+        for protocol in [crate::proto::PROTOCOL_VERSION + 1, 3] {
+            compatible.protocol = protocol;
+            write_raw(&home.dir, &serde_json::to_value(&compatible).unwrap());
+            assert!(matches!(read_endpoint_checked(), Err(EndpointError::Incompatible { .. })), "protocol {protocol}");
+        }
     }
 
     #[cfg(unix)]

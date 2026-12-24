@@ -6,7 +6,8 @@ import { startShellSync } from "./src/state/shell";
 import { cleanup, computed, effect, keymap, mount, platform, setFpsEnabled, signal, untracked, View } from "nsh";
 import { Nex } from "nex-native";
 import { Application, Window, type WindowRef } from "nsh/desktop";
-import { currentSession, currentSessionId, modelReceived, reconcileSession, sessions, startRex, status, tabOfPane } from "./src/nex/client";
+import { currentSession, currentSessionId, modelReceived, paneInfo, reconcileSession, sessions, startRex, status, tabOfPane } from "./src/nex/client";
+import { tabPanes } from "./src/nex/types";
 import * as A from "./src/nex/actions";
 import { applyAppearance } from "./src/state/appearance";
 import { commands, editsField, keyId, keysOf, pluginCommands, pluginOnlyBinds, setFullScreenToggle, setNoticeDismiss } from "./src/state/commands";
@@ -27,6 +28,8 @@ import { Toolbar } from "./src/workspace/Toolbar";
 import { EmptyState, PaneArea } from "./src/workspace/Panes";
 import { SessionSidebar, sidebarOpen, sidebarResizeEnd, sidebarResizeMove, sidebarSide } from "./src/workspace/Sidebar";
 import { paneDragEnd, paneDragMove } from "./src/state/paneDrag";
+import { dragTabAway, dragTabLeave, dropTabAway, isDraggedTab } from "./src/state/tabDrag";
+import { LiftedTab } from "./src/workspace/tabMove";
 
 
 /** Where the tabs are: the sidebar on the left or right, or the bar above
@@ -166,6 +169,7 @@ function Workspace() {
   let creating = false;
   let launchState: "pending" | "starting" | number | "done" = launch ? "pending" : "done";
   let launchSeen = false;
+  const launchPanes = new Set<number>();
   effect(() => {
     const st = status();
     const all = sessions();
@@ -185,16 +189,23 @@ function Workspace() {
       if (launchState === "starting") return;
       if (typeof launchState === "number") {
         // The reply comes before the model shows the session: wait for it,
-        // then close the window once it is gone (only for a program).
+        // then follow its panes so a tab moved to another session keeps the
+        // window open, and close the window only once its program is gone.
         const id = launchState;
-        if (all.some((s) => s.id === id)) launchSeen = true;
-        // Not shown yet: keep it chosen rather than pick another.
-        else if (!launchSeen) return;
-        else {
-          launchState = "done";
+        const own = all.find((s) => s.id === id);
+        if (own) {
+          launchSeen = true;
+          for (const p of own.tabs.flatMap(tabPanes)) launchPanes.add(p);
+        } else if (!launchSeen) return; // Not shown yet: keep it chosen rather than pick another.
+        if (launchSeen) {
           if (launch?.command) {
-            Nex.quit();
-            return;
+            if (launchPanes.size > 0 && ![...launchPanes].some((p) => paneInfo(p))) {
+              launchState = "done";
+              Nex.quit();
+              return;
+            }
+          } else if (!own) {
+            launchState = "done";
           }
         }
       }
@@ -225,6 +236,11 @@ function Workspace() {
       style={glassOn() ? glassGround(color("chrome"), windowFocused()) : undefined}
       macos={{ backdrop: glassOn() ? glassBackdrop() : undefined }}
       testID="workspace"
+      // A tab dragged off the tabs: it follows the pointer, and goes back.
+      canDrop={isDraggedTab}
+      onDragOver={(e) => dragTabAway(e.value, e)}
+      onDragLeave={dragTabLeave}
+      onDrop={dropTabAway}
     >
       <MenuHost window="main" />
       <View
@@ -300,6 +316,7 @@ function Workspace() {
         <If when={overlay()?.kind === "activity"}>
           <ActivityPopover />
         </If>
+        <LiftedTab />
         <Toasts onShowPane={showPane} />
         <ConfirmClose />
         <DiskAccessRequest />

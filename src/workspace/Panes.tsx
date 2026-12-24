@@ -17,7 +17,7 @@ import { requestClosePane } from "../state/closing";
 import { BASE_LINE, blinkPeriod, settings } from "../state/settings";
 import { showToast } from "../state/toasts";
 import { dialogsOpen, find, openPalette, overlay, registerTerminal, selectedPanes, settingsOpen, terminalFocused, terminalRef, unregisterTerminal, windowFocused, windowMaximized, hoveredPane } from "../state/ui";
-import { color, colorTransition, closeWindowMenuFor, drawnMenus, duration, motion, glassAlpha, glassOn, IconButton, MenuItem, MenuSeparator, openWindowMenu, popupMenuWidth, shortcutLabel, terminalFamilies, translucent, WindowControls, AppMark, popTransition, paneGlassEdge, paneGlassGlow, ProgramGlyph, shadow, beginWindowMenuRequest } from "../ui";
+import { color, colorTransition, closeWindowMenuFor, drawnMenus, duration, motion, glassAlpha, glassOn, Button, IconButton, MenuItem, MenuSeparator, openWindowMenu, popupMenuWidth, shortcutLabel, terminalFamilies, translucent, WindowControls, AppMark, popTransition, paneGlassEdge, paneGlassGlow, ProgramGlyph, shadow, beginWindowMenuRequest } from "../ui";
 import { FindBar } from "../overlays/FindBar";
 import { computeRects, dragShares, withShares, type DividerRect } from "./layout";
 import { openPaneMenuRequest, type PaneMenuQuery } from "./paneMenu";
@@ -582,6 +582,23 @@ function Divider(props: { d: DividerRect; onDragStart: (d: DividerRect, at: numb
   );
 }
 
+/** A session whose tabs were all moved to others: it stays, with a way to
+ * open one there. Where the panes' headers are the title bar, its top is. */
+function EmptySession(props: { windowControls: boolean; titleBar?: boolean }) {
+  return (
+    <View testID="empty-session" class="absolute inset-0">
+      <View class="flex-row" style={{ height: HEADER }} desktop={{ windowDrag: props.titleBar ? true : undefined }}>
+        <View class="flex-1" />
+        {props.windowControls ? <WindowControls maximized={windowMaximized()} /> : null}
+      </View>
+      <View class="flex-1 items-center justify-center gap-3" style={{ paddingBottom: HEADER }}>
+        <Text class="text-[13px] text-fg-muted">No tabs in this session</Text>
+        <Button testID="empty-session-new-tab" label="New Tab" onPress={() => void A.newTab()} />
+      </View>
+    </View>
+  );
+}
+
 export function PaneArea(props: { windowControls: boolean; leadingInset?: number; titleBar?: boolean }) {
   const size = signal({ w: 0, h: 0 });
   const areaOrigin = signal({ x: 0, y: 0 });
@@ -791,6 +808,7 @@ export function PaneArea(props: { windowControls: boolean; leadingInset?: number
         dividing.set(false);
       }}
     >
+      {currentSession() && !tab() ? <EmptySession windowControls={props.windowControls} titleBar={props.titleBar} /> : null}
       <Each of={paneIds()} key={(id) => id}>
         {(id) => {
           const r = () => rects().panes.find((p) => p.id === id());
