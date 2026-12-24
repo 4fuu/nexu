@@ -47,6 +47,10 @@ nsh run
 
 按 Ctrl+Shift+T（macOS 上按 ⌘T）新建标签页，运行 `echo Nexu`，应看到 `Nexu`。当前快捷键可在 Settings → Shortcuts 查看，Linux 默认使用 Omarchy 键位。
 
+## 查找插件
+
+**Settings → Plugins** 汇总了 [Rex 社区插件库](https://github.com/bedirhangull/rex-plugin-registry)和 [rexplugins.dev](https://rexplugins.dev/) 的条目。两个列表分别缓存，离线也能浏览。只有当前平台支持的插件才提供 **Install** 按钮。插件能以你的身份运行命令，请只安装你信任的插件。
+
 ## 调整 Windows 玻璃效果
 
 在 **Settings → Interface → Appearance** 选择 **Glass**。**Window tint opacity** 控制整个窗口的底色，**Terminal background opacity** 单独调整终端面板的底色，不影响工具栏。打开 Settings 时，可在示例背景上实时预览两层底色的效果。

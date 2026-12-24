@@ -47,6 +47,10 @@ nsh run
 
 Open a tab with Ctrl+Shift+T (⌘T on macOS) and run `echo Nexu`. See Settings → Shortcuts for the active keymap, including Omarchy on Linux.
 
+## Find plugins
+
+**Settings → Plugins** combines the [Rex community registry](https://github.com/bedirhangull/rex-plugin-registry) and [rexplugins.dev](https://rexplugins.dev/). Each list stays available from its own cache when offline. Nexu offers **Install** only for supported plugins on your platform. Plugins can run commands as you, so install only those you trust.
+
 ## Windows Glass
 
 Choose **Settings → Interface → Appearance → Glass**. **Window tint opacity** controls the colour wash over the whole window; **Terminal background opacity** adds the panes' own colour without changing the toolbar. While Settings is open, a preview layers both tints over a sample background.
