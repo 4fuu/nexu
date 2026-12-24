@@ -49,28 +49,43 @@ fn write_private(path: &Path, body: &str) {
     opts.open(path).unwrap().write_all(body.as_bytes()).unwrap();
 }
 
+const REX_TIMEOUT: Duration = Duration::from_secs(30);
+
+fn command_output_within(mut cmd: Command, timeout: Duration) -> Result<Output, String> {
+    cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut child = cmd.spawn().map_err(|e| e.to_string())?;
+    let deadline = Instant::now() + timeout;
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => return child.wait_with_output().map_err(|e| e.to_string()),
+            Ok(None) if Instant::now() >= deadline => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(format!("timed out after {timeout:?}"));
+            }
+            Ok(None) => std::thread::sleep(Duration::from_millis(20)),
+            Err(e) => return Err(e.to_string()),
+        }
+    }
+}
+
 struct Home {
     root: PathBuf,
     home: PathBuf,
     user_home: PathBuf,
-    bin_dir: PathBuf,
 }
 
 impl Home {
     fn new(root: &Path, name: &str) -> Self {
         let home = root.join(format!("Nexu Home {name}"));
         let user_home = root.join(format!("User Home {name}"));
-        let bin_dir = root.join(format!("Rex Bin {name}"));
         std::fs::create_dir_all(&home).unwrap();
         std::fs::create_dir_all(&user_home).unwrap();
-        std::fs::create_dir_all(&bin_dir).unwrap();
-        let h = Home { root: root.to_path_buf(), home, user_home, bin_dir };
-        nex_core::paths::install_rex_command_in(&h.bin_dir, Path::new(BIN)).unwrap();
-        h
+        Home { root: root.to_path_buf(), home, user_home }
     }
 
     fn path_env(&self) -> std::ffi::OsString {
-        let mut parts = vec![self.bin_dir.clone()];
+        let mut parts = vec![self.home.join("bin")];
         if let Some(path) = std::env::var_os("PATH") {
             parts.extend(std::env::split_paths(&path));
         }
@@ -115,42 +130,37 @@ impl Home {
     }
 
     fn rex(&self, args: &[&str]) -> Output {
-        #[cfg(windows)]
-        {
-            let mut cmd = Command::new("cmd.exe");
-            cmd.args(["/D", "/C", "rex"]);
-            cmd.args(args);
-            self.apply(&mut cmd);
-            cmd.output().unwrap()
-        }
-        #[cfg(not(windows))]
-        {
-            let mut cmd = Command::new(self.bin_dir.join("rex"));
-            cmd.args(args);
-            self.apply(&mut cmd);
-            cmd.output().unwrap()
-        }
+        self.rex_with_env(args, &[])
     }
 
     fn rex_with_env(&self, args: &[&str], extra: &[(&str, &str)]) -> Output {
+        let wrapper = self.home.join("bin").join(if cfg!(windows) { "rex.cmd" } else { "rex" });
         #[cfg(windows)]
-        let mut cmd = {
+        let mut cmd = if wrapper.is_file() {
             let mut c = Command::new("cmd.exe");
             c.args(["/D", "/C", "rex"]);
             c.args(args);
             c
+        } else {
+            let mut c = Command::new(BIN);
+            c.arg("rex").args(args);
+            c
         };
         #[cfg(not(windows))]
-        let mut cmd = {
-            let mut c = Command::new(self.bin_dir.join("rex"));
+        let mut cmd = if wrapper.is_file() {
+            let mut c = Command::new(&wrapper);
             c.args(args);
+            c
+        } else {
+            let mut c = Command::new(BIN);
+            c.arg("rex").args(args);
             c
         };
         self.apply(&mut cmd);
         for (k, v) in extra {
             cmd.env(k, v);
         }
-        cmd.output().unwrap()
+        command_output_within(cmd, REX_TIMEOUT).unwrap_or_else(|e| panic!("rex {args:?}: {e}"))
     }
 }
 
@@ -206,7 +216,7 @@ impl Server {
         let mut cmd = Command::new(BIN);
         cmd.arg("--stop");
         self.home.apply(&mut cmd);
-        let _ = cmd.status();
+        let _ = command_output_within(cmd, Duration::from_secs(10));
         let deadline = Instant::now() + Duration::from_secs(10);
         while Instant::now() < deadline {
             if let Ok(Some(_)) = self.child.try_wait() {
@@ -225,7 +235,7 @@ impl Drop for Server {
             let mut cmd = Command::new(BIN);
             cmd.arg("--stop");
             self.home.apply(&mut cmd);
-            let _ = cmd.status();
+            let _ = command_output_within(cmd, Duration::from_secs(5));
             let deadline = Instant::now() + Duration::from_secs(5);
             while Instant::now() < deadline {
                 if matches!(self.child.try_wait(), Ok(Some(_))) {
@@ -255,6 +265,18 @@ fn json_out(out: &Output) -> serde_json::Value {
     serde_json::from_slice(&out.stdout).unwrap_or_else(|e| {
         panic!("not JSON ({e}): stdout={:?} stderr={:?}", out_text(out), err_text(out))
     })
+}
+
+fn first_block(server: &Server) -> String {
+    let out = server.home.rex(&["block", "ls", "--json"]);
+    assert_eq!(code(&out), 0, "{}", err_text(&out));
+    let blocks = json_out(&out);
+    blocks["blocks"]
+        .as_array()
+        .and_then(|a| a.first())
+        .and_then(|b| b["block_id"].as_str())
+        .map(str::to_owned)
+        .unwrap_or_else(|| panic!("no blocks in {blocks}"))
 }
 
 #[test]
@@ -305,6 +327,33 @@ fn agent_integration_uses_only_the_injected_home_and_session_start_has_no_creden
         serde_json::from_str(&std::fs::read_to_string(home.user_home.join(".claude/settings.json")).unwrap()).unwrap();
     assert_eq!(settings["model"], "opus");
     assert!(settings["hooks"]["SessionStart"].as_array().is_none_or(|a| a.is_empty()));
+}
+
+#[test]
+fn skill_status_reports_a_hook_for_another_system_and_remove_keeps_it() {
+    let root = TempDir::new("otherhook");
+    let home = Home::new(&root.0, "otherhook");
+    std::fs::create_dir_all(home.user_home.join(".claude")).unwrap();
+    let command = if cfg!(windows) {
+        "/bin/sh -c 'rex __internal session-start --agent claude 2>/dev/null; : nexu-installed'"
+    } else {
+        "cmd.exe /c \"rex __internal session-start --agent claude 2>nul & rem nexu-installed\""
+    };
+    let settings = serde_json::json!({
+        "hooks": {
+            "SessionStart": [{ "hooks": [{ "type": "command", "command": command, "timeout": 5 }] }]
+        }
+    });
+    let path = home.user_home.join(".claude/settings.json");
+    let before = serde_json::to_string(&settings).unwrap();
+    std::fs::write(&path, &before).unwrap();
+    let status = home.rex(&["skill", "status"]);
+    assert_eq!(code(&status), 0, "{}", err_text(&status));
+    assert!(out_text(&status).contains("another system"), "{:?}", out_text(&status));
+    let remove = home.rex(&["skill", "remove"]);
+    assert_eq!(code(&remove), 0, "{}", err_text(&remove));
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
+    assert!(out_text(&remove).contains("another system"), "{:?}", out_text(&remove));
 }
 
 #[cfg(unix)]
@@ -467,6 +516,85 @@ fn disabled_listener_falls_back_to_the_app_for_plain_send_and_capture() {
     server.stop();
 }
 
+#[test]
+fn pane_context_is_bound_to_its_server_and_explicit_server_does_not_borrow_it() {
+    let root = TempDir::new("context");
+    let home1 = Home::new(&root.0, "ctx1");
+    let home2 = Home::new(&root.0, "ctx2");
+    let server1 = Server::start(home1, &[], false);
+    let server2 = Server::start(home2, &[], false);
+    let l1 = server1.listeners();
+    let l2 = server2.listeners();
+    assert_eq!(l1.len(), 1, "{l1:?}");
+    assert_eq!(l2.len(), 1, "{l2:?}");
+    let b1 = first_block(&server1);
+    let b2 = first_block(&server2);
+    assert_eq!(b1, b2, "both servers number their first pane alike");
+
+    let send1 = server1.home.rex(&["send", "--submit", "-b", &b1, "echo SERVER1-INITIAL"]);
+    assert_eq!(code(&send1), 0, "{}", err_text(&send1));
+    let send2 = server2.home.rex(&["send", "--submit", "-b", &b2, "echo SERVER2-INITIAL"]);
+    assert_eq!(code(&send2), 0, "{}", err_text(&send2));
+    #[cfg(windows)]
+    let new2 = server2.home.rex(&["run", "--label", "focus2", "--json", "--", "cmd.exe", "/Q"]);
+    #[cfg(not(windows))]
+    let new2 = server2.home.rex(&["run", "--label", "focus2", "--json", "--", "/bin/sh"]);
+    assert_eq!(code(&new2), 0, "{}", err_text(&new2));
+    let bf2 = json_out(&new2)["block_ids"][0].as_str().unwrap().to_owned();
+    assert_ne!(bf2, b2);
+    let sendf = server2.home.rex(&["send", "--submit", "-b", &bf2, "echo SERVER2-FOCUS"]);
+    assert_eq!(code(&sendf), 0, "{}", err_text(&sendf));
+
+    let capture_has = |server: &Server, block: &str, needle: &str| {
+        let cap = server.home.rex(&["capture", "-b", block, "--trim"]);
+        code(&cap) == 0 && out_text(&cap).contains(needle)
+    };
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        if capture_has(&server1, &b1, "SERVER1-INITIAL")
+            && capture_has(&server2, &b2, "SERVER2-INITIAL")
+            && capture_has(&server2, &bf2, "SERVER2-FOCUS")
+        {
+            break;
+        }
+        assert!(Instant::now() < deadline, "shells never printed their markers");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+
+    // A foreign REX_SERVER is ignored, and its REX_BLOCK goes with it.
+    let foreign = server1.home.rex_with_env(
+        &["whoami", "--json"],
+        &[("REX_SERVER", "npipe://foreign-pipe"), ("REX_BLOCK", &b1)],
+    );
+    assert_eq!(code(&foreign), 0, "{}", err_text(&foreign));
+    let foreign = json_out(&foreign);
+    assert_eq!(foreign["pid"], server1.pid());
+    assert!(foreign.get("block_id").is_none(), "foreign REX_BLOCK was borrowed: {foreign}");
+
+    // This server's own REX_SERVER and REX_BLOCK still name its pane.
+    let env = [("REX_SERVER", l1[0].as_str()), ("REX_BLOCK", b1.as_str())];
+    let own = server1.home.rex_with_env(&["whoami", "--json"], &env);
+    assert_eq!(code(&own), 0, "{}", err_text(&own));
+    let own = json_out(&own);
+    assert_eq!(own["pid"], server1.pid());
+    assert_eq!(own["block_id"], b1.as_str());
+
+    // Explicitly switching servers does not reuse the same-numbered pane of
+    // the other server: whoami has no pane and capture uses the target's focus.
+    let switched = server1.home.rex_with_env(&["-S", &l2[0], "whoami", "--json"], &env);
+    assert_eq!(code(&switched), 0, "{}", err_text(&switched));
+    let switched = json_out(&switched);
+    assert_eq!(switched["pid"], server2.pid());
+    assert!(switched.get("block_id").is_none(), "REX_BLOCK was borrowed across servers: {switched}");
+    let cap = server1.home.rex_with_env(&["-S", &l2[0], "capture", "--trim"], &env);
+    assert_eq!(code(&cap), 0, "{}", err_text(&cap));
+    let text = out_text(&cap);
+    assert!(text.contains("SERVER2-FOCUS"), "target focus was not used: {text:?}");
+    assert!(!text.contains("SERVER2-INITIAL"), "the env pane number was used on the other server: {text:?}");
+    server1.stop();
+    server2.stop();
+}
+
 #[cfg(windows)]
 #[test]
 fn windows_rex_cmd_agent_commands_and_exit_codes() {
@@ -491,11 +619,49 @@ fn windows_rex_cmd_agent_commands_and_exit_codes() {
     let who2 = server2.home.rex(&["whoami", "--json"]);
     assert_eq!(code(&who2), 0, "{}", err_text(&who2));
     assert_eq!(json_out(&who2)["pid"], server2.pid());
-    let foreign = server1
-        .home
-        .rex_with_env(&["whoami", "--json"], &[("REX_SERVER", "npipe://foreign-pipe")]);
+
+    let first = first_block(&server1);
+    let foreign = server1.home.rex_with_env(
+        &["whoami", "--json"],
+        &[("REX_SERVER", "npipe://foreign-pipe"), ("REX_BLOCK", &first)],
+    );
     assert_eq!(code(&foreign), 0, "{}", err_text(&foreign));
-    assert_eq!(json_out(&foreign)["pid"], server1.pid());
+    let foreign = json_out(&foreign);
+    assert_eq!(foreign["pid"], server1.pid());
+    assert!(foreign.get("block_id").is_none(), "foreign REX_BLOCK was borrowed: {foreign}");
+
+    // The real first pane has Nexu's own rex.cmd first on PATH and resolves
+    // whoami to this server and this pane, without any test-preloaded copy.
+    std::thread::sleep(Duration::from_millis(500));
+    let first_out = root.0.join("first-pane.txt");
+    let first_cmd = format!(
+        "where rex > \"{0}\" 2>&1 & echo --- >> \"{0}\" & rex whoami --json >> \"{0}\" & echo DONE >> \"{0}\"",
+        first_out.display()
+    );
+    let first_sent = server1.home.rex(&["send", "--submit", "-b", &first, &first_cmd]);
+    assert_eq!(code(&first_sent), 0, "{}", err_text(&first_sent));
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let first_text = loop {
+        if let Ok(text) = std::fs::read_to_string(&first_out)
+            && text.contains("DONE")
+        {
+            break text.replace('\r', "");
+        }
+        assert!(Instant::now() < deadline, "first pane did not run where rex and rex whoami");
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    let (where_text, rest) = first_text.split_once("---\n").expect("first pane separator");
+    let where_first = where_text.lines().next().unwrap_or("").trim();
+    let expected_rex = server1.home.home.join("bin").join("rex.cmd");
+    let same_rex = Path::new(where_first).canonicalize().ok() == expected_rex.canonicalize().ok()
+        || where_first.eq_ignore_ascii_case(&expected_rex.to_string_lossy());
+    assert!(same_rex, "where rex put {where_first:?} first, expected {:?}", expected_rex);
+    let first_who = rest.split("\nDONE").next().unwrap_or("").trim();
+    let first_who: serde_json::Value =
+        serde_json::from_str(first_who).unwrap_or_else(|e| panic!("first pane whoami not JSON ({e}): {first_who:?}"));
+    assert_eq!(first_who["pid"], server1.pid());
+    assert_eq!(first_who["endpoint"], l1[0].as_str());
+    assert_eq!(first_who["block_id"], first.as_str());
 
     // First pane attribution: own private pipe and context, no inherited ones.
     let out_file = root.0.join("pane-env.txt");

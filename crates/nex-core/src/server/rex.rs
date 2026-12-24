@@ -171,7 +171,7 @@ pub(crate) fn start(
                         if stop.load(Ordering::SeqCst) {
                             break;
                         }
-                        match listener.accept() {
+                        match listener.accept(&stop) {
                             Ok(stream) => {
                                 let conn_rt = rt.clone();
                                 let id = conn_rt.next_conn.fetch_add(1, Ordering::SeqCst);
@@ -183,6 +183,7 @@ pub(crate) fn start(
                                     conn_rt.open.lock().remove(&id);
                                 });
                             }
+                            Err(e) if stop.load(Ordering::SeqCst) || e.kind() == io::ErrorKind::Interrupted => break,
                             Err(e) => {
                                 log::warn!("rex named pipe accept: {e}");
                                 thread::sleep(Duration::from_millis(50));

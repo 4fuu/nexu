@@ -279,7 +279,20 @@ impl Cx {
     fn connect(server: Option<String>, json: bool) -> Result<Cx, Fail> {
         let endpoint = endpoint(server)?;
         let client = Client::connect(&endpoint).map_err(|e| (format!("could not reach the server at {endpoint}: {e}"), 1))?;
-        let me = std::env::var("REX_BLOCK").ok().and_then(|b| full_id("block", &b));
+        // `REX_BLOCK` belongs to the server named by `REX_SERVER`: block
+        // numbers restart in each server, so a foreign or stale block number
+        // must not name somebody else's pane. Only trust it for a validated
+        // local listener that is also the endpoint this command selected.
+        let own = nex_core::paths::read_endpoint_checked()
+            .ok()
+            .flatten()
+            .map(|ep| ep.rex_listeners)
+            .unwrap_or_default();
+        let me = std::env::var("REX_SERVER")
+            .ok()
+            .filter(|s| !s.is_empty() && *s == endpoint && own.iter().any(|l| l == s))
+            .and_then(|_| std::env::var("REX_BLOCK").ok())
+            .and_then(|b| full_id("block", &b));
         Ok(Cx { client, json, me })
     }
 
@@ -971,15 +984,7 @@ fn skill(args: &Args) -> Result<i32, Fail> {
             Ok(0)
         }
         Some("status") | None => {
-            for s in nex_core::agents::status(&home) {
-                let hook = match s.hook {
-                    Some(true) => "hook installed",
-                    Some(false) => "hook missing",
-                    None => "no hook",
-                };
-                let skill = if s.skill { "skill installed" } else { "skill missing" };
-                println!("{}: {skill}, {hook}", s.name);
-            }
+            print_status(&home);
             Ok(0)
         }
         Some("setup") => match nex_core::agents::setup(&home) {
@@ -990,6 +995,7 @@ fn skill(args: &Args) -> Result<i32, Fail> {
                 for c in changed {
                     println!("{c}");
                 }
+                print_incompatible(&home);
                 Ok(0)
             }
             Err(e) => fail(e, 1),
@@ -1002,11 +1008,36 @@ fn skill(args: &Args) -> Result<i32, Fail> {
                 for c in changed {
                     println!("{c}");
                 }
+                print_incompatible(&home);
                 Ok(0)
             }
             Err(e) => fail(e, 1),
         },
         Some(other) => fail(format!("rex skill: show, status, setup or remove, not {other}"), 2),
+    }
+}
+
+fn print_status(home: &std::path::Path) {
+    for s in nex_core::agents::status(home) {
+        let hook = match s.hook {
+            Some(true) if s.incompatible => "hook installed for another system (not used here)",
+            Some(true) => "hook installed",
+            Some(false) => "hook missing",
+            None => "no hook",
+        };
+        let skill = if s.skill { "skill installed" } else { "skill missing" };
+        println!("{}: {skill}, {hook}", s.name);
+    }
+}
+
+fn print_incompatible(home: &std::path::Path) {
+    for s in nex_core::agents::status(home) {
+        if s.incompatible {
+            println!(
+                "{}: a hook for another system is left in place; install for this system after removing it there",
+                s.name
+            );
+        }
     }
 }
 
