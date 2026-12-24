@@ -10,11 +10,12 @@ import { registerTabTarget, tabDropKey } from "../state/paneDrag";
 import { TitleBar } from "nsh/base";
 import { currentWindow, Menu } from "nsh/desktop";
 import * as A from "../nex/actions";
-import { currentSession, currentTab, paneInfo, sessionOfTab } from "../nex/client";
+import { canMoveToSession, currentSession, currentTab, paneInfo, sessionOfTab } from "../nex/client";
 import type { TabInfo } from "../nex/types";
 import { layoutPanes } from "../nex/types";
 import { bindingsOf, commandsById } from "../state/commands";
 import { closeOtherTabsAction, requestCloseTab } from "../state/closing";
+import { dragTabLeave, dragTabOver, dropTab, dropTabAway, grabTab, isDraggedTab, measureTabsBar, registerTabsBar, tabGrab, tabShiftStyle, type TabPlace } from "../state/tabDrag";
 import { settings } from "../state/settings";
 import { openPalette, overlay, ownWindowControls, terminalFocused, terminalRef, windowMaximized } from "../state/ui";
 import { beginWindowMenuRequest, color, colorTransition, closeWindowMenuFor, drawnMenus, glassOn, openMeasuredWindowMenu, openWindowMenu, selectedGlass, translucent, Icon, IconButton, MenuItem, MenuSeparator, popupMenuWidth, ProgressBar, shortcutLabel, TabIconStack, Tip, WindowControls } from "../ui";
@@ -22,6 +23,7 @@ import { tabProgress, tabTitle, tabTitleParts, tabTooltip } from "./titles";
 import { TitleLabel } from "./TitleLabel";
 import { setSidebarVisible, sidebarOpen } from "./Sidebar";
 import { NewTabShellControl } from "./ShellMenu";
+import { MoveToSessionSubmenu, moveToSessionItem, selectedEdge } from "./tabMove";
 
 function hint(commandId: string): string {
   const c = commandsById.get(commandId);
@@ -58,7 +60,12 @@ function dropLitStyle() {
   return { borderColor: color("ring"), backgroundColor: translucent(color("ring"), 0.18) };
 }
 
-function TabPill(props: { tab: TabInfo; index: number }) {
+/** The narrowest a tab gets; past that, the bar clips the last ones. */
+const PILL_MIN_WIDTH = 44;
+/** The space before the tab bar's pills (`px-1` and its border). */
+const BAR_PADDING = 5;
+
+function TabPill(props: { tab: TabInfo; index: number; step: number; onElement?: (el: any) => void; onMeasure?: () => void }) {
   const hovered = signal(false);
   const windows = drawnMenus();
   const windowId = windows ? currentWindow().id : "main";
@@ -86,6 +93,7 @@ function TabPill(props: { tab: TabInfo; index: number }) {
     props.tab.muted ? "Unmute Tab" : "Mute Tab",
     "Move Tab Left",
     "Move Tab Right",
+    "Move to Session",
     "Close Other Tabs",
     "Close Tab",
   ];
@@ -109,6 +117,7 @@ function TabPill(props: { tab: TabInfo; index: number }) {
         disabled: props.index >= (session?.tabs.length ?? 1) - 1,
         onSelect: () => A.moveTab(props.tab.id, props.index + 1),
       },
+      moveToSessionItem(props.tab.id),
       { type: "separator" },
       {
         label: "Close Other Tabs",
@@ -163,6 +172,7 @@ function TabPill(props: { tab: TabInfo; index: number }) {
             disabled={props.index >= (session?.tabs.length ?? 1) - 1}
             onSelect={() => A.moveTab(props.tab.id, props.index + 1)}
           />
+          <MoveToSessionSubmenu tab={props.tab.id} />
           <MenuSeparator />
           <MenuItem
             testID="tab-menu-close-others"
@@ -190,11 +200,14 @@ function TabPill(props: { tab: TabInfo; index: number }) {
   return (
     <View
       testID={`tab-${props.index}`}
-      ref={(r: any) => (el = r)}
+      ref={(r: any) => {
+        el = r;
+        props.onElement?.(r);
+      }}
       role="tab"
       accessibilityLabel={title()}
       accessibilityState={{ selected: active() }}
-      class={`h-[30px] flex-row items-center overflow-hidden rounded-full pl-[6px] pr-[4px] gap-2.5 border ${
+      class={`h-[30px] flex-row items-center overflow-hidden rounded-full pl-[6px] pr-[4px] gap-2.5 border data-dragging:opacity-0 ${
         active()
           ? glassOn()
             ? ""
@@ -203,17 +216,32 @@ function TabPill(props: { tab: TabInfo; index: number }) {
       } ${fill() ? "flex-1 min-w-[120px] max-w-[320px]" : "w-[240px]"}`}
       style={{
         flexShrink: 1,
-        minWidth: 44,
-        ...colorTransition(),
-        // The glass draws its own edge: the border's point goes to the padding.
-        ...(dropLit() ? dropLitStyle() : active() && glassOn() ? { ...selectedGlass(), borderWidth: 0, paddingLeft: 7, paddingRight: 5 } : {}),
+        minWidth: PILL_MIN_WIDTH,
+        ...tabShiftStyle(props.tab.id, "X", props.step),
+        ...(dropLit()
+          ? dropLitStyle()
+          : active() && glassOn()
+            ? { ...selectedGlass(), borderColor: selectedEdge() }
+            : {}),
       }}
+      dragValue={{ tab: props.tab.id }}
+      // The bar around it moves the window; a tab moves itself.
+      desktop={{ windowDrag: false }}
       tooltip={<Tip text={tabTooltip(props.tab)} />}
       onMouseEnter={() => hovered.set(true)}
       onMouseLeave={() => hovered.set(false)}
+      // A touch, not a press: its buttons take theirs, but still drag it.
+      onTouchStart={(e) => {
+        props.onMeasure?.();
+        grabTab(e, el, 10);
+      }}
+      // A tab is selected as it is pressed, so a dragged tab is the one shown.
+      onPressDown={() => {
+        if (!active()) void A.selectTab(props.tab.id);
+      }}
       onPress={(e: any) => {
         if (e?.clicks === 2) openPalette({ kind: "renameTab", tab: props.tab.id });
-        else A.selectTab(props.tab.id);
+        else if (!active()) void A.selectTab(props.tab.id);
       }}
       onContextMenu={
         windows
@@ -251,6 +279,49 @@ export function Toolbar(props: { position?: "above" | "below" }) {
   const tabs = computed(() => currentSession()?.tabs ?? []);
   let barEl: any;
   cleanup(registerTabTarget("toolbar-bar", null, () => barEl));
+  cleanup(registerTabsBar(() => barEl));
+  // Replaced by the sidebar during a drag, it hears no leave.
+  cleanup(dragTabLeave);
+  const pillEls = new Map<number, any>();
+  let barOrigin = { x: 0, y: 0 };
+  let pillRects: { id: number; x: number; w: number }[] = [];
+  const pillStep = signal(246);
+  const barHeight = signal(0);
+  let measureSeq = 0;
+  // Measure the pills in the layout they rest in, before the drag shifts them.
+  const measurePills = () => {
+    const seq = ++measureSeq;
+    const measuredTabs = tabs().map(async (t) => {
+      const m = await pillEls.get(t.id)?.measure?.();
+      return m ? { id: t.id, x: m.pagePosition.x, w: m.bounds.size.width } : null;
+    });
+    void Promise.all([barEl?.measure?.(), ...measuredTabs]).then(([b, ...ms]: any[]) => {
+      if (seq !== measureSeq || !b) return;
+      barOrigin = { x: b.pagePosition.x, y: b.pagePosition.y };
+      pillRects = ms.filter((m: any) => m != null).map((m: any) => ({ id: m.id, x: m.x - barOrigin.x, w: m.w }));
+      const sorted = [...pillRects].sort((a, b) => a.x - b.x);
+      if (sorted.length > 1) pillStep.set(sorted[1].x - sorted[0].x);
+      else if (sorted.length === 1) pillStep.set(sorted[0].w + 6);
+    });
+  };
+  /** The place nearest `tab` dragged with the pointer at `x` of the bar.
+   * Of another session (the shown one changed under the drag), it has one
+   * more; refused when the running server cannot move across sessions. */
+  const placeAt = (tab: number, x: number): TabPlace | null => {
+    const s = currentSession();
+    if (!s) return null;
+    const owner = sessionOfTab(tab);
+    if (owner && owner.id !== s.id && !canMoveToSession()) return null;
+    const pointerCenter = x - tabGrab().x + tabGrab().width / 2;
+    let rects = pillRects.filter((r) => r.id !== tab && s.tabs.some((t) => t.id === r.id)).sort((a, b) => a.x - b.x);
+    if (rects.length === 0) {
+      const step = pillStep();
+      rects = s.tabs.filter((t) => t.id !== tab).map((t, i) => ({ id: t.id, x: BAR_PADDING + i * step, w: Math.max(PILL_MIN_WIDTH, step - 6) }));
+    }
+    let index = 0;
+    for (const r of rects) if (pointerCenter > r.x + r.w / 2) index++;
+    return { session: s.id, index };
+  };
   const mac = platform.os === "macos";
   const hidden = () => settings().toolbarBehavior === "hidden";
   return (
@@ -263,6 +334,20 @@ export function Toolbar(props: { position?: "above" | "below" }) {
         <View
           ref={(r: any) => (barEl = r)}
           class="flex-1 flex-row items-center overflow-hidden px-1 -mx-1 py-1 -my-1 rounded-full border border-transparent"
+          onLayout={(e) => barHeight.set(e.bounds.size.height)}
+          canDrop={isDraggedTab}
+          onDragOver={(e) => isDraggedTab(e.value) && dragTabOver(e.value.tab, placeAt(e.value.tab, e.x), e)}
+          onDragEnter={() => {
+            measureTabsBar();
+            measurePills();
+          }}
+          onDragLeave={dragTabLeave}
+          onDrop={(e) => {
+            if (!isDraggedTab(e.value)) return;
+            const place = placeAt(e.value.tab, e.x);
+            if (!place) return dropTabAway();
+            dropTab(e.value.tab, place, { x: BAR_PADDING + place.index * pillStep(), y: (barHeight() - 30) / 2 });
+          }}
           style={tabDropKey() === "toolbar-bar" ? { ...colorTransition(), ...dropLitStyle() } : colorTransition()}
         >
           <View
@@ -271,7 +356,17 @@ export function Toolbar(props: { position?: "above" | "below" }) {
             style={{ flexShrink: 1 }}
           >
             <Each of={tabs()} key={(t) => t.id}>
-              {(tab, i) => <TabPill tab={tab()} index={i()} />}
+              {(tab, i) => (
+                <TabPill
+                  tab={tab()}
+                  index={i()}
+                  step={pillStep()}
+                  onElement={(el) => {
+                    if (el) pillEls.set(tab().id, el);
+                  }}
+                  onMeasure={measurePills}
+                />
+              )}
             </Each>
           </View>
         </View>

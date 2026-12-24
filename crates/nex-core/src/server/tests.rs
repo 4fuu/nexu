@@ -463,6 +463,127 @@ fn hidden_panes_keep_running_and_dock_back() {
 }
 
 #[test]
+fn a_tab_moves_to_another_session_with_its_programs_and_an_empty_source_closes_cleanly() {
+    let h = server();
+    let (a, rx) = connect(&h);
+    let id = a.request(Request::CreateSession { name: None, cwd: None, command: None });
+    let Reply::Session(from, t1, p1) = reply(&rx, id) else { panic!() };
+    let id = a.request(Request::NewTab { session: from, cwd: None, after: None, command: None });
+    let Reply::Tab(t2, p2) = reply(&rx, id) else { panic!() };
+    let id = a.request(Request::NewFloat { tab: t2, bounds: [0.1, 0.1, 0.5, 0.5], cwd: None, command: None });
+    let Reply::Pane(float) = reply(&rx, id) else { panic!() };
+    let id = a.request(Request::CreateSession { name: None, cwd: None, command: None });
+    let Reply::Session(to, t3, p3) = reply(&rx, id) else { panic!() };
+    let order = |m: &Model, s: SessionId| m.session(s).map(|s| s.tabs.iter().map(|t| t.id).collect::<Vec<_>>());
+    let runs = |m: &Model, p: PaneId| m.pane(p).is_some_and(|p| p.exited.is_none());
+
+    // Same-session reordering keeps the active tab and its program.
+    let id = a.request(Request::SelectTab { tab: t2 });
+    assert_eq!(reply(&rx, id), Reply::Ok);
+    let id = a.request(Request::MoveTab { tab: t2, index: 0 });
+    assert_eq!(reply(&rx, id), Reply::Ok);
+    let m = model_where(&rx, "the tabs reordered", |m| order(m, from) == Some(vec![t2, t1]));
+    assert_eq!(m.session(from).unwrap().active_tab, t2);
+    assert!(runs(&m, p1) && runs(&m, p2));
+
+    let pid_before = m.pane(p2).and_then(|p| p.pid);
+    let id = a.request(Request::MoveTabToSession { tab: t2, session: to, index: Some(0) });
+    let m = model_where(&rx, "the tab moved", |m| order(m, to) == Some(vec![t2, t3]));
+    assert_eq!(reply(&rx, id), Reply::Ok);
+    assert_eq!(order(&m, from), Some(vec![t1]));
+    assert_eq!(m.session(from).unwrap().active_tab, t1);
+    // The destination keeps its own selected tab.
+    assert_eq!(m.session(to).unwrap().active_tab, t3);
+    assert!(runs(&m, p2) && runs(&m, float) && runs(&m, p3));
+    // The moved tab is still the same running program.
+    let moved = m.pane(p2).unwrap();
+    assert_eq!(moved.pid, pid_before);
+    assert!(moved.exited.is_none());
+
+    // Neither its own session nor one that is gone.
+    let id = a.request(Request::MoveTabToSession { tab: t2, session: to, index: None });
+    assert!(matches!(reply(&rx, id), Reply::Error(_)));
+    let id = a.request(Request::MoveTabToSession { tab: t2, session: 9999, index: None });
+    assert!(matches!(reply(&rx, id), Reply::Error(_)));
+
+    // The last tab leaves its session without tabs, active_tab 0, its hidden
+    // pane still running.
+    let id = a.request(Request::NewHiddenPane { session: from, cwd: None, command: None });
+    let Reply::Pane(hidden) = reply(&rx, id) else { panic!() };
+    a.request(Request::MoveTabToSession { tab: t1, session: to, index: None });
+    let m = model_where(&rx, "the emptied session", |m| order(m, from) == Some(vec![]));
+    assert_eq!(order(&m, to), Some(vec![t2, t3, t1]));
+    assert_eq!(m.session(from).unwrap().active_tab, 0);
+    assert_eq!(m.session(from).unwrap().hidden, [hidden]);
+    assert!(runs(&m, p1) && runs(&m, hidden));
+
+    // Closing that empty source stops only its hidden pane; the moved tab's
+    // program runs on in its new session.
+    let id = a.request(Request::CloseSession { session: from });
+    assert_eq!(reply(&rx, id), Reply::Ok);
+    let m = model_where(&rx, "the session without tabs closed", |m| m.session(from).is_none());
+    assert!(m.pane(hidden).is_none());
+    assert!(runs(&m, p1) && runs(&m, p2) && runs(&m, float));
+
+    // A tab moved into an empty session becomes the one it shows.
+    let id = a.request(Request::CreateSession { name: None, cwd: None, command: None });
+    let Reply::Session(bare, t4, _p4) = reply(&rx, id) else { panic!() };
+    a.request(Request::MoveTabToSession { tab: t4, session: to, index: None });
+    let m = model_where(&rx, "the bare session emptied", |m| order(m, bare) == Some(vec![]));
+    assert_eq!(m.session(bare).unwrap().active_tab, 0);
+    let id = a.request(Request::MoveTabToSession { tab: t4, session: bare, index: None });
+    let m = model_where(&rx, "the tab moved back", |m| order(m, bare) == Some(vec![t4]));
+    assert_eq!(reply(&rx, id), Reply::Ok);
+    assert_eq!(m.session(bare).unwrap().active_tab, t4);
+    h.shutdown();
+}
+
+#[cfg(unix)]
+#[test]
+fn a_moved_tab_keeps_its_running_program_environment_and_io() {
+    let h = server();
+    let (a, rx) = connect(&h);
+    let cmd = vec![
+        "/bin/sh".to_owned(),
+        "-c".to_owned(),
+        "MARK=kept; export MARK; printf 'READY:%s\\n' \"$MARK\"; read x; printf 'GOT:%s:%s\\n' \"$x\" \"$MARK\"; sleep 30".to_owned(),
+    ];
+    let id = a.request(Request::CreateSession { name: None, cwd: None, command: Some(cmd) });
+    let Reply::Session(_from, tab, pane) = reply(&rx, id) else { panic!() };
+    a.send(ClientMsg::Attach { pane });
+    let mut emu = Emulator::new(80, 24, 100);
+    wait_for(&rx, "the program's ready line", |m| {
+        match m {
+            ServerMsg::Snapshot { pane: p, data, .. } if *p == pane => emu = Emulator::from_snapshot(data, 100).unwrap(),
+            ServerMsg::Output { pane: p, data } if *p == pane => emu.feed(data),
+            _ => {}
+        }
+        emu.text().contains("READY:kept").then_some(())
+    });
+    let pid = model_where(&rx, "the launch pane", |m| m.pane(pane).is_some()).pane(pane).unwrap().pid;
+
+    let id = a.request(Request::CreateSession { name: None, cwd: None, command: None });
+    let Reply::Session(to, _, _) = reply(&rx, id) else { panic!() };
+    let id = a.request(Request::MoveTabToSession { tab, session: to, index: None });
+    assert_eq!(reply(&rx, id), Reply::Ok);
+    let m = model_where(&rx, "the program moved", |m| m.session(to).is_some_and(|s| s.tabs.iter().any(|t| t.id == tab)));
+    let p = m.pane(pane).unwrap();
+    assert_eq!(p.pid, pid);
+    assert!(p.exited.is_none());
+
+    a.send(ClientMsg::Input { pane, data: b"hello\n".to_vec() });
+    wait_for(&rx, "the moved program's answer", |m| {
+        if let ServerMsg::Output { pane: p, data } = m
+            && *p == pane
+        {
+            emu.feed(data);
+        }
+        emu.text().contains("GOT:hello:kept").then_some(())
+    });
+    h.shutdown();
+}
+
+#[test]
 fn protocol_5_clients_get_the_model_without_hidden_panes() {
     let h = server();
     let (a, rx) = connect(&h);
@@ -491,12 +612,12 @@ fn protocol_5_clients_get_the_model_without_hidden_panes() {
 
 #[test]
 fn a_new_app_speaks_5_to_a_server_of_protocol_5() {
-    // A server of protocol 5: refuses 6, then welcomes 5 with its model.
+    // A server of protocol 5: refuses 8, 7 and 6, then welcomes 5 with its model.
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap().to_string();
     let old = thread::spawn(move || {
         let mut tried = Vec::new();
-        for stream in listener.incoming().take(3) {
+        for stream in listener.incoming().take(4) {
             let stream = stream.unwrap();
             let mut r = BufReader::new(stream.try_clone().unwrap());
             let mut w = BufWriter::new(stream);
@@ -533,7 +654,80 @@ fn a_new_app_speaks_5_to_a_server_of_protocol_5() {
     });
     assert_eq!(m.session(1).unwrap().tabs[0].layout, Layout::Pane(3));
     assert!(m.session(1).unwrap().hidden.is_empty());
-    assert_eq!(old.join().unwrap(), vec![PROTOCOL_VERSION, 6, 5]);
+    assert_eq!(old.join().unwrap(), vec![PROTOCOL_VERSION, 7, 6, 5]);
+}
+
+#[test]
+fn a_wrong_token_is_tried_once() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let address = listener.local_addr().unwrap().to_string();
+    let stop = Arc::new(AtomicBool::new(false));
+    let stop_server = stop.clone();
+    let old = thread::spawn(move || {
+        let mut tried = 0;
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while !stop_server.load(Ordering::SeqCst) && Instant::now() < deadline {
+            match listener.accept() {
+                Ok((stream, _)) => {
+                    tried += 1;
+                    let mut r = BufReader::new(stream.try_clone().unwrap());
+                    let mut w = BufWriter::new(stream);
+                    let Some(ClientMsg::Hello { .. }) = read_frame::<_, ClientMsg>(&mut r).unwrap() else { panic!() };
+                    write_frame(&mut w, &ServerMsg::Rejected { reason: "The server did not accept this client's token.".into() }).unwrap();
+                }
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => thread::sleep(Duration::from_millis(5)),
+                Err(e) => panic!("{e}"),
+            }
+        }
+        tried
+    });
+    let err = match Connection::connect(&address, "wrong", "new", |_| {}) {
+        Ok(_) => panic!("a wrong token was accepted"),
+        Err(e) => e,
+    };
+    assert_eq!(err.kind(), io::ErrorKind::PermissionDenied);
+    assert!(err.to_string().contains("token"));
+    stop.store(true, Ordering::SeqCst);
+    assert_eq!(old.join().unwrap(), 1);
+}
+
+#[test]
+fn a_v7_app_still_speaks_to_a_v8_server() {
+    let h = server();
+    let stream = TcpStream::connect(h.address()).unwrap();
+    let mut w = BufWriter::new(stream.try_clone().unwrap());
+    let mut r = BufReader::new(stream);
+    write_frame(&mut w, &ClientMsg::Hello { protocol: 7, token: "t".into(), client_name: "v7".into() }).unwrap();
+    let Some(ServerMsg::Welcome { info, .. }) = read_frame::<_, ServerMsg>(&mut r).unwrap() else { panic!("not welcomed") };
+    assert_eq!(info.protocol, PROTOCOL_VERSION);
+    let Some(ServerMsg::Model(model)) = read_frame::<_, ServerMsg>(&mut r).unwrap() else { panic!("no model") };
+    assert!(model.sessions.is_empty());
+
+    let request = |w: &mut BufWriter<TcpStream>, r: &mut BufReader<TcpStream>, id: u64, req: Request| -> Reply {
+        write_frame(w, &ClientMsg::Request { id, request: req }).unwrap();
+        loop {
+            match read_frame::<_, ServerMsg>(r).unwrap().unwrap() {
+                ServerMsg::Reply { id: got, reply } if got == id => return reply,
+                _ => {}
+            }
+        }
+    };
+    let Reply::Session(sid, t1, _) = request(&mut w, &mut r, 1, Request::CreateSession { name: None, cwd: None, command: None }) else { panic!() };
+    let Reply::Tab(t2, _) = request(&mut w, &mut r, 2, Request::NewTab { session: sid, cwd: None, after: None, command: None }) else { panic!() };
+    // Same-session moves remain available to a v7 app on a v8 server.
+    assert_eq!(request(&mut w, &mut r, 3, Request::MoveTab { tab: t2, index: 0 }), Reply::Ok);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut moved = false;
+    while Instant::now() < deadline && !moved {
+        if let Ok(Some(ServerMsg::Model(model))) = read_frame::<_, ServerMsg>(&mut r) {
+            moved = model.session(sid).is_some_and(|s| s.tabs.iter().map(|t| t.id).collect::<Vec<_>>() == vec![t2, t1]);
+        }
+    }
+    assert!(moved, "v7 model shows the same-session reorder");
+    h.shutdown();
 }
 
 #[cfg(unix)]

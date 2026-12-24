@@ -30,22 +30,34 @@ const idleStatus: Status = {
 /** The connection's state. */
 export const status = computed<Status>(() => (statusSource()?.() as Status | null) ?? idleStatus);
 
+/** Whether the server can move a tab to another session (protocol 8): one
+ * started by an older server keeps running after an update. */
+export const canMoveToSession = computed(() => (status().server?.protocol ?? 0) >= 8);
+
 /** The session this window shows (client-side: other clients show their own). */
 export const currentSessionId = signal<number | null>(null);
 
 /** Sessions in server order. */
 export const sessions = computed(() => model().sessions);
 
+/** A tab this window follows to another session: shown wherever it is until
+ * the move is done, so no other tab shows (and counts as seen) meanwhile. */
+export const followedTab = signal<number | null>(null);
+
 export const currentSession = computed<SessionInfo | null>(() => {
   const id = currentSessionId();
   const all = sessions();
+  const followed = followedTab();
+  const at = followed == null ? undefined : all.find((s) => s.tabs.some((t) => t.id === followed));
+  if (at) return at;
   return all.find((s) => s.id === id) ?? null;
 });
 
 export const currentTab = computed<TabInfo | null>(() => {
   const s = currentSession();
   if (!s) return null;
-  return s.tabs.find((t) => t.id === s.active_tab) ?? s.tabs[0] ?? null;
+  const followed = followedTab();
+  return s.tabs.find((t) => t.id === followed) ?? s.tabs.find((t) => t.id === s.active_tab) ?? s.tabs[0] ?? null;
 });
 
 export const focusedPaneId = computed<number | null>(() => currentTab()?.focused ?? null);
