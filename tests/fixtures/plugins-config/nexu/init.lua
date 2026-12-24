@@ -28,3 +28,24 @@ rex.action{
     place(pair.before, pair.after, pair.direction, pair.ratio)
   end,
 }
+
+rex.action{
+  name = "rotate_mirror",
+  title = "Test Rotate Split Mirror",
+  run = function(ctx)
+    local view = assert(rex.session.view{})
+    local outer = view.windows[1].layers[1].layout.split
+    local pair = outer.before.split
+    assert(outer.after.block_id == tostring(ctx.block_id))
+    local function place(anchor, pane, side, direction, ratio)
+      local _, err = rex.session.move_block{
+        anchor_block_id = anchor.block_id, block_id = pane.block_id,
+        side = side, direction = direction, ratio = ratio,
+      }
+      assert(not err, err)
+    end
+    local axis = outer.direction == "horizontal" and "vertical" or "horizontal"
+    place(outer.after, pair.before, "before", axis, outer.ratio)
+    place(pair.before, pair.after, "after", pair.direction, pair.ratio)
+  end,
+}

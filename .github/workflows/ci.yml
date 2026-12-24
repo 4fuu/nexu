@@ -131,7 +131,7 @@ jobs:
               tests/divider.test.tsx|tests/float-input.test.tsx|tests/hover.test.tsx|tests/split-hovered.test.tsx|tests/tint.test.tsx|tests/visual.test.tsx)
                 continue
                 ;;
-              tests/plugins.test.tsx|tests/plugins-panes.test.tsx)
+              tests/plugins.test.tsx|tests/plugins-panes.test.tsx|tests/plugins-panes-mirror.test.tsx)
                 echo "::group::$f"
                 XDG_CONFIG_HOME="$PWD/tests/fixtures/plugins-config" NEXU_HOME="$(mktemp -d)" NEXU_NO_DAEMON=1 nsh test "$f"
                 echo "::endgroup::"

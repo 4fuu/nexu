@@ -487,6 +487,58 @@ function rexLayout(layout: Layout, area: RexRect): RexLayout {
   return node;
 }
 
+type RexFlat = number | { direction: "horizontal" | "vertical"; children: RexFlat[] };
+
+function flatRex(node: RexLayout): RexFlat {
+  if (!node.split) return node.block_id ?? -1;
+  const { direction, before, after } = node.split;
+  const children: RexFlat[] = [];
+  for (const child of [before, after]) {
+    const flat = flatRex(child);
+    if (typeof flat !== "number" && flat.direction === direction) children.push(...flat.children);
+    else children.push(flat);
+  }
+  return { direction, children };
+}
+
+function flatKey(node: RexFlat): string {
+  return typeof node === "number" ? String(node) : `${node.direction}(${node.children.map(flatKey).join(",")})`;
+}
+
+function syncRexRects(node: RexLayout, rects: Map<number, RexRect>): RexLayout | null {
+  if (!node.split) {
+    const rect = node.block_id != null ? rects.get(node.block_id) : undefined;
+    return rect ? { rect, block_id: node.block_id } : null;
+  }
+  const before = syncRexRects(node.split.before, rects);
+  const after = syncRexRects(node.split.after, rects);
+  if (!before || !after) return null;
+  const rect = unionRect([before.rect, after.rect]);
+  const horizontal = node.split.direction === "horizontal";
+  const extent = horizontal ? rect[2] : rect[3];
+  const beforeExtent = horizontal ? before.rect[2] : before.rect[3];
+  if (!(extent > 0) || !(beforeExtent > 0 && beforeExtent < extent)) return null;
+  return { rect, split: { ...node.split, ratio: beforeExtent / extent, before, after } };
+}
+
+// A tab's binary grouping survives moves the flat Nex layout cannot distinguish
+// (e.g. rotating a grouped side back), and is dropped when the layout changes.
+const rexTrees = new Map<number, RexLayout>();
+
+function rexTreeFor(tab: TabInfo): RexLayout {
+  const fresh = rexLayout(tab.layout, [0, 0, 1, 1]);
+  const cached = rexTrees.get(tab.id);
+  if (cached && flatKey(flatRex(cached)) === flatKey(flatRex(fresh))) {
+    const synced = syncRexRects(cached, collectRexRects(fresh));
+    if (synced) {
+      rexTrees.set(tab.id, synced);
+      return synced;
+    }
+  }
+  rexTrees.set(tab.id, fresh);
+  return fresh;
+}
+
 function placeRexRects(node: RexLayout, area: RexRect): RexLayout {
   if (!node.split) return { ...node, rect: area };
   const { direction, ratio, before, after } = node.split;
@@ -593,7 +645,7 @@ function view(sessionId: number | null) {
         {
           layer_id: tiledLayer(t.id),
           kind: "tiled",
-          layout: rexLayout(t.layout, [0, 0, 1, 1]),
+          layout: rexTreeFor(t),
           blocks: layoutPanes(t.layout).map((p) => blockEntry(s.id, t, p, tiledLayer(t.id))),
         },
         ...(t.floats ?? []).map((f) => ({
@@ -722,17 +774,20 @@ async function answer(id: number, kind: string, params: any) {
         const before = side === "before";
         const splitDirection: SplitDirection = vertical ? (before ? "Up" : "Down") : before ? "Left" : "Right";
         let desired: Map<number, RexRect> | null = null;
+        let desiredTree: RexLayout | null = null;
         const where = tabOfPane(anchor);
         const previousFocus = where?.tab.focused ?? null;
         if (where) {
-          let tree = rexLayout(where.tab.layout, [0, 0, 1, 1]);
+          let tree = rexTreeFor(where.tab);
           tree = removeRexBlock(tree, moved) ?? tree;
           tree = placeRexBlock(tree, anchor, moved, direction, side, ratio);
-          desired = collectRexRects(placeRexRects(tree, [0, 0, 1, 1]));
+          desiredTree = placeRexRects(tree, [0, 0, 1, 1]);
+          desired = collectRexRects(desiredTree);
         }
         const r = (await Nex.request({ DockPane: { pane: moved, target: anchor, direction: splitDirection } })) as any;
         if (r?.Error) return fail(id, r.Error);
         const tab = tabOfPane(anchor)?.tab;
+        if (tab && desiredTree) rexTrees.set(tab.id, desiredTree);
         if (tab && desired) {
           for (const { path, shares } of shareUpdates(tab.layout, desired)) {
             const result = (await Nex.request({ SetShares: { tab: tab.id, path, shares } })) as any;
