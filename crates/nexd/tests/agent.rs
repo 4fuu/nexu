@@ -823,6 +823,19 @@ fn restarted_server_rejects_stale_pane_context() {
     let cap = second.home.rex_with_env(&["capture", "--trim"], &stale);
     assert_eq!(code(&cap), 2, "{}", err_text(&cap));
     assert!(err_text(&cap).contains("another or an earlier"), "{}", err_text(&cap));
+    for args in [
+        &["capture", ""][..],
+        &["capture", "  "],
+        &["capture", "--", " "],
+        &["capture", "-b", "\t"],
+        &["capture", "--session", " "],
+        &["capture", "-b"],
+        &["wait", "--", " "],
+    ] {
+        let rejected = second.home.rex_with_env(args, &stale);
+        assert_eq!(code(&rejected), 2, "{args:?}: {}", err_text(&rejected));
+        assert!(out_text(&rejected).is_empty());
+    }
     let sent = second.home.rex_with_env(&["send", "--submit", "echo STALE-WROTE"], &stale);
     assert_eq!(code(&sent), 2, "{}", err_text(&sent));
     assert!(err_text(&sent).contains("another or an earlier"), "{}", err_text(&sent));

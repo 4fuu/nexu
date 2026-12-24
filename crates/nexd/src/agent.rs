@@ -78,7 +78,7 @@ pub fn run(words: &[String], server: Option<String>, json_flag: bool) -> Result<
         print!("{USAGE}");
         return Ok(0);
     }
-    if let Some(name) = empty_target(&args) {
+    if let Some(name) = empty_target(command, &args) {
         return fail(format!("rex {command}: {name} is empty"), 2);
     }
     let json = json_flag || args.has("--json");
@@ -632,7 +632,7 @@ impl Cx {
         if args.has("--unwrap") {
             return fail("Nexu's rex capture has no --unwrap", 2);
         }
-        let target = args.get(&["-b", "--block"]).or(args.words.first().map(String::as_str));
+        let target = args.get(&["-b", "--block"]).or(args.words.first().or(args.command.first()).map(String::as_str));
         self.check_implicit_target("capture", target, args.get(&["-s", "--session"]))?;
         let (sid, bid) = self.block(target, args.get(&["-s", "--session"]))?;
         let format = args.get(&["--format"]).unwrap_or("text");
@@ -884,12 +884,13 @@ fn wrap_command(command: &[String], env: &[String], shell: Option<&str>, interac
     out
 }
 
-/// A `-b` or `-s` given an empty value (`-b "$B"` with `B` unset), which
-/// must not fall back to this pane.
-fn empty_target(args: &Args) -> Option<&str> {
+fn empty_target<'a>(command: &str, args: &'a Args) -> Option<&'a str> {
+    if matches!(command, "capture" | "wait") && args.words.first().or(args.command.first()).is_some_and(|s| s.trim().is_empty()) {
+        return Some("target");
+    }
     args.options
         .iter()
-        .find(|(k, v)| matches!(k.as_str(), "-b" | "--block" | "-s" | "--session") && v.as_deref().is_some_and(str::is_empty))
+        .find(|(k, v)| matches!(k.as_str(), "-b" | "--block" | "-s" | "--session") && v.as_deref().is_none_or(|s| s.trim().is_empty()))
         .map(|(k, _)| k.as_str())
 }
 
@@ -942,7 +943,7 @@ pub fn app_ask(words: &[String], my_block: Option<String>) -> Result<Option<AppA
         print!("{USAGE}");
         return Ok(None);
     }
-    if let Some(name) = empty_target(&args) {
+    if let Some(name) = empty_target(command, &args) {
         return fail(format!("rex {command}: {name} is empty"), 2);
     }
     let named = args.get(&["-b", "--block"]).map(str::to_owned);
@@ -965,7 +966,7 @@ pub fn app_ask(words: &[String], my_block: Option<String>) -> Result<Option<AppA
         return fail("Nexu's rex capture has no --unwrap", 2);
     }
     let block = named
-        .or_else(|| args.words.first().cloned())
+        .or_else(|| args.words.first().or(args.command.first()).cloned())
         .or(my_block)
         .ok_or_else(|| ("rex capture: name a block with -b".to_owned(), 2))?;
     Ok(Some(AppAsk::Capture { block, trim: args.has("--trim") }))
@@ -1224,7 +1225,9 @@ mod tests {
         assert_eq!(app_ask(&w("capture -b 7 -s work"), me.clone()).err().map(|e| e.1), Some(2));
         let empty = vec!["send".to_owned(), "-b".to_owned(), String::new(), "hi".to_owned()];
         assert_eq!(app_ask(&empty, me.clone()).err().map(|e| e.1), Some(2));
-        assert_eq!(empty_target(&Args::parse_send(&empty[1..]).unwrap()), Some("-b"));
+        assert_eq!(empty_target("send", &Args::parse_send(&empty[1..]).unwrap()), Some("-b"));
+        assert_eq!(app_ask(&["capture".into(), " ".into()], me.clone()).err().map(|e| e.1), Some(2));
+        assert!(matches!(app_ask(&["send".into(), " ".into()], me.clone()), Ok(Some(AppAsk::Send { text, .. })) if text == " "));
         match app_ask(&w("capture"), me).unwrap() {
             Some(AppAsk::Capture { block, .. }) => assert_eq!(block, "42"),
             _ => panic!("not a capture"),
