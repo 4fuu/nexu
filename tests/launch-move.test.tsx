@@ -17,8 +17,11 @@ async function start(launch: object | null) {
     },
     modules: { "nex-native": { "Nex.launch": launch, "Nex.quit": () => void quits.push(1) } },
   });
-  await app.waitFor("id:pane-terminal", { timeout: 20000 });
-  return { app, quits };
+  for (let i = 0; i < 400; i++) {
+    if (quits.length > 0 || app.shows("id:pane-terminal")) return { app, quits };
+    await app.wait(50);
+  }
+  throw new Error("timed out waiting for the terminal");
 }
 
 test("the window of a program stays when its tab moves to another session", async () => {
@@ -62,6 +65,12 @@ test("the window of a program closes when the program ends", async () => {
   await app.waitFor("label:Session short", { timeout: 10000 });
   await nameTab(app, "short-tab");
   await app.waitUntil(() => app.count("label:Session short") === 0, { timeout: 15000 });
+  await app.wait(500);
+  expect(quits.length).toBe(1);
+}, 60000);
+
+test("a program that ends before the window sees it quits once", async () => {
+  const { app, quits } = await start({ command: ["/bin/true"], cwd: null, title: "instant" });
   await app.wait(500);
   expect(quits.length).toBe(1);
 }, 60000);

@@ -84,6 +84,9 @@ pub struct PaneTerm {
     pub requested_cell: Cell<(u16, u16)>,
     /// The title the program set (OSC 0/2).
     pub title: RefCell<String>,
+    /// Something was typed here (or pasted, or clicked). Until then the
+    /// cursor only follows the shell as it starts: it doesn't glide.
+    pub used: Cell<bool>,
 }
 
 /// One canvas of a terminal: the row drawn on it and where it lies on the
@@ -232,6 +235,7 @@ impl Store {
                 requested: Cell::new((0, 0)),
                 requested_cell: Cell::new((0, 0)),
                 title: RefCell::new(String::new()),
+                used: Cell::new(false),
             })
         });
         self.terms.borrow_mut().insert(pane, t.clone());
@@ -265,6 +269,13 @@ impl Store {
 
     pub fn input(&self, pane: PaneId, data: Vec<u8>) {
         if !data.is_empty() {
+            // Focus reports are not the person's doing.
+            if data != b"\x1b[I"
+                && data != b"\x1b[O"
+                && let Some(t) = self.terms.borrow().get(&pane)
+            {
+                t.used.set(true);
+            }
             self.send(ClientMsg::Input { pane, data });
         }
     }
@@ -652,5 +663,19 @@ mod tests {
         let float = Request::NewFloat { tab: 1, bounds: [0.1, 0.1, 0.5, 0.5], cwd: None, command: None };
         assert!(protocol_check(4, &float).is_err());
         assert!(protocol_check(5, &float).is_ok());
+    }
+
+    #[test]
+    fn focus_reports_do_not_count_as_typing() {
+        let runtime = nsh_core::element::Runtime::default();
+        let _entered = runtime.enter();
+        let s = store();
+        let t = s.term(999);
+        assert!(!t.used.get());
+        s.input(999, b"\x1b[I".to_vec());
+        s.input(999, b"\x1b[O".to_vec());
+        assert!(!t.used.get());
+        s.input(999, b"a".to_vec());
+        assert!(t.used.get());
     }
 }

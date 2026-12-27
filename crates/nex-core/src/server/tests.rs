@@ -172,6 +172,50 @@ fn a_program_that_ends_closes_its_pane() {
     h.shutdown();
 }
 
+#[cfg(unix)]
+#[test]
+fn a_programs_last_output_comes_before_its_pane_closes() {
+    let h = server();
+    let (a, rx) = connect(&h);
+    let script = "read go; i=0; while [ $i -lt 3000 ]; do echo line $i; i=$((i+1)); done; echo the-end";
+    let id = a.request(Request::CreateSession { name: None, cwd: None, command: Some(vec!["/bin/sh".into(), "-c".into(), script.into()]) });
+    let Reply::Session(_, _, pane) = reply(&rx, id) else { panic!() };
+    a.send(ClientMsg::Attach { pane });
+    a.send(ClientMsg::Input { pane, data: b"\n".to_vec() });
+    let mut text = String::new();
+    wait_for(&rx, "exit", |m| match m {
+        ServerMsg::Output { pane: p, data } if *p == pane => {
+            text.push_str(&String::from_utf8_lossy(data));
+            None
+        }
+        ServerMsg::Event { pane: p, event: PaneEvent::Exited { .. } } if *p == pane => Some(()),
+        _ => None,
+    });
+    assert!(text.trim_end().ends_with("the-end"), "{:?}", &text[text.len().saturating_sub(80)..]);
+    h.shutdown();
+}
+
+#[cfg(unix)]
+#[test]
+fn a_pane_closes_promptly_when_a_background_program_keeps_the_pty_open() {
+    let h = server();
+    let (a, rx) = connect(&h);
+    let cmd = vec![
+        "/bin/sh".to_owned(),
+        "-c".to_owned(),
+        "trap '' HUP; sleep 5 & exit 0".to_owned(),
+    ];
+    let id = a.request(Request::CreateSession { name: None, cwd: None, command: Some(cmd) });
+    let Reply::Session(_, _, pane) = reply(&rx, id) else { panic!() };
+    let started = Instant::now();
+    wait_for(&rx, "exit", |m| match m {
+        ServerMsg::Event { pane: p, event: PaneEvent::Exited { .. } } if *p == pane => Some(()),
+        _ => None,
+    });
+    assert!(started.elapsed() < Duration::from_secs(2), "the pane waited for the background program: {:?}", started.elapsed());
+    h.shutdown();
+}
+
 #[test]
 fn the_chosen_shell_starts_new_panes() {
     let h = server();

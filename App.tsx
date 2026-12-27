@@ -179,15 +179,29 @@ function Workspace() {
       if (launch && launchState === "pending") {
         launchState = "starting";
         A.newSession(launch.title ?? undefined, launch.cwd, launch.command).then(
-          (created) => (launchState = created ?? "done"),
+          (created) => {
+            if (!created) {
+              launchState = "done";
+              return;
+            }
+            launchState = created;
+            // The server sends the model before the reply. A program that
+            // ends immediately can be gone before this window sees its pane.
+            const paneExists = paneInfo(created.pane) != null;
+            if (paneExists) launchSeen = true;
+            if (launch?.command && !paneExists) {
+              launchState = "done";
+              Nex.quit();
+            }
+          },
           () => (launchState = "done"),
         );
         return;
       }
       if (launchState === "starting") return;
       if (typeof launchState === "object") {
-        // The reply precedes the model. Once visible, the program belongs
-        // to its pane even if its tab moves and the source session is reused.
+        // Once visible, the program belongs to its pane even if its tab
+        // moves and the source session is reused.
         const { session, pane } = launchState;
         if (!launchSeen && !all.some((s) => s.id === session) && !paneInfo(pane)) return;
         launchSeen = true;
