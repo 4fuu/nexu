@@ -81,3 +81,38 @@ test("tabs reorder in the tab bar and Escape cancels a drag", async () => {
   await app.wait(300);
   expect(order()).toBe("bar-two,bar-one,bar-three");
 }, 90000);
+
+test("a tab drag keeps focus during the drag and returns it to the terminal after", async () => {
+  const app = await start("left");
+  await newSession(app, "focus-drag");
+  await nameTab(app, "focus-tab");
+  await app.waitFor("id:pane-terminal", { timeout: 20000 });
+  await app.wait(1500);
+  await app.type("id:pane-terminal", "printf '\\e]2;DRAG_FOCUS\\a'; echo DRAGFOCUSMARK");
+  await app.keyboard.press("enter");
+  await app.waitFor("text:DRAG_FOCUS", { timeout: 10000 });
+  await app.keyboard.press("ctrl+shift+a");
+  await app.keyboard.press("ctrl+shift+c");
+  await app.waitUntil(() => (app.clipboard() ?? "").includes("DRAGFOCUSMARK"), { timeout: 5000 });
+
+  // Put something else on the clipboard, so a copy proves the terminal has the keyboard.
+  await app.keyboard.press("ctrl+shift+p");
+  await app.type("id:palette-input", "copy version");
+  await app.press("id:palette-row-app.copyVersion");
+  await app.waitUntil(() => !(app.clipboard() ?? "").includes("DRAGFOCUSMARK"), { timeout: 5000 });
+
+  await app.dragAndHold("role:tab[focus-tab]", { x: 0, y: 40 });
+  await app.waitFor("id:tab-lifted", { timeout: 5000 });
+  // While the tab is lifted, the terminal does not take the keyboard back.
+  await app.keyboard.press("ctrl+shift+a");
+  await app.keyboard.press("ctrl+shift+c");
+  await app.wait(300);
+  expect(app.clipboard() ?? "").not.toContain("DRAGFOCUSMARK");
+
+  await app.drop();
+  await app.waitFor("id:tab-lifted", { state: "gone", timeout: 5000 });
+  // The drag's end gives the keyboard back without a press on the terminal.
+  await app.keyboard.press("ctrl+shift+a");
+  await app.keyboard.press("ctrl+shift+c");
+  await app.waitUntil(() => (app.clipboard() ?? "").includes("DRAGFOCUSMARK"), { timeout: 5000 });
+}, 60000);

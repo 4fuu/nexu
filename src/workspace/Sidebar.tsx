@@ -20,7 +20,7 @@ import { bindingsOf, commandsById, openSettings } from "../state/commands";
 import { dragTabLeave, dragTabOver, dropTab, grabTab, isDraggedTab, lifted, measureTabsBar, registerTabsBar, sessionShiftStyle, tabGrab, tabShiftStyle, type TabPlace } from "../state/tabDrag";
 import { setSetting, settings } from "../state/settings";
 import { shellChoices } from "../state/shell";
-import { openPalette, overlay, ownWindowControls, terminalFocused, terminalRef, windowMaximized } from "../state/ui";
+import { focusTerminalIfFree, openPalette, overlay, ownWindowControls, terminalFocused, windowMaximized } from "../state/ui";
 import { beginWindowMenuRequest, color, colorTransition, closeWindowMenuFor, drawnMenus, duration, glassOn, IconButton, MenuItem, MenuSeparator, motion, openMeasuredWindowMenu, openWindowMenu, popupMenuWidth, selectedGlass, sidebarBevel, translucent, WindowControls, shortcutLabel, StatusDot, TabIconStack, Tip } from "../ui";
 import { tabActivity, tabTitle, tabTitleParts, tabTooltip } from "./titles";
 import { TitleLabel } from "./TitleLabel";
@@ -233,7 +233,7 @@ function TabRow(props: { session: SessionInfo; tab: TabInfo; index: number }) {
       onClose: (reason) => {
         if (reason === "cancel") {
           if (openedByMore && moreRef) moreRef.focus();
-          else if (priorTerminal != null && paneInfo(priorTerminal)) terminalRef(priorTerminal)?.focus();
+          else if (priorTerminal != null && paneInfo(priorTerminal)) focusTerminalIfFree(priorTerminal);
         }
         openedByMore = false;
         priorTerminal = null;
@@ -370,7 +370,7 @@ function SessionGroup(props: { session: SessionInfo; index: number }) {
       width,
       maxWidth: width,
       onClose: (reason) => {
-        if (reason === "cancel" && priorTerminal != null && paneInfo(priorTerminal)) terminalRef(priorTerminal)?.focus();
+        if (reason === "cancel" && priorTerminal != null && paneInfo(priorTerminal)) focusTerminalIfFree(priorTerminal);
         priorTerminal = null;
         menuId = null;
       },

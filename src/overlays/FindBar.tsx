@@ -5,7 +5,7 @@
 
 import { cleanup, keymap, Text, View } from "nsh";
 import { Input } from "nsh/base";
-import { find, terminalRef } from "../state/ui";
+import { find, focusTerminalIfFree, terminalRef } from "../state/ui";
 import { color, frosted, glassOn, IconButton, shadow } from "../ui";
 
 export function FindBar(props: { pane: number }) {
@@ -14,7 +14,7 @@ export function FindBar(props: { pane: number }) {
   const step = (backwards: boolean) => terminalRef(props.pane)?.findNext(backwards);
   const close = () => {
     find.set(null);
-    setTimeout(() => terminalRef(props.pane)?.focus(), 0);
+    setTimeout(() => focusTerminalIfFree(props.pane), 0);
   };
   const off = keymap.bind(
     {

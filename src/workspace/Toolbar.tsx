@@ -17,7 +17,7 @@ import { bindingsOf, commandsById } from "../state/commands";
 import { closeOtherTabsAction, requestCloseTab } from "../state/closing";
 import { dragTabLeave, dragTabOver, dropTab, dropTabAway, grabTab, isDraggedTab, measureTabsBar, registerTabsBar, tabGrab, tabShiftStyle, type TabPlace } from "../state/tabDrag";
 import { settings } from "../state/settings";
-import { openPalette, overlay, ownWindowControls, terminalFocused, terminalRef, windowMaximized } from "../state/ui";
+import { focusTerminalIfFree, openPalette, overlay, ownWindowControls, terminalFocused, windowMaximized } from "../state/ui";
 import { beginWindowMenuRequest, color, colorTransition, closeWindowMenuFor, drawnMenus, glassOn, openMeasuredWindowMenu, openWindowMenu, selectedGlass, translucent, Icon, IconButton, MenuItem, MenuSeparator, popupMenuWidth, ProgressBar, shortcutLabel, TabIconStack, Tip, WindowControls } from "../ui";
 import { tabProgress, tabTitle, tabTitleParts, tabTooltip } from "./titles";
 import { TitleLabel } from "./TitleLabel";
@@ -144,7 +144,7 @@ function TabPill(props: { tab: TabInfo; index: number; step: number; onElement?:
       onClose: (reason) => {
         if (reason === "cancel") {
           if (openedByMore && moreRef) moreRef.focus();
-          else if (priorTerminal != null && paneInfo(priorTerminal)) terminalRef(priorTerminal)?.focus();
+          else if (priorTerminal != null && paneInfo(priorTerminal)) focusTerminalIfFree(priorTerminal);
         }
         openedByMore = false;
         priorTerminal = null;

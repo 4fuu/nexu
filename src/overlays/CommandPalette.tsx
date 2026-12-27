@@ -18,7 +18,7 @@ import { fuzzyFilter } from "../state/fuzzy";
 import { setSetting, settings } from "../state/settings";
 import { effectiveShell, newTabWithShell, shellChoices } from "../state/shell";
 import { builtInThemes } from "../state/themes";
-import { closeOverlay, overlay, terminalRef, type PalettePage } from "../state/ui";
+import { closeOverlay, focusTerminalIfFree, overlay, type PalettePage } from "../state/ui";
 import { answerPrompt, pluginPrompt } from "../state/plugins";
 import { Icon } from "../ui";
 import { EmptyRow, Keycap, PANEL_HEADER, PanelFrame, PanelHeader, PanelRow, PanelSearch, shortcutLabel } from "../ui";
@@ -317,7 +317,7 @@ export function CommandPalette() {
     // Typed without Enter: the person sees it and decides.
     if (insert) Nex.sendText(pane, quoted);
     else Nex.sendText(pane, `cd ${quoted}`);
-    setTimeout(() => terminalRef(pane)?.focus(), 0);
+    setTimeout(() => focusTerminalIfFree(pane), 0);
   }
 
   const move = (d: number) => {

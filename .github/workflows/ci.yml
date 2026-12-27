@@ -42,11 +42,10 @@ defaults:
 jobs:
   check:
     name: ${{ matrix.platform }}
-    # Linux builds libghostty-vt from source with Zig and the GTK/WebKit stack cold;
-    # macOS also overran 25 minutes on a cold headless run (baseline 50507809759
-    # was cancelled after disk-access while Linux and Windows passed). Give both
-    # 50 minutes; Windows keeps 25.
-    timeout-minutes: ${{ matrix.platform == 'windows' && 25 || 50 }}
+    # Without a cache, Linux builds libghostty-vt with Zig and the GTK/WebKit stack, and
+    # macOS builds NSH for the headless tests. A new NSH or Rust release empties the
+    # cache, and Linux then takes about 50 minutes. A run cut short saves no cache.
+    timeout-minutes: ${{ matrix.platform == 'windows' && 25 || matrix.platform == 'linux' && 75 || 50 }}
     strategy:
       fail-fast: false
       matrix:

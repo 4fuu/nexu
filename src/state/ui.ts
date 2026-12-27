@@ -4,6 +4,7 @@
 import { computed, platform, signal } from "nsh";
 import { focusedWindow, type WindowRef } from "nsh/desktop";
 import type { NexTerminalRef } from "nex-native";
+import { settings } from "./settings";
 
 export type Overlay =
   | { kind: "palette"; page?: PalettePage }
@@ -45,6 +46,14 @@ export interface FindState {
 
 export const find = signal<FindState | null>(null);
 
+/** The onboarding is fading out: the panes behind it are in use again. */
+export const onboardingLeaving = signal(false);
+
+/** Something over the panes has the keyboard: an overlay, the find bar, or
+ * the onboarding covering them. The focused pane's terminal takes it back
+ * when none has. */
+export const panesCovered = computed(() => overlay() != null || find() != null || (!settings().onboarded && !onboardingLeaving()));
+
 /** The settings window. */
 export const settingsOpen = signal(false);
 export const settingsPage = signal<string>("general");
@@ -72,6 +81,12 @@ export function unregisterTerminal(pane: number, ref: NexTerminalRef) {
 
 export function terminalRef(pane: number | null | undefined): NexTerminalRef | undefined {
   return pane == null ? undefined : terminals.get(pane);
+}
+
+/** Gives the pane's terminal the keyboard unless something over the panes
+ * (an overlay, Find, or the onboarding) still has it. */
+export function focusTerminalIfFree(pane: number | null | undefined): void {
+  if (pane != null && !panesCovered()) terminalRef(pane)?.focus();
 }
 
 /** The pane under the pointer, if any: Super+Enter splits it rather than
