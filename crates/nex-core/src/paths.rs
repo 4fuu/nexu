@@ -3,8 +3,87 @@
 use serde::{Deserialize, Serialize};
 use std::ffi::OsStr;
 use std::io::{self, Write};
-use std::path::PathBuf;
+use std::path::{Component, Path, PathBuf};
+use std::sync::OnceLock;
 use std::time::Duration;
+
+/// The folder this process was started in, once it left it.
+static START_FOLDER: OnceLock<PathBuf> = OnceLock::new();
+
+/// Moves this process to the user's home folder. Windows deletes no folder
+/// that is some process's working directory, and the server outlives the
+/// window: the folder Nexu was started in could not be deleted for as long as
+/// a session ran. The consoles it starts for panes work where it does, too.
+pub fn leave_start_folder() {
+    if let (Ok(start), Some(home)) = (std::env::current_dir(), dirs::home_dir())
+        && std::env::set_current_dir(home).is_ok()
+    {
+        let _ = START_FOLDER.set(start);
+    }
+}
+
+/// The folder this process was started in, once it left it.
+pub fn start_folder() -> Option<&'static Path> {
+    START_FOLDER.get().map(PathBuf::as_path)
+}
+
+/// `path` as the command line or environment meant it: a relative one is in
+/// the folder this process was started in.
+pub fn from_start_folder(path: impl AsRef<Path>) -> PathBuf {
+    match START_FOLDER.get() {
+        Some(start) => resolve_start_path(start, path.as_ref()),
+        None => path.as_ref().to_path_buf(),
+    }
+}
+
+/// Joins a relative path to `start`, consuming leading `./` and `..`
+/// components against `start` so the result no longer names a folder that
+/// may be deleted. The rest is left for the filesystem, which resolves
+/// symlinks and later `..` components as usual. Absolute paths stay as given.
+fn resolve_start_path(start: &Path, path: &Path) -> PathBuf {
+    if path.is_absolute() {
+        return path.to_path_buf();
+    }
+    let mut base = start.to_path_buf();
+    let mut parts = path.components().peekable();
+    while let Some(part) = parts.peek().copied() {
+        match part {
+            Component::CurDir => {
+                parts.next();
+            }
+            Component::ParentDir => {
+                parts.next();
+                if let Some(parent) = base.parent() {
+                    base = parent.to_path_buf();
+                }
+            }
+            _ => break,
+        }
+    }
+    let rest: PathBuf = parts.collect();
+    if rest.as_os_str().is_empty() { base } else { base.join(rest) }
+}
+
+/// `NEXU_REX_LISTEN` with explicit relative `unix://` endpoints resolved
+/// from `start`. Other endpoints, absolute unix paths and the
+/// `none`/`off`/`0` switches stay as they are.
+#[cfg(unix)]
+pub fn resolve_rex_listen(start: &Path, value: &str) -> String {
+    value
+        .split(|c: char| c == ',' || c.is_whitespace())
+        .filter(|spec| !spec.is_empty())
+        .map(|spec| {
+            let Some(path) = unix_endpoint_path(spec) else {
+                return spec.to_owned();
+            };
+            if path.is_absolute() {
+                return spec.to_owned();
+            }
+            unix_endpoint(&resolve_start_path(start, &path))
+        })
+        .collect::<Vec<_>>()
+        .join(",")
+}
 
 /// The only product whose endpoint and local files this program uses.
 pub const PRODUCT: &str = "nexu";
@@ -90,7 +169,7 @@ impl std::error::Error for EndpointError {}
 /// `NEXU_HOME`, else the platform's local data directory, `nexu`.
 pub fn home() -> PathBuf {
     if let Some(dir) = std::env::var_os("NEXU_HOME") {
-        return PathBuf::from(dir);
+        return from_start_folder(dir);
     }
     dirs::data_local_dir().unwrap_or_else(std::env::temp_dir).join(PRODUCT)
 }
@@ -592,5 +671,69 @@ mod tests {
         let parts: Vec<_> = std::env::split_paths(&path).collect();
         assert_eq!(parts[0], dir);
         assert_eq!(parts.iter().filter(|p| *p == dir).count(), 1);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn relative_paths_consume_only_the_start_prefix() {
+        let start = Path::new("/a/b/project");
+        assert_eq!(resolve_start_path(start, Path::new("../home")), PathBuf::from("/a/b/home"));
+        assert_eq!(resolve_start_path(start, Path::new("../../home")), PathBuf::from("/a/home"));
+        assert_eq!(
+            resolve_start_path(start, Path::new("./sub/../home")),
+            PathBuf::from("/a/b/project/sub/../home")
+        );
+        assert_eq!(
+            resolve_start_path(start, Path::new("link/../home")),
+            PathBuf::from("/a/b/project/link/../home")
+        );
+        let absolute = Path::new("/a/link/../home");
+        assert_eq!(resolve_start_path(start, absolute), absolute);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rex_listen_resolves_only_relative_unix_endpoints() {
+        let start = Path::new("/a/b/project");
+        assert_eq!(resolve_rex_listen(start, "none"), "none");
+        assert_eq!(resolve_rex_listen(start, "off"), "off");
+        assert_eq!(resolve_rex_listen(start, "0"), "0");
+        assert_eq!(resolve_rex_listen(start, ""), "");
+        assert_eq!(
+            resolve_rex_listen(start, "unix://rex.sock, unix:///abs/x.sock, 127.0.0.1:0"),
+            "unix:///a/b/project/rex.sock,unix:///abs/x.sock,127.0.0.1:0"
+        );
+        assert_eq!(
+            resolve_rex_listen(start, "unix://../home/a.sock unix://../home/b.sock"),
+            "unix:///a/b/home/a.sock,unix:///a/b/home/b.sock"
+        );
+        assert_eq!(
+            resolve_rex_listen(start, "unix://link/../x.sock"),
+            "unix:///a/b/project/link/../x.sock"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlink_parent_parts_are_left_to_the_filesystem() {
+        use std::os::unix::fs::symlink;
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!("nexu-paths-link-{}-{stamp}", std::process::id()));
+        let a = root.join("a");
+        let sub = root.join("b/sub");
+        let home = root.join("b/home");
+        std::fs::create_dir_all(&a).unwrap();
+        std::fs::create_dir_all(&sub).unwrap();
+        std::fs::create_dir_all(&home).unwrap();
+        symlink(&sub, a.join("link")).unwrap();
+        let resolved = resolve_start_path(&a, Path::new("link/../home"));
+        assert_eq!(
+            std::fs::canonicalize(&resolved).unwrap(),
+            std::fs::canonicalize(&home).unwrap()
+        );
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

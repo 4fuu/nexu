@@ -444,6 +444,10 @@ impl State {
         cmd.env("TERM", "xterm-256color");
         cmd.env("COLORTERM", "truecolor");
         strip_legacy_pane_env(&mut cmd);
+        if std::env::var_os("NEXU_HOME").is_some() {
+            // Absolute: the server left the folder a relative one was in.
+            cmd.env("NEXU_HOME", crate::paths::home());
+        }
         for (key, value) in extra_env {
             cmd.env(key, value);
         }

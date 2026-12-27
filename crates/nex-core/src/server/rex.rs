@@ -100,6 +100,7 @@ pub(crate) fn start(
             #[cfg(unix)]
             {
                 let path = crate::paths::unix_endpoint_path(spec).ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "bad unix endpoint"))?;
+                let path = crate::paths::from_start_folder(path);
                 let listener = bind_unix(&path)?;
                 set_socket_mode(&path, 0o600)?;
                 let endpoint = crate::paths::unix_endpoint(&path);

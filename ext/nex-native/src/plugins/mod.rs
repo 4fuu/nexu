@@ -519,6 +519,10 @@ fn command(argv: &Json, opts: &Json) -> Result<Command, String> {
     let mut cmd = Command::new(program);
     cmd.args(rest);
     nex_core::paths::strip_legacy_env(&mut cmd);
+    if std::env::var_os("NEXU_HOME").is_some() {
+        // Absolute: the app left the folder a relative one was in.
+        cmd.env("NEXU_HOME", nex_core::paths::home());
+    }
     // Programs plugins run find Nexu's `rex` first, as in a pane, and it
     // talks to Nexu: an inherited Rex endpoint or block is not theirs.
     if let Some(dir) = serve::rex_dir() {

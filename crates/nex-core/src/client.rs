@@ -156,7 +156,7 @@ pub enum Origin {
 /// the source tree's build output. Never a different binary from PATH.
 pub fn find_server_binary() -> Option<PathBuf> {
     let current = std::env::current_exe().ok();
-    let override_bin = std::env::var_os("NEXU_SERVER_BIN").map(PathBuf::from);
+    let override_bin = std::env::var_os("NEXU_SERVER_BIN").map(paths::from_start_folder);
     resolve_server_binary(
         override_bin.as_deref(),
         current.as_deref(),
@@ -229,6 +229,18 @@ pub fn ensure_local_server() -> io::Result<(Endpoint, Origin)> {
         let mut cmd = std::process::Command::new(&bin);
         cmd.arg("--detach-child");
         paths::strip_legacy_env(&mut cmd);
+        if std::env::var_os("NEXU_HOME").is_some() {
+            // Absolute: it is not started in the folder a relative one is in.
+            cmd.env("NEXU_HOME", paths::home());
+        }
+        #[cfg(unix)]
+        if let Some(start) = paths::start_folder()
+            && let Ok(value) = std::env::var("NEXU_REX_LISTEN")
+        {
+            // The child inherits the app's home folder; explicit relative
+            // unix listeners still mean the folder the app was started in.
+            cmd.env("NEXU_REX_LISTEN", paths::resolve_rex_listen(start, &value));
+        }
         cmd.stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null());
