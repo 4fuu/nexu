@@ -70,7 +70,7 @@ test("the window of a program closes when the program ends", async () => {
 }, 60000);
 
 test("a program that ends before the window sees it quits once", async () => {
-  const { app, quits } = await start({ command: ["/bin/true"], cwd: null, title: "instant" });
+  const { app, quits } = await start({ command: ["/usr/bin/true"], cwd: null, title: "instant" });
   await app.wait(500);
   expect(quits.length).toBe(1);
 }, 60000);
