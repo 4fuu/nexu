@@ -26,6 +26,7 @@ on:
       - "install.*"
       - ".github/workflows/website.yml"
       - ".github/workflows/ci.yml"
+      - ".github/workflows/release.yml"
   workflow_dispatch:
 
 permissions:
@@ -107,6 +108,11 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
+          if [ "$GITHUB_REF" = refs/tags/v2027.101.1-recover ]; then
+            TAG=v2027.101.1
+            test "$(git rev-parse "$TAG^{commit}")" = 2239d4eab121e5f0a6c918408d1a313f7bc00726
+            git merge-base --is-ancestor "$TAG" origin/main
+          fi
           if [ "$REF_TYPE" = tag ]; then
             node scripts/release/version.mjs tag "$TAG" --github-output "$GITHUB_OUTPUT"
           else
@@ -116,7 +122,7 @@ jobs:
 
   package:
     needs: plan
-    if: needs.plan.outputs.build_packages == 'true'
+    if: needs.plan.outputs.build_packages == 'true' && github.ref != 'refs/tags/v2027.101.1-recover'
     name: ${{ matrix.platform }}-${{ matrix.arch }}
     strategy:
       fail-fast: false
@@ -274,7 +280,9 @@ jobs:
 
   verify:
     needs: [plan, package]
-    if: needs.plan.outputs.build_packages == 'true'
+    if: >-
+      !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.build_packages == 'true' &&
+      (needs.package.result == 'success' || github.ref == 'refs/tags/v2027.101.1-recover')
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -282,10 +290,30 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
       - uses: actions/download-artifact@b14cf4c92620c250e1c074ab0a5800e37df86765 # v4.2.0
+        if: github.ref != 'refs/tags/v2027.101.1-recover'
         with:
           pattern: nexu-package-*
           path: dist
           merge-multiple: true
+
+      - name: Recover verified archives for Nexu 2027.101.1
+        if: github.ref == 'refs/tags/v2027.101.1-recover'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir dist
+          cd dist
+          while read -r id hash file; do
+            gh api -H 'Accept: application/octet-stream' "repos/4fuu/nexu/releases/assets/$id" > "$file"
+            echo "$hash  $file" | sha256sum -c -
+            cp "$file" "Nexu-2027.101.1-${file#nexu-}"
+          done <<'ASSETS'
+          983708528 5e53c0a56fed9d57c651b764d0c53c7a6c8ae715a8ff3bc9e62d3d8f7151b9bc nexu-linux-x86_64.tar.gz
+          983708518 7583a46a010b3ca15a1af30a808fa39d75bc26a05b20ebb5d5f4147fc7484b40 nexu-macos-aarch64.tar.gz
+          983708529 256ee89d1cb1b660d2a6f1cbd9f89e75a75db9ffdd7d858c5dcdb3b4eee3c170 nexu-windows-aarch64.zip
+          983708521 80335be590002e8c38bde015e8ca5af8d84ffee6a381e2d60b9509222f97f8a9 nexu-windows-x86_64.zip
+          ASSETS
 
       - name: Test release tooling
         run: |
@@ -379,7 +407,9 @@ jobs:
 
   notes:
     needs: [plan, verify]
-    if: github.event_name == 'push' && github.ref_type == 'tag' && needs.plan.outputs.configured == 'true'
+    if: >-
+      !cancelled() && needs.verify.result == 'success' &&
+      github.event_name == 'push' && github.ref_type == 'tag' && needs.plan.outputs.configured == 'true'
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -387,7 +417,7 @@ jobs:
       - name: Generate release notes
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
+          TAG: v${{ needs.plan.outputs.version }}
           REPOSITORY: ${{ github.repository }}
         run: |
           set -euo pipefail
@@ -405,7 +435,9 @@ jobs:
 
   sign:
     needs: [plan, verify, notes]
-    if: github.event_name == 'push' && github.ref_type == 'tag' && needs.plan.outputs.configured == 'true'
+    if: >-
+      !cancelled() && needs.verify.result == 'success' && needs.notes.result == 'success' &&
+      github.event_name == 'push' && github.ref_type == 'tag' && needs.plan.outputs.configured == 'true'
     runs-on: ubuntu-24.04
     environment: nexu-release
     permissions:
@@ -434,7 +466,7 @@ jobs:
           NEXU_UPDATE_KEY: ${{ secrets.NEXU_UPDATE_KEY }}
           VERSION: ${{ needs.plan.outputs.version }}
           BUILD: ${{ needs.plan.outputs.build }}
-          TAG: ${{ github.ref_name }}
+          TAG: v${{ needs.plan.outputs.version }}
           REPOSITORY: ${{ github.repository }}
         run: |
           set -euo pipefail
@@ -567,7 +599,9 @@ jobs:
 
   publish:
     needs: [plan, sign]
-    if: github.event_name == 'push' && github.ref_type == 'tag' && needs.plan.outputs.configured == 'true'
+    if: >-
+      !cancelled() && needs.sign.result == 'success' &&
+      github.event_name == 'push' && github.ref_type == 'tag' && needs.plan.outputs.configured == 'true'
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -585,7 +619,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           NEXU_UPDATE_PUBLIC_KEY: ${{ vars.NEXU_UPDATE_PUBLIC_KEY }}
           VERSION: ${{ needs.plan.outputs.version }}
-          TAG: ${{ github.ref_name }}
+          TAG: v${{ needs.plan.outputs.version }}
           REPOSITORY: ${{ github.repository }}
         run: |
           set -euo pipefail
@@ -729,17 +763,27 @@ jobs:
           done
 
           list_releases
-          check_releases
-          # Never delete a draft automatically: a same-tag draft found later
-          # may belong to another run. Failed uploads stay as drafts for manual
-          # inspection instead of risking another run's release.
-          gh release create "$TAG" "${assets[@]}" \
-            --repo 4fuu/nexu \
-            --draft \
-            --title "Nexu $VERSION" \
-            --notes-file notes.md
+          if [ "$GITHUB_REF" = refs/tags/v2027.101.1-recover ]; then
+            check_releases 1
+            test "$(TAG="$TAG" RELEASES_FILE="$RUNNER_TEMP/releases.tsv" node "$RUNNER_TEMP/find-draft.cjs")" = 506466225
+            gh release upload "$TAG" --repo 4fuu/nexu "${assets[@]:4}"
+          else
+            check_releases
+            gh release create "$TAG" "${assets[@]}" \
+              --repo 4fuu/nexu \
+              --draft \
+              --title "Nexu $VERSION" \
+              --notes-file notes.md
+          fi
           list_releases
           release_id="$(TAG="$TAG" RELEASES_FILE="$RUNNER_TEMP/releases.tsv" node "$RUNNER_TEMP/find-draft.cjs")"
+          if [ "$GITHUB_REF" = refs/tags/v2027.101.1-recover ]; then
+            test "$release_id" = 506466225
+            gh api "repos/4fuu/nexu/releases/$release_id" --jq '.assets[] | [.name,.digest] | @tsv' | sort > "$RUNNER_TEMP/uploaded"
+            for file in "${assets[@]}"; do
+              printf '%s\tsha256:%s\n' "$file" "$(sha256sum "$file" | cut -d' ' -f1)"
+            done | sort | diff - "$RUNNER_TEMP/uploaded"
+          fi
           uploaded="$(gh api "repos/4fuu/nexu/releases/$release_id" --jq '.assets[].name' | sort)"
           expected="$(printf '%s\n' "${assets[@]}" | sort)"
           if [ "$uploaded" != "$expected" ]; then
@@ -757,7 +801,9 @@ jobs:
 
   bucket:
     needs: [plan, verify, publish]
-    if: github.event_name == 'push' && github.ref_type == 'tag' && needs.plan.outputs.configured == 'true'
+    if: >-
+      !cancelled() && needs.publish.result == 'success' &&
+      github.event_name == 'push' && github.ref_type == 'tag' && needs.plan.outputs.configured == 'true'
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -775,7 +821,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.plan.outputs.version }}
-          TAG: ${{ github.ref_name }}
+          TAG: v${{ needs.plan.outputs.version }}
           REPOSITORY: ${{ github.repository }}
         run: |
           set -euo pipefail
