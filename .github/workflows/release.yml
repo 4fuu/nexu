@@ -108,7 +108,7 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          if [ "$GITHUB_REF" = refs/tags/v2027.101.1-recover ]; then
+          if [ "$GITHUB_REF" = refs/tags/v2027.101.1-recover2 ]; then
             TAG=v2027.101.1
             test "$(git rev-parse "$TAG^{commit}")" = 2239d4eab121e5f0a6c918408d1a313f7bc00726
             git merge-base --is-ancestor "$TAG" origin/main
@@ -122,7 +122,7 @@ jobs:
 
   package:
     needs: plan
-    if: needs.plan.outputs.build_packages == 'true' && github.ref != 'refs/tags/v2027.101.1-recover'
+    if: needs.plan.outputs.build_packages == 'true' && github.ref != 'refs/tags/v2027.101.1-recover2'
     name: ${{ matrix.platform }}-${{ matrix.arch }}
     strategy:
       fail-fast: false
@@ -278,26 +278,14 @@ jobs:
             dist/Nexu-${{ needs.plan.outputs.version }}-${{ matrix.platform }}-${{ matrix.arch }}.${{ matrix.ext }}
           if-no-files-found: error
 
-  verify:
-    needs: [plan, package]
-    if: >-
-      !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.build_packages == 'true' &&
-      (needs.package.result == 'success' || github.ref == 'refs/tags/v2027.101.1-recover')
+  recover:
+    needs: plan
+    if: github.ref == 'refs/tags/v2027.101.1-recover2'
     runs-on: ubuntu-24.04
     permissions:
-      contents: read
+      contents: write
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-
-      - uses: actions/download-artifact@b14cf4c92620c250e1c074ab0a5800e37df86765 # v4.2.0
-        if: github.ref != 'refs/tags/v2027.101.1-recover'
-        with:
-          pattern: nexu-package-*
-          path: dist
-          merge-multiple: true
-
       - name: Recover verified archives for Nexu 2027.101.1
-        if: github.ref == 'refs/tags/v2027.101.1-recover'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -314,6 +302,30 @@ jobs:
           983708529 256ee89d1cb1b660d2a6f1cbd9f89e75a75db9ffdd7d858c5dcdb3b4eee3c170 nexu-windows-aarch64.zip
           983708521 80335be590002e8c38bde015e8ca5af8d84ffee6a381e2d60b9509222f97f8a9 nexu-windows-x86_64.zip
           ASSETS
+
+      - uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08 # v4.6.0
+        with:
+          name: nexu-package-recovered
+          path: dist/
+          if-no-files-found: error
+          compression-level: 0
+
+  verify:
+    needs: [plan, package, recover]
+    if: >-
+      !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.build_packages == 'true' &&
+      (needs.package.result == 'success' || needs.recover.result == 'success')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - uses: actions/download-artifact@b14cf4c92620c250e1c074ab0a5800e37df86765 # v4.2.0
+        with:
+          pattern: nexu-package-*
+          path: dist
+          merge-multiple: true
 
       - name: Test release tooling
         run: |
@@ -763,7 +775,7 @@ jobs:
           done
 
           list_releases
-          if [ "$GITHUB_REF" = refs/tags/v2027.101.1-recover ]; then
+          if [ "$GITHUB_REF" = refs/tags/v2027.101.1-recover2 ]; then
             check_releases 1
             test "$(TAG="$TAG" RELEASES_FILE="$RUNNER_TEMP/releases.tsv" node "$RUNNER_TEMP/find-draft.cjs")" = 506466225
             gh release upload "$TAG" --repo 4fuu/nexu "${assets[@]:4}"
@@ -777,7 +789,7 @@ jobs:
           fi
           list_releases
           release_id="$(TAG="$TAG" RELEASES_FILE="$RUNNER_TEMP/releases.tsv" node "$RUNNER_TEMP/find-draft.cjs")"
-          if [ "$GITHUB_REF" = refs/tags/v2027.101.1-recover ]; then
+          if [ "$GITHUB_REF" = refs/tags/v2027.101.1-recover2 ]; then
             test "$release_id" = 506466225
             gh api "repos/4fuu/nexu/releases/$release_id" --jq '.assets[] | [.name,.digest] | @tsv' | sort > "$RUNNER_TEMP/uploaded"
             for file in "${assets[@]}"; do
